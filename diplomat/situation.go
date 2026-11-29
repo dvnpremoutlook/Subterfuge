@@ -7,8 +7,10 @@
 package diplomat
 
 import (
+	"fmt"
 	"math"
 	"sort"
+	"strings"
 
 	"tidebound/engine"
 	"tidebound/history"
@@ -16,19 +18,43 @@ import (
 
 // PlayerInfo is what the agent knows about one other player.
 type PlayerInfo struct {
-	ID          int              `json:"id"`
-	Name        string           `json:"name"`
-	Alive       bool             `json:"alive"`
-	Ore         float64          `json:"ore"`
-	OreRate     int              `json:"ore_rate_per_day"`
-	Ports       int              `json:"ports"`
-	Distance    float64          `json:"distance"` // closest pair of ports, in travel hours
-	Relation    string           `json:"relation"` // partner | proposed_by_me | proposed_to_me | none
-	PactID      int              `json:"pact_id,omitempty"`
-	PactEndsAt  float64          `json:"pact_ends_at,omitempty"`
-	Incoming    int              `json:"incoming_crew"` // their visible crew sailing at my ports
-	BrokeWithMe int              `json:"broke_pacts_with_me"`
-	Profile     *history.Profile `json:"reputation,omitempty"` // across past games
+	ID          int     `json:"id"`
+	Name        string  `json:"name"`
+	Alive       bool    `json:"alive"`
+	Ore         float64 `json:"ore"`
+	OreRate     int     `json:"ore_rate_per_day"`
+	Ports       int     `json:"ports"`
+	Distance    float64 `json:"distance"` // closest pair of ports, in travel hours
+	Relation    string  `json:"relation"` // partner | proposed_by_me | proposed_to_me | none
+	PactID      int     `json:"pact_id,omitempty"`
+	PactEndsAt  float64 `json:"pact_ends_at,omitempty"`
+	Incoming    int     `json:"incoming_crew"` // their visible crew sailing at my ports
+	BrokeWithMe int     `json:"broke_pacts_with_me"`
+	Profile     *Rep    `json:"rep,omitempty"` // reputation across past games
+}
+
+// Rep is the part of a reputation worth showing a model each turn.
+type Rep struct {
+	Games      int     `json:"games"`
+	WinRate    float64 `json:"win"`
+	BetrayRate float64 `json:"betrays"`               // share of games it broke a pact
+	BreaksAtH  float64 `json:"breaks_at_h,omitempty"` // mean hour of its betrayals
+}
+
+// Offer is an open pact proposal to me.
+type Offer struct {
+	ID        int     `json:"id"`
+	A         int     `json:"from"`
+	Hours     float64 `json:"hours"`
+	ExpiresAt float64 `json:"expires_at_h"`
+}
+
+// MyPact is one of my active pacts.
+type MyPact struct {
+	ID     int     `json:"id"`
+	With   int     `json:"with"`
+	EndsAt float64 `json:"ends_at_h"`
+	Notice bool    `json:"notice_given,omitempty"`
 }
 
 // Threat is a visible hostile ship heading for one of my ports.
@@ -54,30 +80,31 @@ type PortSummary struct {
 // Situation is everything a brain may use. It contains only what the
 // player's own observation shows plus the history store.
 type Situation struct {
-	T           float64          `json:"hour"`
-	MaxH        float64          `json:"game_ends_at_hour"`
-	VictoryOre  float64          `json:"victory_ore"`
-	Me          int              `json:"me"`
-	Name        string           `json:"my_name"`
-	Persona     string           `json:"persona"`
-	Ore         float64          `json:"my_ore"`
-	OreRate     int              `json:"my_ore_rate_per_day"`
-	TotalCrew   int              `json:"my_total_crew"`
-	Cap         int              `json:"my_crew_cap"`
-	Ports       []PortSummary    `json:"my_ports"`
-	Players     []PlayerInfo     `json:"players"`
-	Threats     []Threat         `json:"threats"`
-	NewMessages []engine.Message `json:"new_messages"`
-	Proposals   []engine.Pact    `json:"open_proposals_to_me"`
-	Pacts       []engine.Pact    `json:"my_pacts"`
-	Binding     bool             `json:"pacts_are_binding"`
-	NoticeH     float64          `json:"withdraw_notice_h"`
-	MaxPactH    float64          `json:"max_pact_h"`
-	Stance      string           `json:"current_stance"`
-	Stances     []string         `json:"stances"`
-	Notes       string           `json:"my_notes"`
-	Lessons     []string         `json:"lessons_from_past_games"`
-	Betraying   []int            `json:"currently_betraying"`
+	T           float64       `json:"hour"`
+	MaxH        float64       `json:"game_ends_at_hour"`
+	VictoryOre  float64       `json:"victory_ore"`
+	Me          int           `json:"me"`
+	Name        string        `json:"my_name"`
+	Persona     string        `json:"persona"`
+	Ore         float64       `json:"my_ore"`
+	OreRate     int           `json:"my_ore_rate_per_day"`
+	TotalCrew   int           `json:"my_total_crew"`
+	Cap         int           `json:"my_crew_cap"`
+	Ports       []PortSummary `json:"my_ports"`
+	Players     []PlayerInfo  `json:"players"`
+	Threats     []Threat      `json:"threats"`
+	NewMessages []string      `json:"new_messages"` // "h52 P3 → you: …", oldest first
+	TextLeft    int           `json:"texts_left_today"`
+	Proposals   []Offer       `json:"offers_to_me"`
+	Pacts       []MyPact      `json:"my_pacts"` // active only
+	Binding     bool          `json:"pacts_are_binding"`
+	NoticeH     float64       `json:"withdraw_notice_h"`
+	MaxPactH    float64       `json:"max_pact_h"`
+	Stance      string        `json:"current_stance"`
+	Stances     []string      `json:"stances"`
+	Notes       string        `json:"my_notes"`
+	Lessons     []string      `json:"lessons_from_past_games"`
+	Betraying   []int         `json:"currently_betraying"`
 
 	obs *engine.Observation
 	cfg *engine.Config
@@ -167,11 +194,12 @@ type ProfileSource interface {
 func buildSituation(obs *engine.Observation, cfg *engine.Config, a *Agent, newMsgs []engine.Message) *Situation {
 	me := obs.Me
 	s := &Situation{T: obs.T, MaxH: cfg.MaxHours, VictoryOre: cfg.VictoryOre, Me: me, Persona: a.Persona,
-		TotalCrew: obs.TotalCrew, Cap: obs.Cap, NewMessages: newMsgs, Binding: cfg.BindingPacts,
+		TotalCrew: obs.TotalCrew, Cap: obs.Cap, NewMessages: chatLines(newMsgs, me), TextLeft: obs.TextLeft,
+		Binding: cfg.BindingPacts,
 		NoticeH: cfg.PactNoticeH, MaxPactH: cfg.MaxPactH, Stance: a.stance, Stances: a.stances(),
 		Notes: a.notes, obs: obs, cfg: cfg}
 	if s.NewMessages == nil {
-		s.NewMessages = []engine.Message{}
+		s.NewMessages = []string{}
 	}
 	for b := range a.betraying {
 		s.Betraying = append(s.Betraying, b)
@@ -199,19 +227,19 @@ func buildSituation(obs *engine.Observation, cfg *engine.Config, a *Agent, newMs
 	partner := map[int]*engine.Pact{}
 	for i := range obs.Pacts {
 		k := &obs.Pacts[i]
-		s.Pacts = append(s.Pacts, *k)
 		if k.Status == engine.PactActive {
 			partner[k.Other(me)] = k
+			s.Pacts = append(s.Pacts, MyPact{ID: k.ID, With: k.Other(me), EndsAt: round1(k.EndsAt), Notice: k.Withdrawn != engine.None})
 		}
 		if k.Status == engine.PactProposed && k.B == me && obs.T <= k.ProposedAt+cfg.ProposalTTLH {
-			s.Proposals = append(s.Proposals, *k)
+			s.Proposals = append(s.Proposals, Offer{ID: k.ID, A: k.A, Hours: k.Hours, ExpiresAt: round1(k.ProposedAt + cfg.ProposalTTLH)})
 		}
 	}
 	if s.Pacts == nil {
-		s.Pacts = []engine.Pact{}
+		s.Pacts = []MyPact{}
 	}
 	if s.Proposals == nil {
-		s.Proposals = []engine.Pact{}
+		s.Proposals = []Offer{}
 	}
 	for _, sh := range obs.Ships {
 		if sh.Owner == me || sh.Gift {
@@ -266,7 +294,7 @@ func buildSituation(obs *engine.Observation, cfg *engine.Config, a *Agent, newMs
 		}
 		if a.Memory != nil {
 			p := a.Memory.Profile(pl.Name)
-			info.Profile = &p
+			info.Profile = &Rep{Games: p.Games, WinRate: p.WinRate, BetrayRate: p.BetrayRate, BreaksAtH: p.MeanBreachH}
 		}
 		s.Players = append(s.Players, info)
 	}
@@ -277,4 +305,25 @@ func buildSituation(obs *engine.Observation, cfg *engine.Config, a *Agent, newMs
 		s.Lessons = []string{}
 	}
 	return s
+}
+
+func round1(v float64) float64 { return math.Round(v*10) / 10 }
+
+// chatLines renders messages compactly, e.g. "h52 P3 → you: [propose #7] deal?".
+func chatLines(ms []engine.Message, me int) []string {
+	var out []string
+	for _, m := range ms {
+		to := "all"
+		if m.To == me {
+			to = "you"
+		} else if m.To >= 0 {
+			to = fmt.Sprintf("P%d", m.To)
+		}
+		line := fmt.Sprintf("h%.0f P%d → %s: ", m.T, m.From, to)
+		if m.Kind != engine.MsgText {
+			line += fmt.Sprintf("[%s #%d] ", m.Kind, m.Pact)
+		}
+		out = append(out, strings.TrimSpace(line+m.Text))
+	}
+	return out
 }

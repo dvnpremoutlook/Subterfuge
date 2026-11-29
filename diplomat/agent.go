@@ -24,6 +24,8 @@ type Agent struct {
 
 	TalkEveryH float64 // routine diplomacy cadence (urgent turns happen sooner)
 	MinGapH    float64 // never two brain turns closer than this
+	MaxTexts   int     // text messages sent per turn at most (the engine also has a daily budget)
+	MaxUnread  int     // unread messages kept for the next turn (oldest dropped)
 	CooldownH  float64 // do not re-propose to the same player sooner than this
 	Variety    float64 // chance to start on a random archive elite instead of the stance's best
 
@@ -35,6 +37,7 @@ type Agent struct {
 	cfg       *engine.Config
 	rng       *rand.Rand
 	seenMsg   int
+	unread    []engine.Message
 	lastTalk  float64
 	stance    string
 	notes     string
@@ -48,7 +51,7 @@ type Agent struct {
 // "balanced" genome is created).
 func NewAgent(id, persona string, brain Brain, tactics policy.IntentAware, arch *policy.Archive, mem ProfileSource) *Agent {
 	return &Agent{ID: id, Persona: persona, Brain: brain, Tactics: tactics, Archive: arch, Memory: mem,
-		TalkEveryH: 6, MinGapH: 1, CooldownH: 24}
+		TalkEveryH: 6, MinGapH: 2, CooldownH: 24, MaxTexts: 2, MaxUnread: 12}
 }
 
 func (a *Agent) stances() []string { return policy.Stances }
@@ -81,18 +84,23 @@ func (a *Agent) ChooseHire(offers []string) string { return a.Tactics.ChooseHire
 
 // Act runs a diplomacy turn when one is due, then the tactical policy.
 func (a *Agent) Act(obs *engine.Observation, o *engine.Orders) {
-	var fresh []engine.Message
+	direct := false
 	for _, m := range obs.Messages {
 		if m.ID > a.seenMsg {
 			if m.From != a.me {
-				fresh = append(fresh, m)
+				a.unread = append(a.unread, m)
+				direct = direct || m.To == a.me
 			}
 			a.seenMsg = m.ID
 		}
 	}
+	if n := len(a.unread) - a.MaxUnread; n > 0 && a.MaxUnread > 0 {
+		a.unread = a.unread[n:]
+	}
 	a.accepted = map[int]bool{}
-	if a.Brain != nil && a.due(obs, fresh) {
-		s := buildSituation(obs, a.cfg, a, fresh)
+	if a.Brain != nil && a.due(obs, direct) {
+		s := buildSituation(obs, a.cfg, a, a.unread)
+		a.unread = nil
 		d, turn, err := a.Brain.Decide(s)
 		if err != nil {
 			a.Errors++
@@ -119,11 +127,14 @@ func (a *Agent) Act(obs *engine.Observation, o *engine.Orders) {
 	a.Tactics.Act(obs, o)
 }
 
-func (a *Agent) due(obs *engine.Observation, fresh []engine.Message) bool {
+// due decides whether to spend a brain turn now: on the routine cadence, or
+// early for a message addressed to me, an offer to me, or a partner's ship
+// heading my way. Broadcasts wait for the routine turn.
+func (a *Agent) due(obs *engine.Observation, direct bool) bool {
 	if obs.T-a.lastTalk < a.MinGapH {
 		return false
 	}
-	if len(fresh) > 0 || obs.T-a.lastTalk >= a.TalkEveryH {
+	if direct || obs.T-a.lastTalk >= a.TalkEveryH {
 		return true
 	}
 	for _, k := range obs.Pacts { // an open proposal to me, or a partner sailing at me
@@ -186,7 +197,10 @@ func (a *Agent) ActivePactWith(obs *engine.Observation, p int) *engine.Pact {
 }
 
 func (a *Agent) apply(obs *engine.Observation, o *engine.Orders, d *Decision) {
-	for _, m := range d.Messages {
+	for i, m := range d.Messages {
+		if a.MaxTexts > 0 && i >= a.MaxTexts {
+			break
+		}
 		o.Say(m.To, m.Text)
 	}
 	for _, r := range d.Accept {

@@ -6,22 +6,23 @@ import (
 	"math/rand"
 	"sort"
 
-	"tidebound/engine"
 	"tidebound/history"
 )
 
 // Personas are the built-in diplomatic styles. Each works as a scripted
 // brain and as the persona instruction given to an LLM brain.
 var Personas = map[string]string{
-	"loyal": "You keep every pact you sign and say so. Reputation follows you across games: " +
-		"players check how reliable you were before trusting you. Punish anyone who betrays you.",
-	"opportunist": "You sign pacts freely to buy safety, and break them the moment breaking one " +
-		"wins you the game or a decisive amount of ore. Keep partners calm until you strike.",
-	"paranoid": "You trust no one for long. Accept only short pacts from reliable players, watch " +
-		"partners' ships closely, and leave a pact at the first sign of hostility.",
-	"strategist": "Your only goal is to win. Ally with whoever helps you most right now, use " +
-		"reputations to judge offers, gang up on the ore leader, and betray only when the gain " +
-		"clearly outweighs the damage to your reputation.",
+	"loyal": "You keep every pact you sign, and you're blunt about it. Your reputation follows you across " +
+		"games, so it's worth more than any one betrayal. Anyone who stabs you in the back gets named, " +
+		"shamed and hunted for the rest of the game. Voice: gruff, plain-spoken, holds grudges.",
+	"opportunist": "You sign pacts freely to buy safety and break them the moment it wins you the game " +
+		"or a pile of ore. Flatter, bluff, lie and bribe; keep partners calm until you strike. Voice: " +
+		"smug, slippery, charming when it pays and gloating when it doesn't.",
+	"paranoid": "You trust no one for long. Short pacts only, from players with clean records; leave at " +
+		"the first sign of hostility and say exactly why. Voice: curt, suspicious, accusatory.",
+	"strategist": "Your only goal is to win. Ally with whoever helps most right now, judge offers by " +
+		"reputation, gang up on the ore leader, and betray only when the gain clearly beats the damage " +
+		"to your name. Voice: cold, clipped, occasionally cutting.",
 }
 
 // PersonaNames lists personas in a stable order.
@@ -50,6 +51,9 @@ func NewScripted(persona string, seed int64) *Scripted {
 }
 
 func (b *Scripted) Name() string { return "scripted-" + b.Persona }
+
+// line picks one phrasing at random, so scripted chat doesn't repeat word for word.
+func (b *Scripted) line(options ...string) string { return options[b.rng.Intn(len(options))] }
 
 // Seed reseeds the brain (the agent does this per game, for determinism).
 func (b *Scripted) Seed(seed int64) {
@@ -104,7 +108,7 @@ func leader(s *Situation) *PlayerInfo {
 	return best
 }
 
-func (b *Scripted) answerAll(s *Situation, d *Decision, ok func(k engine.Pact, p *PlayerInfo) bool, yes, no string) {
+func (b *Scripted) answerAll(s *Situation, d *Decision, ok func(k Offer, p *PlayerInfo) bool, yes, no string) {
 	for _, k := range s.Proposals {
 		if ok(k, s.Player(k.A)) {
 			d.Accept = append(d.Accept, PactReply{k.ID, yes})
@@ -120,7 +124,7 @@ func (b *Scripted) renewOrPropose(s *Situation, d *Decision, hours float64, max 
 		if p.Relation == "partner" {
 			partners++
 			if p.PactEndsAt-s.T < 6 && ok(s.Player(p.ID)) {
-				d.Propose = append(d.Propose, Proposal{p.ID, hours, "Our pact is ending. Renew it?"})
+				d.Propose = append(d.Propose, Proposal{p.ID, hours, b.line("Pact's about up. Renew?", "Renew or what?", "Same deal again?")})
 			}
 		}
 	}
@@ -136,16 +140,16 @@ func (b *Scripted) renewOrPropose(s *Situation, d *Decision, hours float64, max 
 }
 
 func (b *Scripted) loyal(s *Situation, d *Decision) {
-	b.answerAll(s, d, func(k engine.Pact, p *PlayerInfo) bool { return reliable(p, 0.4) },
-		"Agreed. I keep my word.", "Your record says you break pacts. No.")
+	b.answerAll(s, d, func(k Offer, p *PlayerInfo) bool { return reliable(p, 0.4) },
+		b.line("Done. I keep my word.", "Deal. Don't make me regret it."), b.line("Your record stinks. No.", "You break pacts. Hard pass."))
 	b.renewOrPropose(s, d, 72, 2, func(p *PlayerInfo) bool { return reliable(p, 0.4) },
-		"Peace for 72 hours? Our borders touch and we both gain by growing instead of fighting.")
+		b.line("72h peace? Borders touch. We both grow.", "Peace, 72h. Cross me and you'll regret it."))
 	for _, p := range s.Players {
 		if p.BrokeWithMe > 0 {
 			d.Targets = append(d.Targets, TargetPref{p.ID, 3})
 			if !b.denounced[p.ID] {
 				b.denounced[p.ID] = true
-				d.Messages = append(d.Messages, OutMessage{-1, fmt.Sprintf("%s broke their pact with me. Do not trust them.", p.Name)})
+				d.Messages = append(d.Messages, OutMessage{-1, fmt.Sprintf(b.line("%s broke our pact. Lying piece of shit. Don't trust them.", "Heads up: %s stabbed me in the back. Remember that.", "%s is a backstabbing rat. Ask me how I know."), p.Name)})
 			}
 		}
 	}
@@ -158,8 +162,8 @@ func (b *Scripted) loyal(s *Situation, d *Decision) {
 }
 
 func (b *Scripted) opportunist(s *Situation, d *Decision, careful bool) {
-	b.answerAll(s, d, func(k engine.Pact, p *PlayerInfo) bool { return !careful || reliable(p, 0.3) },
-		"Deal. Let's both grow.", "Not now.")
+	b.answerAll(s, d, func(k Offer, p *PlayerInfo) bool { return !careful || reliable(p, 0.3) },
+		b.line("Deal, friend.", "Sure. We both win here.", "Deal. Pleasure doing business."), b.line("Not now.", "Pass."))
 	ns := neighbours(s)
 	var prey *PlayerInfo
 	for _, p := range ns {
@@ -168,7 +172,7 @@ func (b *Scripted) opportunist(s *Situation, d *Decision, careful bool) {
 		}
 	}
 	b.renewOrPropose(s, d, 96, len(ns)-1, func(p *PlayerInfo) bool { return p != prey },
-		"I have no quarrel with you. Peace for four days?")
+		b.line("No beef with you. 4 days peace?", "Peace? I've got bigger fish.", "Let's not waste ships on each other. 96h?"))
 	if prey != nil {
 		d.Targets = append(d.Targets, TargetPref{prey.ID, 2.5})
 	}
@@ -189,19 +193,19 @@ func (b *Scripted) opportunist(s *Situation, d *Decision, careful bool) {
 			d.Stance = "aggressive"
 			if lead != nil && lead.ID == p.ID {
 				d.Messages = append(d.Messages, OutMessage{-1,
-					fmt.Sprintf("%s is close to winning. Anyone who hits them now has my peace.", p.Name)})
+					fmt.Sprintf(b.line("%s is about to win. Hit them now and you have my peace.", "Wake up: %s is running away with it. Pile on.", "Nothing personal, %s. Just business."), p.Name)})
 			}
 		}
 	}
 }
 
 func (b *Scripted) paranoid(s *Situation, d *Decision) {
-	b.answerAll(s, d, func(k engine.Pact, p *PlayerInfo) bool { return k.Hours <= 48 && reliable(p, 0.6) },
-		"Fine, for a short while.", "Too long, or too risky. Offer 24 hours.")
+	b.answerAll(s, d, func(k Offer, p *PlayerInfo) bool { return k.Hours <= 48 && reliable(p, 0.6) },
+		b.line("Fine. Short leash.", "24h, no more. I'm watching."), b.line("Too long. 24h or nothing.", "No. I don't trust you."))
 	for _, t := range s.Threats {
 		if t.Partner {
 			if p := s.Player(t.Owner); p != nil && p.PactID != 0 {
-				d.Withdraw = append(d.Withdraw, PactReply{p.PactID, "Your ships are heading for my ports. Our pact is over."})
+				d.Withdraw = append(d.Withdraw, PactReply{p.PactID, b.line("Your ships are pointed at me. We're done.", "Saw your fleet. Pact's off, snake.")})
 				d.Targets = append(d.Targets, TargetPref{t.Owner, 3})
 			}
 		}
@@ -209,7 +213,7 @@ func (b *Scripted) paranoid(s *Situation, d *Decision) {
 	if len(s.Threats) > 0 && b.rng.Float64() < 0.5 {
 		ns := neighbours(s)
 		if len(ns) > 0 && ns[0].Relation == "none" && reliable(ns[0], 0.6) {
-			d.Propose = append(d.Propose, Proposal{ns[0].ID, 24, "A short truce, 24 hours."})
+			d.Propose = append(d.Propose, Proposal{ns[0].ID, 24, b.line("Truce, 24h. Short leash.", "24h truce. Try anything and it ends.")})
 		}
 	}
 	if lead := leader(s); lead != nil && lead.Ore > s.Ore {

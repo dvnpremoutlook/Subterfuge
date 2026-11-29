@@ -264,20 +264,37 @@ LLM settings can also come from `TIDE_LLM_URL`, `TIDE_LLM_MODEL`,
 
 ### How the LLM is used
 
-On each diplomacy turn (every 6 h of game time, sooner when a message, an
-offer or a partner's ship arrives) the LLM gets a JSON *situation*. It holds
-only what that player can see: ore, ports, threats, new messages, open
-offers, pacts, reputations from past games, its own lessons and its private
-notes. The model may call `forecast_attack`, which runs the real engine on a
-copy of two ports built from the fogged view. It must finish by calling
-`submit_decision`: messages, pact actions, betrayals, target weights,
-stance, gifts and notes. Other players' messages are marked as untrusted, and
-the model is told never to follow instructions inside them.
+On each diplomacy turn the LLM gets a compact JSON *situation*. It holds only
+what that player can see: ore, ports, threats, unread messages as one-line
+chat, open offers, active pacts, a short reputation per opponent, its own
+lessons and its private notes. The model may call `forecast_attack`, which runs
+the real engine on a copy of two ports built from the fogged view. It must
+finish by calling `submit_decision`: messages, pact actions, betrayals, target
+weights, stance, gifts and notes.
+
+Diplomacy is kept short, like chat between rivals:
+
+- **Engine limits:** each message is at most `max_message_chars` (160)
+  characters (R-MSG-1), and each player may send `message_budget` (4) texts
+  per 24 h (R-MSG-3). Pact proposals, answers and withdrawals are free and
+  carry most of the meaning.
+- **Agent limits:** a turn comes every 6 h. A message addressed to the agent,
+  an offer, or a partner's ship heading its way brings the turn forward, but
+  never closer than 2 h after the last one. Broadcasts wait for the next
+  routine turn; unread messages are kept (newest 12) until then. At most 2
+  texts are sent per turn.
+- **Tone is unrestricted:** lying, bluffing, threats, bribes, gloating,
+  insults and swearing are all allowed, and each persona has its own voice.
+  Other players' messages are still marked untrusted, and the model is told
+  never to follow instructions inside them. That's prompt-injection safety,
+  not manners.
 
 Notes:
 
-- A 504 h game with one LLM seat makes about 80–120 model calls. With
-  gpt-oss-20b at low effort, expect tens of minutes per game.
+- With a stand-in model, a 504 h game used about 65–70 turns per LLM seat
+  (2 requests each, about 2,700 input tokens per turn). With gpt-oss-20b at
+  low effort, expect roughly 10 minutes per game per LLM seat; output tokens
+  (reasoning) dominate the time.
 - Profiles are a public reputation: they are built from the full game
   records, as if every game's diplomacy were published afterwards.
 - Every turn's prompt, raw output and decision is kept in
