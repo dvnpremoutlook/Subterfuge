@@ -1,0 +1,190 @@
+// Command tideworker runs simulation jobs from the Postgres job queue and
+// streams every game into the database for the UI.
+//
+//	go run ./cmd/tideworker -db postgres://tide@127.0.0.1:5432/tidebound
+//	go run ./cmd/tideworker -parallel 4 -llm-url http://127.0.0.1:11434/v1 -llm-model gpt-oss:20b
+//
+// Jobs are rows in the jobs table (the UI's "New run" form inserts them).
+// Several workers can share one database; each job is claimed by one worker.
+// LLM endpoints are worker settings, not job settings.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"os"
+	"os/signal"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"tidebound/arena"
+	"tidebound/diplomat"
+	"tidebound/engine"
+	"tidebound/pgstore"
+)
+
+func main() {
+	host, _ := os.Hostname()
+	dbURL := flag.String("db", envOr("TIDE_DB", pgstore.DefaultURL), "Postgres URL (or $TIDE_DB)")
+	name := flag.String("name", host, "worker name (stale jobs of this name are requeued at start)")
+	parallel := flag.Int("parallel", 2, "games of one job run at the same time")
+	poll := flag.Duration("poll", 2*time.Second, "how often to look for queued jobs")
+	once := flag.Bool("once", false, "exit when the queue is empty")
+	llmURL := flag.String("llm-url", "", "OpenAI-compatible base URL for llm-* seats")
+	llmModel := flag.String("llm-model", "", "model for llm-* seats")
+	llmEffort := flag.String("llm-effort", "", "reasoning effort low|medium|high")
+	flag.Parse()
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	s, err := pgstore.Open(ctx, *dbURL)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.ResetStale(ctx, *name); err != nil {
+		log.Fatal(err)
+	}
+	mkLLM := func(persona string) *diplomat.LLM {
+		l := diplomat.NewLLM(persona)
+		if *llmURL != "" {
+			l.URL = *llmURL
+		}
+		if *llmModel != "" {
+			l.Model = *llmModel
+		}
+		if *llmEffort != "" {
+			l.Effort = *llmEffort
+		}
+		return l
+	}
+	log.Printf("worker %q waiting for jobs", *name)
+	for ctx.Err() == nil {
+		j, err := s.ClaimJob(ctx, *name)
+		if err != nil {
+			log.Printf("claim: %v", err)
+		}
+		if j == nil {
+			if *once {
+				return
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(*poll):
+			}
+			continue
+		}
+		log.Printf("job %d %q: %d games of %s", j.ID, j.Label, j.Params.Games, strings.Join(j.Params.Seats, ","))
+		err = run(ctx, s, j, *parallel, mkLLM)
+		if errors.Is(err, context.Canceled) {
+			// shutting down: leave the job running; ResetStale requeues it next start
+			log.Printf("job %d interrupted", j.ID)
+			return
+		}
+		if err != nil {
+			log.Printf("job %d failed: %v", j.ID, err)
+		}
+		_ = s.FinishJob(context.Background(), j.ID, err)
+	}
+}
+
+func run(ctx context.Context, s *pgstore.Store, j *pgstore.Job, parallel int, mkLLM func(string) *diplomat.LLM) error {
+	p := j.Params
+	if len(p.Seats) < 2 || len(p.Seats) > 10 {
+		return fmt.Errorf("need 2-10 seats, got %d", len(p.Seats))
+	}
+	if p.Games <= 0 {
+		p.Games = 1
+	}
+	opt := arena.Options{LLM: mkLLM, Reflect: p.Reflect}
+	if p.Variety != nil {
+		opt.Variety = *p.Variety
+	}
+	if p.Archive != "" {
+		a, err := s.LoadArchive(ctx, p.Archive)
+		if err != nil {
+			return err
+		}
+		opt.Archive = a
+	}
+	roster := arena.New(opt)
+	for _, n := range p.Seats {
+		if _, err := roster.Bot(n); err != nil {
+			return err
+		}
+	}
+	mkcfg := func() (*engine.Config, error) {
+		cfg := engine.DefaultConfig()
+		for k, v := range p.Set {
+			if err := cfg.Set(k, v); err != nil {
+				return nil, err
+			}
+		}
+		return cfg, nil
+	}
+	if _, err := mkcfg(); err != nil {
+		return err
+	}
+	jobCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	next := make(chan int)
+	var mu sync.Mutex
+	var firstErr error
+	var wg sync.WaitGroup
+	for w := 0; w < max(1, parallel); w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range next {
+				cfg, _ := mkcfg()
+				_, _, err := s.Play(jobCtx, roster, p.Seats, p.Seed+int64(i), cfg, j.ID, p.FrameEveryH)
+				if err == nil {
+					var cancelled bool
+					cancelled, err = s.JobGameDone(ctx, j.ID)
+					if cancelled {
+						cancel()
+					}
+				}
+				if err != nil && !errors.Is(err, context.Canceled) {
+					mu.Lock()
+					if firstErr == nil {
+						firstErr = err
+					}
+					mu.Unlock()
+					cancel()
+				}
+			}
+		}()
+	}
+	// games_done > 0 when a requeued job resumes. With -parallel > 1 games
+	// finish out of order, so a resumed job may replay or skip a few seeds.
+feed:
+	for i := j.GamesDone; i < p.Games; i++ {
+		if s.JobCancelled(ctx, j.ID) {
+			cancel()
+		}
+		select {
+		case next <- i:
+		case <-jobCtx.Done():
+			break feed
+		}
+	}
+	close(next)
+	wg.Wait()
+	if firstErr != nil {
+		return firstErr
+	}
+	return ctx.Err()
+}
+
+func envOr(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}

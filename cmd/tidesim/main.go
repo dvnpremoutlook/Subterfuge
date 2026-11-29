@@ -8,6 +8,7 @@
 package main
 
 import (
+	"context"
 	"encoding/csv"
 	"encoding/json"
 	"flag"
@@ -24,6 +25,7 @@ import (
 	"tidebound/diplomat"
 	"tidebound/engine"
 	"tidebound/history"
+	"tidebound/pgstore"
 	"tidebound/policy"
 )
 
@@ -50,6 +52,9 @@ func main() {
 		"comma list from: "+strings.Join(arena.New(arena.Options{}).Names(), ", "))
 	archPath := flag.String("archive", "", "tuned policy archive from tidetune (for tuned*, dip-*, llm-* seats)")
 	histDir := flag.String("history", "", "directory for game records and reputations (read and appended)")
+	dbURL := flag.String("db", "", "record every game into this Postgres database (reputations then come from it too)")
+	archName := flag.String("archive-name", "", "load the tuned archive with this name from -db instead of -archive")
+	frameEvery := flag.Float64("frame-every", 1, "with -db: hours between replay frames")
 	llmURL := flag.String("llm-url", "", "OpenAI-compatible base URL (default $TIDE_LLM_URL or http://127.0.0.1:11434/v1)")
 	llmModel := flag.String("llm-model", "", "model name (default $TIDE_LLM_MODEL or gpt-oss:20b)")
 	llmEffort := flag.String("llm-effort", "", "reasoning effort low|medium|high (default $TIDE_LLM_EFFORT or low)")
@@ -85,6 +90,21 @@ func main() {
 		fail("%v", err)
 	}
 	opt.Store = store
+	var db *pgstore.Store
+	if *dbURL != "" {
+		db, err = pgstore.Open(context.Background(), *dbURL)
+		if err != nil {
+			fail("%v", err)
+		}
+		defer db.Close()
+		if *archName != "" {
+			a, err := db.LoadArchive(context.Background(), *archName)
+			if err != nil {
+				fail("%v", err)
+			}
+			opt.Archive = a
+		}
+	}
 	opt.LLM = func(persona string) *diplomat.LLM {
 		l := diplomat.NewLLM(persona)
 		if *llmURL != "" {
@@ -134,7 +154,17 @@ func main() {
 				if i == 0 && *replay != "" {
 					snap = *every
 				}
-				g, rec, err := roster.Play(names, *seed+int64(i), mkcfg(), snap)
+				var g *engine.Game
+				var rec *history.Record
+				var err error
+				if db != nil {
+					g, rec, err = db.Play(context.Background(), roster, names, *seed+int64(i), mkcfg(), 0, *frameEvery)
+					if err == nil && *histDir != "" {
+						err = store.Append(rec)
+					}
+				} else {
+					g, rec, err = roster.Play(names, *seed+int64(i), mkcfg(), snap)
+				}
 				if err != nil {
 					fail("%v", err)
 				}

@@ -11,6 +11,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"math/rand"
@@ -21,6 +22,7 @@ import (
 	"time"
 
 	"tidebound/engine"
+	"tidebound/pgstore"
 	"tidebound/policy"
 )
 
@@ -46,6 +48,8 @@ func main() {
 	randomInit := flag.Int("init", 16, "random genomes in the initial population")
 	out := flag.String("out", "archive.json", "archive output")
 	resume := flag.String("resume", "", "start from this archive")
+	dbURL := flag.String("db", "", "also save the archive to this Postgres database (and resume from it)")
+	name := flag.String("name", "main", "archive name in -db")
 	var sets multi
 	flag.Var(&sets, "set", "override a config field (repeatable)")
 	flag.Parse()
@@ -68,6 +72,21 @@ func main() {
 			fail("%v", err)
 		}
 		arch = a
+	}
+	var db *pgstore.Store
+	if *dbURL != "" {
+		var err error
+		db, err = pgstore.Open(context.Background(), *dbURL)
+		if err != nil {
+			fail("%v", err)
+		}
+		defer db.Close()
+		if *resume == "" {
+			if a, err := db.LoadArchive(context.Background(), *name); err == nil {
+				arch = a
+				fmt.Printf("resuming archive %q from the database (%d evals)\n", *name, a.Evals)
+			}
+		}
 	}
 	rng := rand.New(rand.NewSource(*seed))
 	nextSeed := *seed*1_000_003 + int64(arch.Evals)*int64(*games)
@@ -155,6 +174,11 @@ func main() {
 		arch.Evals += n
 		if err := arch.Save(*out); err != nil {
 			fail("%v", err)
+		}
+		if db != nil {
+			if err := db.SaveArchive(context.Background(), *name, arch); err != nil {
+				fail("%v", err)
+			}
 		}
 		best := arch.Best()
 		fmt.Printf("[%5.0fs] %4d/%d evals  cells %2d/%d  inserts %3d  best %.3f (%d games)\n",

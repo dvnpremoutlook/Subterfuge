@@ -19,7 +19,10 @@ import (
 // Options configure a roster.
 type Options struct {
 	Archive *policy.Archive // tuned genomes; nil = DefaultGenome
-	Store   *history.Store  // reputations, lessons and game records; nil = none
+	Store   *history.Store  // JSONL game records (and memory, unless Memory is set); nil = none
+	// Memory overrides where agents read reputations and lessons from (for
+	// example a Postgres snapshot). nil = Store.
+	Memory diplomat.ProfileSource
 	// LLM builds the LLM brain for a persona; nil = diplomat.NewLLM.
 	LLM     func(persona string) *diplomat.LLM
 	Ranker  []float64 // linear re-ranker weights (python/train_reinforce.py) for the "ranked" seat
@@ -108,8 +111,8 @@ func (r *Roster) Bot(name string) (engine.Bot, error) {
 	if !ok || diplomat.Personas[persona] == "" || (kind != "dip" && kind != "llm") {
 		return nil, fmt.Errorf("unknown seat %q (known: %s)", name, strings.Join(r.Names(), ", "))
 	}
-	var mem diplomat.ProfileSource
-	if o.Store != nil {
+	mem := o.Memory
+	if mem == nil && o.Store != nil {
 		mem = o.Store
 	}
 	var brain diplomat.Brain = diplomat.NewScripted(persona, 0)
@@ -126,8 +129,8 @@ func (r *Roster) Bot(name string) (engine.Bot, error) {
 	return a, nil
 }
 
-// Play runs one game between the named seats and records it.
-func (r *Roster) Play(names []string, seed int64, cfg *engine.Config, snapshotEveryH float64) (*engine.Game, *history.Record, error) {
+// Setup builds a game between the named seats without running it.
+func (r *Roster) Setup(names []string, seed int64, cfg *engine.Config) (*engine.Game, []engine.Bot, error) {
 	var seats []engine.Bot
 	for _, n := range names {
 		b, err := r.Bot(n)
@@ -136,7 +139,24 @@ func (r *Roster) Play(names []string, seed int64, cfg *engine.Config, snapshotEv
 		}
 		seats = append(seats, b)
 	}
-	g := engine.New(seats, seed, cfg, names)
+	return engine.New(seats, seed, cfg, names), seats, nil
+}
+
+// Seats describes the seats of a game for records.
+func Seats(g *engine.Game) []history.Seat {
+	var hs []history.Seat
+	for i, p := range g.Players {
+		hs = append(hs, history.Seat{Seat: i, Agent: p.Name, Kind: Kind(p.Name)})
+	}
+	return hs
+}
+
+// Play runs one game between the named seats and records it.
+func (r *Roster) Play(names []string, seed int64, cfg *engine.Config, snapshotEveryH float64) (*engine.Game, *history.Record, error) {
+	g, seats, err := r.Setup(names, seed, cfg)
+	if err != nil {
+		return nil, nil, err
+	}
 	g.SnapshotEveryH = snapshotEveryH
 	g.Run()
 	rec := r.Record(g, seats)
@@ -151,11 +171,7 @@ func (r *Roster) Play(names []string, seed int64, cfg *engine.Config, snapshotEv
 // Record builds the history record of a finished game, including diplomat
 // transcripts and lessons.
 func (r *Roster) Record(g *engine.Game, seats []engine.Bot) *history.Record {
-	var hs []history.Seat
-	for i := range seats {
-		hs = append(hs, history.Seat{Seat: i, Agent: g.Players[i].Name, Kind: Kind(g.Players[i].Name)})
-	}
-	rec := history.FromGame(g, hs)
+	rec := history.FromGame(g, Seats(g))
 	rec.Extra = map[string]float64{}
 	for i, b := range seats {
 		a, ok := b.(*diplomat.Agent)
