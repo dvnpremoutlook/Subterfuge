@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Frame, MapInfo } from '$lib/types';
 	import { DORMANT, seatColor, seatDashed } from '$lib/seats';
+	import { iconImage, specName } from '$lib/icons';
 
 	let { map, frame, names }: { map: MapInfo; frame: Frame | null; names: string[] } = $props();
 
@@ -8,6 +9,8 @@
 	let canvas: HTMLCanvasElement;
 	let width = $state(600);
 	let tip = $state<{ x: number; y: number; html: string } | null>(null);
+	let iconsLoaded = $state(0); // bumped as icon images arrive, to redraw
+	const loaded = () => iconsLoaded++;
 
 	const KIND = ['shipyard', 'reactor', 'rig'];
 	const pad = 14;
@@ -103,6 +106,36 @@
 				ctx.fillText(String(crew), px(x), py(y) + r + 11);
 			}
 		});
+		// specialists: up to three icons in a row above each port, in their
+		// owner's colour; captives get the shackle overlay in the captor's colour
+		if (frame.specs && scale > 1.6) {
+			const sz = Math.max(10, Math.min(14, r * 2));
+			for (const [id, list] of Object.entries(frame.specs)) {
+				const pos = map.ports[Number(id)];
+				if (!pos) continue;
+				const holder = frame.ports[Number(id)]?.[0] ?? -1;
+				const shown = list.slice(0, 3);
+				const x0 = px(pos[0]) - (shown.length * (sz + 1)) / 2,
+					y0 = py(pos[1]) - r - sz - 3;
+				shown.forEach(([kind, owner, captive], j) => {
+					const x = x0 + j * (sz + 1);
+					ctx.fillStyle = '#0c131acc';
+					ctx.fillRect(x - 0.5, y0 - 0.5, sz + 1, sz + 1);
+					const img = iconImage(`specialists/${kind}`, seatColor(owner), loaded);
+					if (img) ctx.drawImage(img, x, y0, sz, sz);
+					if (captive) {
+						const cap = iconImage('specialists/captive', seatColor(holder), loaded);
+						if (cap) ctx.drawImage(cap, x, y0, sz, sz);
+					}
+				});
+				if (list.length > 3) {
+					ctx.fillStyle = '#e6edf3';
+					ctx.font = '10px ui-sans-serif, system-ui';
+					ctx.textAlign = 'left';
+					ctx.fillText(`+${list.length - 3}`, x0 + 3 * (sz + 1) + 1, y0 + sz - 2);
+				}
+			}
+		}
 		// ships
 		for (const s of frame.ships) {
 			const [, o, x, y, crew, tp, , gift] = s;
@@ -125,6 +158,14 @@
 			ctx.lineWidth = 2;
 			ctx.strokeStyle = gift ? seatColor(o) : '#0c131a';
 			ctx.stroke();
+			if (s[9] > 0) {
+				// carrying specialists: a ring around the hull
+				ctx.beginPath();
+				ctx.arc(0, 0, sz + 2.5, 0, 2 * Math.PI);
+				ctx.lineWidth = 1.5;
+				ctx.strokeStyle = '#e6edf3aa';
+				ctx.stroke();
+			}
 			ctx.restore();
 		}
 	}
@@ -134,6 +175,7 @@
 		void frame;
 		void width;
 		void map;
+		void iconsLoaded;
 		draw();
 	});
 
@@ -157,7 +199,7 @@
 			const [o, crew, shield, kind, on] = p;
 			const specs = frame!.specs?.[String(i)] ?? [];
 			const sp = specs.length
-				? `<br>${specs.map(([k, so, cap]) => `${cap ? '⛓ ' : ''}${esc(k)}${so !== o ? ` (${owner(so)})` : ''}`).join(', ')}`
+				? `<br>${specs.map(([k, so, cap]) => `${cap ? '⛓ ' : ''}${esc(specName(k))}${so !== o ? ` (${owner(so)})` : ''}`).join(', ')}`
 				: '';
 			consider(
 				map.ports[i][0],

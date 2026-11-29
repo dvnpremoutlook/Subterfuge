@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { onDestroy, untrack } from 'svelte';
+	import Icon from '$lib/components/Icon.svelte';
 	import MapView from '$lib/components/MapView.svelte';
+	import { specName } from '$lib/icons';
 	import SeatChip from '$lib/components/SeatChip.svelte';
 	import StatusBadge from '$lib/components/StatusBadge.svelte';
 	import { eventText } from '$lib/events';
@@ -158,7 +160,7 @@
 	});
 
 	const shownMsgs = $derived(messages.filter((m) => m.t <= now));
-	const shownEvents = $derived(events.filter((e) => e.t <= now && e.type !== 'message' && e.type !== 'offer' && e.type !== 'hire'));
+	const shownEvents = $derived(events.filter((e) => e.t <= now && e.type !== 'message' && e.type !== 'offer'));
 	const shownTurns = $derived(turns.filter((t) => t.t <= now));
 	const usage = $derived(
 		turns.reduce(
@@ -184,6 +186,19 @@
 	};
 	const shownPacts = $derived(pacts.filter((k) => k.proposed_at <= now));
 	const pactColor: Record<string, string> = { active: 'text-good', broken: 'text-bad', ended: 'text-muted', proposed: 'text-warn' };
+
+	// Each seat's free specialists at the current moment, by kind (from the frame).
+	const rosters = $derived.by(() => {
+		const out = new Map<number, Map<string, number>>();
+		for (const list of Object.values(frame?.specs ?? {}))
+			for (const [kind, owner, captive] of list) {
+				if (captive || kind === 'commodore') continue;
+				const m = out.get(owner) ?? new Map<string, number>();
+				m.set(kind, (m.get(kind) ?? 0) + 1);
+				out.set(owner, m);
+			}
+		return out;
+	});
 
 	const standings = $derived(
 		data.seats
@@ -281,7 +296,7 @@
 
 		<div class="card mt-4 overflow-x-auto">
 			<table class="w-full text-sm">
-				<thead class="border-b border-line"><tr><th class="th">Seat</th><th class="th">Kind</th><th class="th w-1/3">Ore</th><th class="th text-right">Ports</th><th class="th text-right">Ore/day</th></tr></thead>
+				<thead class="border-b border-line"><tr><th class="th">Seat</th><th class="th">Kind</th><th class="th w-1/3">Ore</th><th class="th text-right">Ports</th><th class="th text-right">Ore/day</th><th class="th">Specialists</th></tr></thead>
 				<tbody>
 					{#each standings as s}
 						<tr class="border-b border-line/60 last:border-0 {s.cur && !s.cur[3] ? 'opacity-50' : ''}">
@@ -297,6 +312,16 @@
 							</td>
 							<td class="td text-right text-muted">{s.cur?.[1] ?? '–'}</td>
 							<td class="td text-right text-muted">+{s.cur?.[2] ?? 0}</td>
+							<td class="td">
+								<div class="flex flex-wrap items-center gap-1">
+									{#each [...(rosters.get(s.seat) ?? new Map())] as [kind, n] (kind)}
+										<span class="inline-flex items-center rounded bg-raised px-0.5" title="{specName(kind)}{n > 1 ? ` ×${n}` : ''}">
+											<Icon path="specialists/{kind}" size={16} color={seatColor(s.seat)} title={specName(kind)} />
+											{#if n > 1}<span class="pr-0.5 text-[10px] text-muted">{n}</span>{/if}
+										</span>
+									{/each}
+								</div>
+							</td>
 						</tr>
 					{/each}
 				</tbody>
@@ -354,7 +379,11 @@
 			{:else if tab === 'events'}
 				<ol class="space-y-1.5">
 					{#each [...shownEvents].reverse().slice(0, 400) as e (e.seq)}
-						<li class="flex gap-2"><span class="shrink-0 font-mono text-xs text-faint">{clock(e.t)}</span><span>{@html eventText(e, name)}</span></li>
+						<li class="flex items-center gap-2">
+							<span class="shrink-0 font-mono text-xs text-faint">{clock(e.t)}</span>
+							{#if e.type === 'hire'}<Icon path="specialists/{e.data.kind}" size={16} color={seatColor(Number(e.data.player))} />{/if}
+							<span>{@html eventText(e, name)}</span>
+						</li>
 					{:else}
 						<li class="text-muted">Nothing yet.</li>
 					{/each}
