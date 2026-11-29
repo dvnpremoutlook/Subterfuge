@@ -3,9 +3,12 @@
 //	go run ./cmd/tidesim -games 100 -bots greedy,greedy,greedy-aggro,greedy-miner,random,passive -out results.csv
 //	go run ./cmd/tidesim -games 1 -seed 7 -replay replay.json
 //	go run ./cmd/tidesim -games 50 -set ship_speed=1.5 -set sonar_radius=30
+//	go run ./cmd/tidesim -games 50 -archive archive.json -history hist -bots tuned,dip-opportunist,dip-loyal,greedy,greedy,greedy
+//	go run ./cmd/tidesim -games 5 -workers 1 -history hist -bots llm-strategist,dip-opportunist,dip-loyal,tuned,greedy,greedy
 package main
 
 import (
+	"context"
 	"encoding/csv"
 	"encoding/json"
 	"flag"
@@ -18,8 +21,12 @@ import (
 	"sync"
 	"time"
 
-	"tidebound/bots"
+	"tidebound/arena"
+	"tidebound/diplomat"
 	"tidebound/engine"
+	"tidebound/history"
+	"tidebound/pgstore"
+	"tidebound/policy"
 )
 
 type multi []string
@@ -27,7 +34,7 @@ type multi []string
 func (m *multi) String() string     { return strings.Join(*m, ",") }
 func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
 
-// Replay is the file format the web UI loads.
+// Replay is the -replay output: hourly full-view snapshots plus all events.
 type Replay struct {
 	Meta struct {
 		Seed int64    `json:"seed"`
@@ -42,9 +49,20 @@ func main() {
 	games := flag.Int("games", 20, "number of games")
 	seed := flag.Int64("seed", 0, "first seed")
 	botList := flag.String("bots", "greedy,greedy,greedy,greedy,random,random",
-		"comma list from: "+strings.Join(bots.Names(), ", "))
+		"comma list from: "+strings.Join(arena.New(arena.Options{}).Names(), ", "))
+	archPath := flag.String("archive", "", "tuned policy archive from tidetune (for tuned*, dip-*, llm-* seats)")
+	histDir := flag.String("history", "", "directory for game records and reputations (read and appended)")
+	dbURL := flag.String("db", "", "record every game into this Postgres database (reputations then come from it too)")
+	archName := flag.String("archive-name", "", "load the tuned archive with this name from -db instead of -archive")
+	frameEvery := flag.Float64("frame-every", 1, "with -db: hours between replay frames")
+	llmURL := flag.String("llm-url", "", "OpenAI-compatible base URL (default $TIDE_LLM_URL or http://127.0.0.1:11434/v1)")
+	llmModel := flag.String("llm-model", "", "model name (default $TIDE_LLM_MODEL or gpt-oss:20b)")
+	llmEffort := flag.String("llm-effort", "", "reasoning effort low|medium|high (default $TIDE_LLM_EFFORT or low)")
+	rankerPath := flag.String("ranker", "", "re-ranker weights from python/train_reinforce.py (for the ranked seat)")
+	reflect := flag.Bool("reflect", false, "ask LLM agents for a lesson after each game")
+	variety := flag.Float64("variety", 0.3, "chance a diplomat starts on a random archive elite")
 	out := flag.String("out", "", "CSV of per-game results")
-	replay := flag.String("replay", "", "JSON replay of the first game (open it in the web UI)")
+	replay := flag.String("replay", "", "write the first game's snapshots and events to this JSON file")
 	every := flag.Float64("replay-every", 1, "hours between replay snapshots")
 	workers := flag.Int("workers", runtime.NumCPU(), "parallel games")
 	var sets multi
@@ -52,9 +70,58 @@ func main() {
 	flag.Parse()
 
 	names := strings.Split(*botList, ",")
+	opt := arena.Options{Reflect: *reflect, Variety: *variety}
+	if *archPath != "" {
+		a, err := policy.Load(*archPath)
+		if err != nil {
+			fail("%v", err)
+		}
+		opt.Archive = a
+	}
+	if *rankerPath != "" {
+		w, err := policy.LoadRanker(*rankerPath)
+		if err != nil {
+			fail("%v", err)
+		}
+		opt.Ranker = w
+	}
+	store, err := history.Open(*histDir)
+	if err != nil {
+		fail("%v", err)
+	}
+	opt.Store = store
+	var db *pgstore.Store
+	if *dbURL != "" {
+		db, err = pgstore.Open(context.Background(), *dbURL)
+		if err != nil {
+			fail("%v", err)
+		}
+		defer db.Close()
+		if *archName != "" {
+			a, err := db.LoadArchive(context.Background(), *archName)
+			if err != nil {
+				fail("%v", err)
+			}
+			opt.Archive = a
+		}
+	}
+	opt.LLM = func(persona string) *diplomat.LLM {
+		l := diplomat.NewLLM(persona)
+		if *llmURL != "" {
+			l.URL = *llmURL
+		}
+		if *llmModel != "" {
+			l.Model = *llmModel
+		}
+		if *llmEffort != "" {
+			l.Effort = *llmEffort
+		}
+		return l
+	}
+	roster := arena.New(opt)
 	for _, n := range names {
-		if bots.Factories[n] == nil {
-			fail("unknown bot %q", n)
+		if _, err := roster.Bot(n); err != nil {
+			fail("%v", err)
 		}
 	}
 	mkcfg := func() *engine.Config {
@@ -74,6 +141,7 @@ func main() {
 
 	t0 := time.Now()
 	results := make([]*engine.Result, *games)
+	recs := make([]*history.Record, *games)
 	var first *engine.Game
 	jobs := make(chan int)
 	var wg sync.WaitGroup
@@ -82,15 +150,25 @@ func main() {
 		go func() {
 			defer wg.Done()
 			for i := range jobs {
-				var seatsB []engine.Bot
-				for _, n := range names {
-					seatsB = append(seatsB, bots.Factories[n]())
-				}
-				g := engine.New(seatsB, *seed+int64(i), mkcfg(), names)
+				snap := 0.0
 				if i == 0 && *replay != "" {
-					g.SnapshotEveryH = *every
+					snap = *every
 				}
-				results[i] = g.Run()
+				var g *engine.Game
+				var rec *history.Record
+				var err error
+				if db != nil {
+					g, rec, err = db.Play(context.Background(), roster, names, *seed+int64(i), mkcfg(), 0, *frameEvery)
+					if err == nil && *histDir != "" {
+						err = store.Append(rec)
+					}
+				} else {
+					g, rec, err = roster.Play(names, *seed+int64(i), mkcfg(), snap)
+				}
+				if err != nil {
+					fail("%v", err)
+				}
+				results[i], recs[i] = g.Result, rec
 				if i == 0 {
 					first = g
 				}
@@ -146,7 +224,31 @@ func main() {
 	}
 	sort.Strings(keys)
 	for _, b := range keys {
-		fmt.Printf("  %-14s %4d wins   %5.1f%% per seat\n", b, wins[b], 100*float64(wins[b])/(n*float64(seatsN[b])))
+		fmt.Printf("  %-16s %4d wins   %5.1f%% per seat\n", b, wins[b], 100*float64(wins[b])/(n*float64(seatsN[b])))
+	}
+	msgs, pacts, broken, fallbacks := 0, 0, 0, 0.0
+	for _, r := range recs {
+		msgs += len(r.Messages)
+		broken += len(r.Breaches)
+		for _, k := range r.Pacts {
+			if k.StartedAt > 0 || k.Status == engine.PactActive || k.Status == engine.PactEnded || k.Status == engine.PactBroken {
+				pacts++
+			}
+		}
+		for k, v := range r.Extra {
+			if strings.HasSuffix(k, "_fallback_turns") {
+				fallbacks += v
+			}
+		}
+	}
+	if msgs > 0 {
+		fmt.Printf("diplomacy per game: %.1f messages, %.1f pacts signed, %.1f broken\n", float64(msgs)/n, float64(pacts)/n, float64(broken)/n)
+	}
+	if fallbacks > 0 {
+		fmt.Printf("LLM turns that fell back to the scripted brain: %.0f (is the server up?)\n", fallbacks)
+	}
+	if *histDir != "" {
+		fmt.Printf("history: %d games in %s\n", len(store.Records()), *histDir)
 	}
 }
 

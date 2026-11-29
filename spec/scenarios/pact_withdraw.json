@@ -1,0 +1,28 @@
+{
+ "name": "pact_withdraw",
+ "rules": ["R-PACT-3"],
+ "players": 3,
+ "ports": [
+  {"x": 10, "y": 10, "kind": "reactor", "owner": 0},
+  {"x": 50, "y": 80, "kind": "reactor", "owner": 1, "crew": 30},
+  {"x": 50, "y": 90, "kind": "shipyard", "owner": 2, "shield": 0, "shield_on": false}
+ ],
+ "orders": [
+  {"at": 0, "player": 0, "type": "propose", "target": 1, "hours": 100},
+  {"at": 0, "player": 1, "type": "accept", "pact": 1},
+  {"at": 0, "player": 0, "type": "propose", "target": 2, "hours": 100},
+  {"at": 0, "player": 2, "type": "accept", "pact": 2},
+  {"at": 0, "player": 1, "type": "propose", "target": 2, "hours": 50},
+  {"at": 0, "player": 1, "type": "launch", "src": 1, "target": 2, "crew": 10},
+  {"at": 1, "player": 2, "type": "withdraw", "pact": 1, "reject": true},
+  {"at": 1, "player": 1, "type": "withdraw", "pact": 1}
+ ],
+ "checks": [
+  {"at": 5, "expect": {"pacts": [{"id": 1, "status": "active"}, {"id": 2, "status": "active"}, {"id": 3, "status": "proposed"}]}},
+  {"at": 7.5, "expect": {
+   "players": [{"id": 2, "alive": false}],
+   "pacts": [{"id": 1, "status": "ended"}, {"id": 2, "status": "ended"}, {"id": 3, "status": "cancelled"}],
+   "no_events": ["pact_broken"]
+  }}
+ ]
+}

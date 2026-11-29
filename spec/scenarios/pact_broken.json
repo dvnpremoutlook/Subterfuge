@@ -1,0 +1,21 @@
+{
+ "name": "pact_broken",
+ "rules": ["R-PACT-2"],
+ "ports": [
+  {"x": 10, "y": 50, "kind": "reactor", "owner": 0, "crew": 30},
+  {"x": 20, "y": 50, "kind": "shipyard", "owner": 1, "crew": 5, "shield_on": false}
+ ],
+ "orders": [
+  {"at": 0, "player": 0, "type": "propose", "target": 1, "hours": 100},
+  {"at": 0, "player": 1, "type": "accept", "pact": 1},
+  {"at": 0, "player": 0, "type": "launch", "src": 0, "target": 1, "crew": 20}
+ ],
+ "checks": [
+  {"at": 5, "expect": {"pacts": [{"id": 1, "status": "active"}]}},
+  {"at": 6, "expect": {
+   "pacts": [{"id": 1, "status": "broken", "broken_by": 0}],
+   "ports": [{"id": 1, "owner": 0, "crew": 15}],
+   "events": [{"type": "pact_broken", "pact": 1, "by": 0, "against": 1}, {"type": "combat", "port": 1}]
+  }}
+ ]
+}

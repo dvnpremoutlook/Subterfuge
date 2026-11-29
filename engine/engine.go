@@ -35,6 +35,8 @@ type Game struct {
 	Ships          []*Ship // alive ships, ascending id
 	Players        []*Player
 	Events         []Event
+	Messages       []*Message // R-MSG-1
+	Pacts          []*Pact    // R-PACT-1, id = index+1
 	Snapshots      []*Observation
 	SnapshotEveryH float64
 	Result         *Result
@@ -327,17 +329,29 @@ func (g *Game) OrderLaunch(p, src, crew, targetPort, targetShip int, specIDs []i
 		if gift && g.Ports[targetPort].Owner == None {
 			return 0
 		}
+		if !gift && g.Cfg.BindingPacts && g.ActivePact(p, g.Ports[targetPort].Owner) != nil { // R-PACT-4
+			return 0
+		}
 	} else {
 		t := g.shipByID[targetShip]
 		if t == nil || t.Owner == p || gift || !g.shipVisibleTo(p, t) {
 			return 0
 		}
+		if g.Cfg.BindingPacts && g.ActivePact(p, t.Owner) != nil { // R-PACT-4
+			return 0
+		}
 	}
 	id := g.nextOrder
 	g.nextOrder++
+	aimed := None
+	if targetPort != None {
+		aimed = g.Ports[targetPort].Owner
+	} else {
+		aimed = g.shipByID[targetShip].Owner
+	}
 	g.pending = append(g.pending, &pendingLaunch{ExecuteAt: g.T + g.Cfg.LaunchDelayH, Owner: p, Src: src,
 		Crew: max(0, crew), SpecIDs: append([]int(nil), specIDs...), Gift: gift,
-		TargetPort: targetPort, TargetShip: targetShip, OrderID: id})
+		TargetPort: targetPort, TargetShip: targetShip, OrderID: id, OrderedAt: g.T, AimedAt: aimed})
 	return id
 }
 
@@ -517,6 +531,11 @@ func (g *Game) redirectHome(s *Ship) {
 
 func (g *Game) arrive(s *Ship) {
 	o := g.Ports[s.TargetPort]
+	if !s.Gift && o.Owner != None && o.Owner != s.Owner && g.breach(s.Owner, o.Owner, s.OrderedAt, s.AimedAt == o.Owner, "port", o.ID) { // R-PACT-2, R-PACT-4
+		g.log("pact_bounce", "ship", s.ID, "player", s.Owner, "port", o.ID)
+		g.redirectHome(s)
+		return
+	}
 	g.removeShip(s)
 	if s.Gift && o.Owner != None { // R-GIFT-1
 		o.Crew += s.Crew
@@ -673,7 +692,8 @@ func (g *Game) launchPending() {
 			o.Specs = removeSpec(o.Specs, x)
 		}
 		s := &Ship{ID: g.nextShip, Owner: pl.Owner, Crew: n, Specs: specs, X: o.X, Y: o.Y, Gift: pl.Gift,
-			TargetPort: pl.TargetPort, TargetShip: pl.TargetShip, Src: o.ID, LaunchedAt: g.T}
+			TargetPort: pl.TargetPort, TargetShip: pl.TargetShip, Src: o.ID, LaunchedAt: g.T,
+			OrderedAt: pl.OrderedAt, AimedAt: pl.AimedAt}
 		g.nextShip++
 		if s.TargetPort != None {
 			s.Length = g.PortDist(o.ID, s.TargetPort)
@@ -769,6 +789,9 @@ func (g *Game) transit(dt float64) {
 		}
 		sb := g.shipByID[e.b]
 		if sb == nil || sa.Owner == sb.Owner {
+			continue
+		}
+		if !sa.Gift && !sb.Gift && g.pactStopsEncounter(sa, sb) {
 			continue
 		}
 		g.shipVsShip(sa, sb)
@@ -975,6 +998,7 @@ func (g *Game) Step() *Result {
 	g.T = math.Round((g.T+dt)*1e9) / 1e9
 	g.hiring()
 	g.backing()
+	g.pactUpkeep()
 	if g.SnapshotEveryH > 0 && math.Mod(g.T+1e-9, g.SnapshotEveryH) < dt {
 		g.Snapshots = append(g.Snapshots, g.Observe(None))
 	}
@@ -1021,3 +1045,17 @@ func (o *Orders) BuildRig(port int) bool        { return o.g.OrderBuildRig(o.p, 
 func (o *Orders) Shield(port int, on bool) bool { return o.g.OrderShield(o.p, port, on) }
 func (o *Orders) Back(player int) bool          { return o.g.OrderBack(o.p, player) }
 func (o *Orders) Hire(kind string) bool         { return o.g.OrderHire(o.p, kind) }
+
+// Say sends a message (to == None broadcasts). R-MSG-1
+func (o *Orders) Say(to int, text string) int { return o.g.OrderSay(o.p, to, text) }
+
+// Propose offers a peace pact. R-PACT-1
+func (o *Orders) Propose(to int, hours float64, text string) int {
+	return o.g.OrderPropose(o.p, to, hours, text)
+}
+func (o *Orders) Accept(pact int, text string) bool   { return o.g.OrderAccept(o.p, pact, text) }
+func (o *Orders) Reject(pact int, text string) bool   { return o.g.OrderReject(o.p, pact, text) }
+func (o *Orders) Withdraw(pact int, text string) bool { return o.g.OrderWithdraw(o.p, pact, text) }
+
+// Player is the seat these orders are for.
+func (o *Orders) Player() int { return o.p }

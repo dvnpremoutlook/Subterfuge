@@ -1,6 +1,11 @@
 /tidesim
-/tideserver
+/tideworker
+/tidetune
+/tidegym
+/tidehist
 *.csv
 replay*.json
 *.png
+tidegym.bin
 __pycache__/
+*.pyc

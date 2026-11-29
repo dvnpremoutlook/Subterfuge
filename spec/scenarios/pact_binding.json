@@ -1,0 +1,27 @@
+{
+ "name": "pact_binding",
+ "rules": ["R-PACT-4"],
+ "config": {"binding_pacts": true},
+ "ports": [
+  {"x": 10, "y": 50, "kind": "reactor", "owner": 0, "crew": 30},
+  {"x": 20, "y": 50, "kind": "shipyard", "owner": 1, "crew": 5, "shield_on": false},
+  {"x": 20, "y": 60, "kind": "shipyard"}
+ ],
+ "orders": [
+  {"at": 0, "player": 0, "type": "launch", "src": 0, "target": 1, "crew": 10},
+  {"at": 0, "player": 1, "type": "launch", "src": 1, "target": 2, "crew": 3},
+  {"at": 0, "player": 0, "type": "propose", "target": 1, "hours": 100},
+  {"at": 0, "player": 1, "type": "accept", "pact": 1},
+  {"at": 0, "player": 0, "type": "launch", "src": 0, "target": 1, "crew": 5, "reject": true},
+  {"at": 0.5, "player": 0, "type": "intercept", "src": 0, "ship": 2, "crew": 5, "reject": true}
+ ],
+ "checks": [
+  {"at": 6, "expect": {
+   "ports": [{"id": 1, "owner": 1, "crew": 2}, {"id": 2, "owner": 1}],
+   "ship_list": [{"id": 1, "alive": true, "target_port": 0}],
+   "events": [{"type": "pact_bounce", "ship": 1, "player": 0, "port": 1}],
+   "no_events": ["combat", "pact_broken"]
+  }},
+  {"at": 11, "expect": {"ports": [{"id": 0, "crew": 30}], "pacts": [{"id": 1, "status": "active"}]}}
+ ]
+}

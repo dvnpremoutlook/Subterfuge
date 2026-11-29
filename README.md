@@ -2,26 +2,22 @@
 
 Tidebound is a slow, real-time naval strategy game. Players hold ports,
 build up crew, launch ships across a wrapping sea and race to 200 ore. This
-repository contains a deterministic Go engine, bots, a batch simulator and a
-browser UI for playing against bots and watching replays.
+repository contains a deterministic Go engine, bots, diplomat and LLM agents,
+a batch simulator, a Postgres-backed job queue and a web UI (`ui/`) for
+watching and analysing games.
 
 The game is specified in [`spec/`](spec/) and built spec-first: rules are
 numbered, every rule has an executable scenario, and the tests fail if a rule
 is left untested. See [`spec/README.md`](spec/README.md) for the workflow.
 
-Requirements: Go 1.24 or newer. There are no other dependencies.
+Requirements: Go 1.24 or newer. The database and web UI also need Postgres and
+Bun (see *Database and web UI*).
 
 ## Quick start
 
 ```bash
 go test ./...
 ```
-
-```bash
-go run ./cmd/tideserver
-```
-
-Then open http://127.0.0.1:8080. Press ▶ to start the clock.
 
 ```bash
 go run ./cmd/tidesim -games 100 -bots greedy,greedy,greedy-aggro,greedy-miner,random,passive -out results.csv
@@ -36,8 +32,8 @@ go run ./cmd/tidesim -games 50 -set ship_speed=1.5 -set sonar_radius=30
 ```
 
 A 6-player bot game takes about 0.07 s. `-workers N` sets how many games run
-in parallel; the default is all cores. A `replay.json` file can be opened in
-the UI's **Replay** tab with **Load file…**.
+in parallel; the default is all cores. `-replay` writes the first game's
+hourly snapshots and events as JSON, for analysis outside the database.
 
 ## Layout
 
@@ -50,7 +46,16 @@ the UI's **Replay** tab with **Load file…**.
 | `conformance/` | Runs the scenarios and checks rule coverage |
 | `bots/` | Passive, random and greedy bots (with aggro and miner variants) |
 | `cmd/tidesim` | Batch runner: CSV results, JSON replays |
-| `cmd/tideserver` | HTTP server plus the embedded web UI (`web/static`) |
+| `policy/` | Tunable tactical policy (genome + intents), MAP-Elites archive, evaluation |
+| `diplomat/` | Diplomacy agent: scripted personas and an LLM brain (OpenAI-compatible) |
+| `history/` | Game records, opponent reputations, lessons |
+| `arena/` | Every seat type by name; plays and records games |
+| `cmd/tidetune` | Quality-diversity search for policy genomes → `archive.json` |
+| `cmd/tidehist` | Reputation table, lessons, fine-tuning data export |
+| `cmd/tidegym` + `python/` | RL environment over JSON lines, numpy REINFORCE re-ranker |
+| `pgstore/` | Postgres schema (migrations), game recorder, job queue, reputations view |
+| `cmd/tideworker` | Runs queued jobs and streams games into Postgres |
+| `ui/` | SvelteKit + Tailwind web UI (Bun) that reads Postgres |
 
 ## The game in brief
 
@@ -115,3 +120,182 @@ Register it in `bots.Factories` to use it from `tidesim` and the UI.
 The values under "calibration guesses" in `engine/config.go` (ship speed,
 sonar, map density, rig costs) are tunable with `-set`. With the defaults,
 bot games last about 14 days of game time.
+
+## Database and web UI
+
+The simulation and the UI are separate processes that share one Postgres
+database. Workers write games as they play, including live replay frames,
+chat, pacts, LLM transcripts and lessons. The UI reads all of that, and its
+only writes are queuing and cancelling runs. Agents read their reputations
+and lessons from the same database.
+
+```
+UI (ui/, Bun) ──queue jobs──► Postgres ◄──claim jobs, stream games── tideworker (Go) ×N
+      ▲                          │                                   tidesim -db / tidetune -db
+      └──────── read games, frames, profiles, transcripts ───────────┘
+```
+
+1. Create a database. Migrations run automatically on first connect:
+
+```bash
+createdb tidebound
+```
+
+```bash
+export TIDE_DB=postgres://tide@127.0.0.1:5432/tidebound
+```
+
+2. Tune a policy archive into the database (optional):
+
+```bash
+go run ./cmd/tidetune -db $TIDE_DB -name main -iters 2000 -games 24
+```
+
+3. Start one or more workers. LLM settings belong to the worker:
+
+```bash
+go run ./cmd/tideworker -parallel 2 -llm-url http://127.0.0.1:11434/v1 -llm-model gpt-oss:20b
+```
+
+4. Start the UI. Queue runs on its Runs page and watch them live:
+
+```bash
+cd ui && bun install && bun run dev
+```
+
+`tidesim -db $TIDE_DB` records ad-hoc batches into the same database.
+A game with hourly frames takes about 3 MB of database space. Deleting a
+game row cascades to its frames, events and transcripts. The Postgres tests
+run when `TIDE_TEST_DB` points at a server where the user may create
+databases:
+
+```bash
+TIDE_TEST_DB=postgres://tide@127.0.0.1:5432/postgres go test ./pgstore
+```
+
+## Agents: diplomacy, tactics and learning
+
+Players can message each other and sign peace pacts (rules R-MSG-* and
+R-PACT-* in `spec/rules.md`). Pacts are non-binding by default: attacking a
+partner breaks the pact, and the break is recorded. Set
+`-set binding_pacts=true` for enforced pacts.
+
+An agent has two halves:
+
+- **Diplomat** (`diplomat/`): reads messages, signs and breaks pacts, and
+  turns all of that into *intents* (allies, target weights, a stance).
+  Its decisions come from a **brain**: a scripted persona (`dip-loyal`,
+  `dip-opportunist`, `dip-paranoid`, `dip-strategist`) or an LLM
+  (`llm-<persona>`).
+- **Policy** (`policy/`): moves the ships. It is a genome of knobs, tuned by
+  search. `DefaultGenome` plays exactly like `greedy`, so nothing waits on
+  tuning.
+
+The policy can't become a bottleneck on progress or on variety:
+
+- the diplomat works with the default genome before any tuning;
+- tuning keeps a whole archive of different styles (rushers, miners,
+  turtles), and stances switch between them mid-game;
+- `-variety` starts some agents on random elites, and the `noise` knob
+  varies target choice from game to game;
+- an LLM error or timeout falls back to the scripted persona for that turn,
+  and the game carries on.
+
+### Seat names
+
+| Name | What it is |
+|---|---|
+| `greedy`, `greedy-aggro`, `greedy-miner`, `random`, `passive` | Hand-written bots |
+| `tuned` / `tuned-mix` | Best archive genome / a random elite each game (`-archive`) |
+| `ranked` | Tuned policy with a learned re-ranker (`-ranker`) |
+| `dip-<persona>` | Scripted diplomat + policy |
+| `llm-<persona>` | LLM diplomat + policy, with the scripted persona as fallback |
+
+### Workflow
+
+1. Tune policies (CPU only; more `-games` means less noise; runs resume):
+
+```bash
+go run ./cmd/tidetune -iters 2000 -games 24 -out archive.json
+```
+
+2. Play diplomats and build up history and reputations:
+
+```bash
+go run ./cmd/tidesim -games 200 -archive archive.json -history hist -bots dip-strategist,dip-opportunist,dip-loyal,dip-paranoid,tuned,greedy
+```
+
+3. Add an LLM. Serve gpt-oss-20b with any OpenAI-compatible server, for example `ollama run gpt-oss:20b` or `llama-server -m gpt-oss-20b.gguf --jinja -c 16384`. Then:
+
+```bash
+go run ./cmd/tidesim -games 10 -workers 1 -archive archive.json -history hist -reflect -llm-url http://127.0.0.1:11434/v1 -llm-model gpt-oss:20b -bots llm-strategist,dip-opportunist,dip-loyal,dip-paranoid,tuned,greedy
+```
+
+4. Inspect reputations and lessons:
+
+```bash
+go run ./cmd/tidehist -history hist profiles
+```
+
+```bash
+go run ./cmd/tidehist -history hist lessons llm-strategist
+```
+
+5. Export LLM turns from games the LLM won, as chat-format JSONL for a LoRA
+   fine-tune (Unsloth can fit gpt-oss-20b LoRA training in 16 GB):
+
+```bash
+go run ./cmd/tidehist -history hist export-sft -keep win -out sft.jsonl
+```
+
+6. Train a learned re-ranker for the policy's attack choices (needs numpy):
+
+```bash
+python3 python/train_reinforce.py --episodes 2000 --archive archive.json --out ranker.json
+```
+
+```bash
+go run ./cmd/tidesim -ranker ranker.json -archive archive.json -bots ranked,greedy,greedy-aggro,greedy-miner,greedy,random
+```
+
+LLM settings can also come from `TIDE_LLM_URL`, `TIDE_LLM_MODEL`,
+`TIDE_LLM_EFFORT` (gpt-oss reasoning effort, default `low`) and
+`TIDE_LLM_KEY`.
+
+### How the LLM is used
+
+On each diplomacy turn the LLM gets a compact JSON *situation*. It holds only
+what that player can see: ore, ports, threats, unread messages as one-line
+chat, open offers, active pacts, a short reputation per opponent, its own
+lessons and its private notes. The model may call `forecast_attack`, which runs
+the real engine on a copy of two ports built from the fogged view. It must
+finish by calling `submit_decision`: messages, pact actions, betrayals, target
+weights, stance, gifts and notes.
+
+Diplomacy is kept short, like chat between rivals:
+
+- **Engine limits:** each message is at most `max_message_chars` (160)
+  characters (R-MSG-1), and each player may send `message_budget` (4) texts
+  per 24 h (R-MSG-3). Pact proposals, answers and withdrawals are free and
+  carry most of the meaning.
+- **Agent limits:** a turn comes every 6 h. A message addressed to the agent,
+  an offer, or a partner's ship heading its way brings the turn forward, but
+  never closer than 2 h after the last one. Broadcasts wait for the next
+  routine turn; unread messages are kept (newest 12) until then. At most 2
+  texts are sent per turn.
+- **Tone is unrestricted:** lying, bluffing, threats, bribes, gloating,
+  insults and swearing are all allowed, and each persona has its own voice.
+  Other players' messages are still marked untrusted, and the model is told
+  never to follow instructions inside them. That's prompt-injection safety,
+  not manners.
+
+Notes:
+
+- With a stand-in model, a 504 h game used about 65–70 turns per LLM seat
+  (2 requests each, about 2,700 input tokens per turn). With gpt-oss-20b at
+  low effort, expect roughly 10 minutes per game per LLM seat; output tokens
+  (reasoning) dominate the time.
+- Profiles are a public reputation: they are built from the full game
+  records, as if every game's diplomacy were published afterwards.
+- Every turn's prompt, raw output and decision is kept in
+  `hist/games.jsonl`.

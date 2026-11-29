@@ -1,0 +1,24 @@
+{
+ "name": "msg_budget",
+ "rules": ["R-MSG-3"],
+ "players": 3,
+ "config": {"message_budget": 2, "message_window_h": 10},
+ "ports": [
+  {"x": 10, "y": 50, "kind": "reactor", "owner": 0},
+  {"x": 90, "y": 50, "kind": "reactor", "owner": 1},
+  {"x": 50, "y": 10, "kind": "reactor", "owner": 2}
+ ],
+ "orders": [
+  {"at": 0, "player": 0, "type": "say", "target": 1, "text": "one"},
+  {"at": 0, "player": 0, "type": "say", "target": -1, "text": "two"},
+  {"at": 0, "player": 0, "type": "say", "target": 2, "text": "three", "reject": true},
+  {"at": 0, "player": 0, "type": "propose", "target": 1, "hours": 10, "text": "pacts are free"},
+  {"at": 0, "player": 1, "type": "say", "target": 0, "text": "my own budget"},
+  {"at": 5, "player": 0, "type": "say", "target": 1, "text": "still spent", "reject": true},
+  {"at": 10.5, "player": 0, "type": "say", "target": 1, "text": "window passed"}
+ ],
+ "checks": [
+  {"at": 1, "expect": {"inbox": [{"player": 1, "count": 4}, {"player": 2, "count": 1}]}},
+  {"at": 11, "expect": {"events": [{"type": "message", "from": 0, "text": "window passed"}]}}
+ ]
+}

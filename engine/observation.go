@@ -70,8 +70,14 @@ type Observation struct {
 	Pending   []pendingLaunch `json:"pending,omitempty"`
 	NextHire  float64         `json:"next_hire"`
 	Result    *Result         `json:"result,omitempty"`
+	Messages  []Message       `json:"messages,omitempty"` // R-MSG-1, newest last
+	TextLeft  int             `json:"text_budget_left"`   // R-MSG-3
+	Pacts     []Pact          `json:"pacts,omitempty"`    // R-PACT-1
 	g         *Game
 }
+
+// ObsMessages caps how many recent messages an observation carries.
+var ObsMessages = 80
 
 // Dist is the distance between two ports.
 func (o *Observation) Dist(a, b int) float64 { return o.g.PortDist(a, b) }
@@ -181,6 +187,9 @@ func (g *Game) Observe(p int) *Observation {
 		ob.Offers = append([]string(nil), g.Players[p].Offers...)
 		ob.Pending = g.PendingFor(p)
 		ob.NextHire = g.Players[p].NextHire
+		ob.TextLeft = g.TextBudgetLeft(p)
 	}
+	ob.Messages = g.messagesFor(p, ObsMessages)
+	ob.Pacts = g.pactsFor(p)
 	return ob
 }

@@ -1,0 +1,303 @@
+// Package pgstore keeps games, replays, diplomacy, LLM transcripts, tuning
+// archives and the job queue in Postgres. The simulation writes; the
+// SvelteKit UI (ui/) reads, and only ever inserts or cancels jobs.
+package pgstore
+
+import (
+	"context"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"sort"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"tidebound/history"
+	"tidebound/policy"
+)
+
+//go:embed migrations/*.sql
+var migrations embed.FS
+
+// DefaultURL is used when no -db flag or TIDE_DB is given.
+const DefaultURL = "postgres://tide@127.0.0.1:5432/tidebound"
+
+// Store is a connection pool plus helpers.
+type Store struct{ Pool *pgxpool.Pool }
+
+// Open connects and applies pending migrations.
+func Open(ctx context.Context, url string) (*Store, error) {
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		return nil, err
+	}
+	if err := pool.Ping(ctx); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("connect %s: %w", redact(url), err)
+	}
+	s := &Store{pool}
+	if err := s.Migrate(ctx); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+func redact(url string) string {
+	if i := strings.Index(url, "@"); i > 0 {
+		if j := strings.Index(url, "://"); j > 0 && j < i {
+			return url[:j+3] + "…" + url[i:]
+		}
+	}
+	return url
+}
+
+// Close releases the pool.
+func (s *Store) Close() { s.Pool.Close() }
+
+// Migrate applies migrations/*.sql in name order, once each, under an
+// advisory lock so concurrent workers do not race.
+func (s *Store) Migrate(ctx context.Context) error {
+	conn, err := s.Pool.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock(7461626)`); err != nil {
+		return err
+	}
+	defer conn.Exec(context.Background(), `SELECT pg_advisory_unlock(7461626)`)
+	if _, err := conn.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
+		name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`); err != nil {
+		return err
+	}
+	names, _ := fs.Glob(migrations, "migrations/*.sql")
+	sort.Strings(names)
+	for _, n := range names {
+		var done bool
+		if err := conn.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE name = $1)`, n).Scan(&done); err != nil {
+			return err
+		}
+		if done {
+			continue
+		}
+		sql, _ := migrations.ReadFile(n)
+		tx, err := conn.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, string(sql)); err != nil {
+			tx.Rollback(ctx)
+			return fmt.Errorf("%s: %w", n, err)
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO schema_migrations (name) VALUES ($1)`, n); err != nil {
+			tx.Rollback(ctx)
+			return err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ------------------------------------------------------------------ archives
+
+// SaveArchive creates or replaces a named tuning archive.
+func (s *Store) SaveArchive(ctx context.Context, name string, a *policy.Archive) error {
+	data, err := json.Marshal(a)
+	if err != nil {
+		return err
+	}
+	_, err = s.Pool.Exec(ctx, `INSERT INTO archives (name, evals, data) VALUES ($1, $2, $3)
+		ON CONFLICT (name) DO UPDATE SET evals = EXCLUDED.evals, data = EXCLUDED.data, updated_at = now()`,
+		name, a.Evals, data)
+	return err
+}
+
+// LoadArchive reads a named archive.
+func (s *Store) LoadArchive(ctx context.Context, name string) (*policy.Archive, error) {
+	var raw []byte
+	err := s.Pool.QueryRow(ctx, `SELECT data FROM archives WHERE name = $1`, name).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("no archive named %q", name)
+	}
+	if err != nil {
+		return nil, err
+	}
+	var a policy.Archive
+	if err := json.Unmarshal(raw, &a); err != nil {
+		return nil, err
+	}
+	for _, e := range a.Elites {
+		if e.Genome.HireWeights == nil {
+			e.Genome.HireWeights = map[string]float64{}
+		}
+	}
+	return &a, nil
+}
+
+// ------------------------------------------------------------------ reputations
+
+// Memory is a snapshot of reputations and lessons, taken at the start of a
+// game (agents judge each other by history up to that point).
+type Memory struct {
+	profiles map[string]history.Profile
+	lessons  map[string][]string
+}
+
+// Profile implements diplomat.ProfileSource.
+func (m *Memory) Profile(agent string) history.Profile {
+	if p, ok := m.profiles[agent]; ok {
+		return p
+	}
+	return history.Profile{Agent: agent, Reliability: 0.5, BetrayRate: 0.5}
+}
+
+// Lessons implements diplomat.ProfileSource.
+func (m *Memory) Lessons(agent string, n int) []string {
+	l := m.lessons[agent]
+	if len(l) > n {
+		l = l[:n]
+	}
+	return l
+}
+
+// Profiles reads the agent_profiles view.
+func (s *Store) Profiles(ctx context.Context) (map[string]history.Profile, error) {
+	rows, err := s.Pool.Query(ctx, `SELECT agent, games, wins, last_game, pacts_proposed, pacts_accepted,
+		pacts_refused, pacts_kept, pacts_broken, pacts_withdrawn, times_betrayed, games_with_breach,
+		mean_breach_h, messages_sent, reliability, betray_rate, win_rate FROM agent_profiles`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]history.Profile{}
+	for rows.Next() {
+		var p history.Profile
+		var last int64
+		if err := rows.Scan(&p.Agent, &p.Games, &p.Wins, &last, &p.Proposed, &p.Accepted, &p.Refused, &p.Kept,
+			&p.Broken, &p.Withdrawn, &p.BetrayedBy, &p.BreakGames, &p.MeanBreachH, &p.Messages, &p.Reliability,
+			&p.BetrayRate, &p.WinRate); err != nil {
+			return nil, err
+		}
+		p.LastSeenGame = fmt.Sprint(last)
+		out[p.Agent] = p
+	}
+	return out, rows.Err()
+}
+
+// Memory loads reputations and each agent's five latest lessons.
+func (s *Store) Memory(ctx context.Context) (*Memory, error) {
+	prof, err := s.Profiles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	m := &Memory{profiles: prof, lessons: map[string][]string{}}
+	rows, err := s.Pool.Query(ctx, `SELECT agent, text FROM (
+		SELECT r.agent, r.text, row_number() OVER (PARTITION BY r.agent ORDER BY r.game_id DESC) AS n
+		FROM reflections r JOIN games g ON g.id = r.game_id WHERE g.status = 'done') x
+		WHERE n <= 5 ORDER BY agent, n`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var a, t string
+		if err := rows.Scan(&a, &t); err != nil {
+			return nil, err
+		}
+		m.lessons[a] = append(m.lessons[a], t)
+	}
+	return m, rows.Err()
+}
+
+// ------------------------------------------------------------------ jobs
+
+// JobParams is jobs.params.
+type JobParams struct {
+	Seats       []string          `json:"seats"`
+	Games       int               `json:"games"`
+	Seed        int64             `json:"seed"`
+	Set         map[string]string `json:"set,omitempty"`
+	Archive     string            `json:"archive,omitempty"`
+	FrameEveryH float64           `json:"frame_every_h,omitempty"`
+	Variety     *float64          `json:"variety,omitempty"`
+	Reflect     bool              `json:"reflect,omitempty"`
+}
+
+// Job is a claimed job.
+type Job struct {
+	ID        int64
+	Label     string
+	Params    JobParams
+	GamesDone int
+}
+
+// ClaimJob takes the oldest queued job, or returns nil when there is none.
+func (s *Store) ClaimJob(ctx context.Context, worker string) (*Job, error) {
+	var j Job
+	var raw []byte
+	err := s.Pool.QueryRow(ctx, `UPDATE jobs SET status = 'running', worker = $1, started_at = coalesce(started_at, now())
+		WHERE id = (SELECT id FROM jobs WHERE status = 'queued' ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1)
+		RETURNING id, label, params, games_done`, worker).Scan(&j.ID, &j.Label, &raw, &j.GamesDone)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(raw, &j.Params); err != nil {
+		s.FinishJob(ctx, j.ID, fmt.Errorf("bad params: %w", err))
+		return nil, nil
+	}
+	return &j, nil
+}
+
+// AddJob queues a job (the UI does the same with SQL).
+func (s *Store) AddJob(ctx context.Context, label string, p JobParams) (int64, error) {
+	raw, _ := json.Marshal(p)
+	var id int64
+	err := s.Pool.QueryRow(ctx, `INSERT INTO jobs (label, params) VALUES ($1, $2) RETURNING id`, label, raw).Scan(&id)
+	return id, err
+}
+
+// JobGameDone bumps a job's progress and reports whether it was cancelled.
+func (s *Store) JobGameDone(ctx context.Context, id int64) (cancelled bool, err error) {
+	var st string
+	err = s.Pool.QueryRow(ctx, `UPDATE jobs SET games_done = games_done + 1 WHERE id = $1 RETURNING status`, id).Scan(&st)
+	return st == "cancelled", err
+}
+
+// JobCancelled reports whether a job was cancelled.
+func (s *Store) JobCancelled(ctx context.Context, id int64) bool {
+	var st string
+	_ = s.Pool.QueryRow(ctx, `SELECT status FROM jobs WHERE id = $1`, id).Scan(&st)
+	return st == "cancelled"
+}
+
+// FinishJob marks a job done or failed (a cancelled job stays cancelled).
+func (s *Store) FinishJob(ctx context.Context, id int64, jobErr error) error {
+	st, msg := "done", ""
+	if jobErr != nil {
+		st, msg = "failed", jobErr.Error()
+	}
+	_, err := s.Pool.Exec(ctx, `UPDATE jobs SET status = CASE WHEN status = 'cancelled' THEN status ELSE $2 END,
+		error = nullif($3, ''), finished_at = now() WHERE id = $1`, id, st, msg)
+	return err
+}
+
+// ResetStale requeues jobs left running by a worker that died. Call it at
+// worker start with that worker's name.
+func (s *Store) ResetStale(ctx context.Context, worker string) error {
+	if _, err := s.Pool.Exec(ctx, `UPDATE games SET status = 'failed', error = 'worker restarted', finished_at = now()
+		WHERE status = 'running' AND job_id IN (SELECT id FROM jobs WHERE status = 'running' AND worker = $1)`, worker); err != nil {
+		return err
+	}
+	_, err := s.Pool.Exec(ctx, `UPDATE jobs SET status = 'queued' WHERE status = 'running' AND worker = $1`, worker)
+	return err
+}
