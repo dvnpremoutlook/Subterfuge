@@ -109,6 +109,8 @@ export interface TurnMeta {
 	llm: boolean;
 	stance: string | null;
 	betray: number;
+	/** Relation updates the decision made (self-made agents), or null. */
+	relations: { player: number; trust?: number; fear?: number; hostility?: number; betray?: boolean }[] | null;
 	prompt_tokens: number;
 	completion_tokens: number;
 	cached_tokens: number;

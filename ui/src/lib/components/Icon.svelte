@@ -12,6 +12,6 @@
 	});
 </script>
 
-<span class="inline-flex shrink-0 items-center" style:color style:width="{size}px" style:height="{size}px" {title} role={title ? 'img' : undefined} aria-label={title}>
+{#if svg}<span class="inline-flex shrink-0 items-center" style:color style:width="{size}px" style:height="{size}px" {title} role={title ? 'img' : undefined} aria-label={title}>
 	{@html svg}
-</span>
+</span>{/if}

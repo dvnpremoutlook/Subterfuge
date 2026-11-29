@@ -635,7 +635,8 @@ func (g *Game) shipVsShip(a, b *Ship) {
 	case 1:
 		winner = b.Owner
 	}
-	g.log("ship_combat", "a", a.Owner, "b", b.Owner, "a_crew", a.Crew, "b_crew", b.Crew, "winner", winner)
+	g.log("ship_combat", "a", a.Owner, "b", b.Owner, "a_crew", a.Crew, "b_crew", b.Crew, "winner", winner,
+		"x", math.Round(b.X*10)/10, "y", math.Round(b.Y*10)/10)
 	a.Specs, b.Specs = pruneDead(a.Specs), pruneDead(b.Specs)
 	if out.winner == -1 { // R-COMBAT-5
 		for _, s := range []*Ship{a, b} {

@@ -2,10 +2,12 @@
 	import { onDestroy, untrack } from 'svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import MapView from '$lib/components/MapView.svelte';
+	import RelationsGrid, { type RelUpdate } from '$lib/components/RelationsGrid.svelte';
+	import Timeline, { type Marker } from '$lib/components/Timeline.svelte';
 	import { specName } from '$lib/icons';
 	import SeatChip from '$lib/components/SeatChip.svelte';
 	import StatusBadge from '$lib/components/StatusBadge.svelte';
-	import { eventText } from '$lib/events';
+	import { eventIcon, eventSeat, eventText } from '$lib/events';
 	import { clock, compact, duration } from '$lib/format';
 	import { seatColor } from '$lib/seats';
 	import { Replay } from '$lib/replay';
@@ -29,7 +31,11 @@
 	let playing = $state(false);
 	let speed = $state(4); // frames per second
 	let spoilers = $state(false);
-	let tab = $state<'chat' | 'pacts' | 'events' | 'decisions'>('chat');
+	let tab = $state<'chat' | 'pacts' | 'events' | 'decisions' | 'relations'>('chat');
+	// map view options
+	let viewer = $state(-1); // see as this seat (-1 = everything)
+	let followSeat = $state(-1); // keep this seat's capital centred
+	let layers = $state({ territory: true, diplomacy: true, effects: true });
 	let loading = $state(true);
 
 	// Exact replay: the engine (WebAssembly) re-plays the game from its order
@@ -185,6 +191,63 @@
 		return 'proposed';
 	};
 	const shownPacts = $derived(pacts.filter((k) => k.proposed_at <= now));
+
+	// --- map overlays, at the frame's time (not affected by "show everything")
+	const ft = $derived(frame?.t ?? 0);
+	const fxHours = $derived(Math.max(1, Math.min(36, speed * 1.2)));
+	const mapEvents = $derived(events.filter((e) => e.t <= ft && ft - e.t <= fxHours));
+	const mapMessages = $derived(messages.filter((m) => m.t <= ft && ft - m.t <= fxHours));
+	const pactAt = (k: Pact, t: number) => {
+		if (!(k.started_at > 0 && k.started_at <= t)) return false;
+		const end = k.status === 'broken' ? (events.find((e) => e.type === 'pact_broken' && e.data.pact === k.id)?.t ?? k.ends_at) : k.status === 'active' ? Infinity : k.ends_at;
+		return t < end;
+	};
+	const pactPairs = $derived(pacts.filter((k) => pactAt(k, ft)).map((k) => [k.a, k.b] as [number, number]));
+	const sonarRadius = $derived(Number((g.config as { sonar_radius?: number } | null)?.sonar_radius ?? 25));
+
+	// --- timeline: every seat's ore by hour, and the key moments
+	const oreKey = $derived(exact ? `${Math.floor(replayT / 6)}|${replayEnd}` : `f${frames.length}`);
+	const oreSeries = $derived.by(() => {
+		void oreKey;
+		const hours: number[] = [];
+		const ore: number[][] = names.map(() => []);
+		const push = (f: Frame | null) => {
+			if (!f) return;
+			hours.push(f.t);
+			f.players.forEach((p, i) => ore[i]?.push(p[0]));
+		};
+		if (exact && replay) {
+			for (let h = 0; h <= replayT + 1e-9; h += 1) push(replay.tick(Math.round(h / tickH)));
+		} else for (const f of frames) push(f);
+		return { hours, ore };
+	});
+	const markers = $derived.by(() => {
+		const out: Marker[] = [];
+		for (const e of events) {
+			const d = e.data as Record<string, number | string>;
+			if (e.type === 'capture' && Number(d.from) >= 0) out.push({ t: e.t, kind: 'capture', seat: Number(d.to), label: `${name(Number(d.to))} took port ${d.port} from ${name(Number(d.from))}` });
+			else if (e.type === 'pact_broken') out.push({ t: e.t, kind: 'betrayal', seat: Number(d.by), label: `${name(Number(d.by))} betrayed ${name(Number(d.against))}` });
+			else if (e.type === 'pact' && d.status === 'active') out.push({ t: e.t, kind: 'pact', seat: Number(d.a), label: `pact: ${name(Number(d.a))} & ${name(Number(d.b))}` });
+			else if (e.type === 'eliminated') out.push({ t: e.t, kind: 'eliminated', seat: Number(d.player), label: `${name(Number(d.player))} is out` });
+			else if (e.type === 'game_over' && Number(d.winner) >= 0) out.push({ t: e.t, kind: 'win', seat: Number(d.winner), label: `${name(Number(d.winner))} wins` });
+		}
+		return out;
+	});
+	const timelineMax = $derived(exact ? (replayEnd ? replayT : Math.max(replayT, g.hour ?? 0)) : (frames.at(-1)?.t ?? 0));
+	function seek(h: number) {
+		follow = false;
+		if (exact) hour = Math.min(h, replayT);
+		else {
+			let i = 0;
+			while (i < frames.length - 1 && frames[i + 1].t <= h) i++;
+			idx = i;
+		}
+	}
+
+	// --- relations the LLM set, from the decisions
+	const relUpdates = $derived(
+		turns.filter((t) => Array.isArray(t.relations) && t.relations.length).map((t) => ({ seat: t.seat, t: t.t, relations: t.relations }) as RelUpdate)
+	);
 	const pactColor: Record<string, string> = { active: 'text-good', broken: 'text-bad', ended: 'text-muted', proposed: 'text-warn' };
 
 	// Each seat's free specialists at the current moment, by kind (from the frame).
@@ -248,7 +311,7 @@
 			{#if loading || (exact && !frame)}
 				<div class="grid aspect-square place-items-center text-sm text-muted">Loading replay…</div>
 			{:else}
-				<MapView {map} {frame} {names} />
+				<MapView {map} {frame} {names} {viewer} follow={followSeat} {layers} events={mapEvents} messages={mapMessages} {pactPairs} {fxHours} {sonarRadius} />
 			{/if}
 			<div class="mt-3 flex flex-wrap items-center gap-3">
 				<button class="btn w-20 justify-center" onclick={() => (playing = !playing)} disabled={exact ? replayT <= 0 : frames.length < 2}>
@@ -284,6 +347,26 @@
 					<label class="flex items-center gap-1.5 text-sm text-muted"><input type="checkbox" bind:checked={follow} class="accent-accent" /> Follow live</label>
 				{/if}
 			</div>
+			<div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+				<label class="flex items-center gap-1.5 text-muted"><Icon path="ui/eye" size={16} />See as
+					<select class="input w-auto py-1" bind:value={viewer} aria-label="See the map as one player">
+						<option value={-1}>everyone (no fog)</option>
+						{#each names as n, i}<option value={i}>{n}</option>{/each}
+					</select>
+				</label>
+				<label class="flex items-center gap-1.5 text-muted"><Icon path="ui/follow" size={16} />Follow
+					<select class="input w-auto py-1" bind:value={followSeat} aria-label="Keep one player's capital centred">
+						<option value={-1}>nobody</option>
+						{#each names as n, i}<option value={i}>{n}</option>{/each}
+					</select>
+				</label>
+				<label class="flex items-center gap-1.5 text-muted"><input type="checkbox" class="accent-accent" bind:checked={layers.territory} /><Icon path="ui/territory" size={16} />Territory</label>
+				<label class="flex items-center gap-1.5 text-muted"><input type="checkbox" class="accent-accent" bind:checked={layers.diplomacy} /><Icon path="ui/chat" size={16} />Pacts &amp; chat</label>
+				<label class="flex items-center gap-1.5 text-muted"><input type="checkbox" class="accent-accent" bind:checked={layers.effects} /><Icon path="ui/effects" size={16} />Effects</label>
+			</div>
+			{#if oreSeries.hours.length > 1}
+				<div class="mt-3"><Timeline hours={oreSeries.hours} ore={oreSeries.ore} {names} {markers} now={frame?.t ?? 0} maxH={timelineMax} {victory} onseek={seek} /></div>
+			{/if}
 			<p class="mt-2 text-xs text-faint">
 				{#if exact}
 					Exact replay{replayEnd ? '' : ` · computing h${Math.floor(replayT)}…`} · Space plays/pauses · ←/→ step an hour (Shift: a day) · hover ports and ships for details
@@ -331,7 +414,7 @@
 
 	<aside class="card flex max-h-[calc(100vh-7rem)] min-h-96 flex-col lg:sticky lg:top-20">
 		<div class="flex border-b border-line text-sm" role="tablist">
-			{#each [['chat', `Chat ${shownMsgs.length}`], ['pacts', `Pacts ${shownPacts.length}`], ['events', 'Events'], ['decisions', `Decisions ${shownTurns.length}`]] as [k, label]}
+			{#each [['chat', `Chat ${shownMsgs.length}`], ['pacts', `Pacts ${shownPacts.length}`], ['events', 'Events'], ['decisions', `Decisions ${shownTurns.length}`], ['relations', 'Relations']] as [k, label]}
 				<button
 					role="tab"
 					aria-selected={tab === k}
@@ -381,13 +464,15 @@
 					{#each [...shownEvents].reverse().slice(0, 400) as e (e.seq)}
 						<li class="flex items-center gap-2">
 							<span class="shrink-0 font-mono text-xs text-faint">{clock(e.t)}</span>
-							{#if e.type === 'hire'}<Icon path="specialists/{e.data.kind}" size={16} color={seatColor(Number(e.data.player))} />{/if}
+							{#if eventIcon(e)}<Icon path={eventIcon(e)!} size={16} color={eventSeat(e) >= 0 ? seatColor(eventSeat(e)) : '#93a4b5'} />{/if}
 							<span>{@html eventText(e, name)}</span>
 						</li>
 					{:else}
 						<li class="text-muted">Nothing yet.</li>
 					{/each}
 				</ol>
+			{:else if tab === 'relations'}
+				<RelationsGrid updates={relUpdates} {names} {now} />
 			{:else}
 				{#each [...shownTurns].reverse() as t (t.idx)}
 					<a href="/games/{g.id}/turns/{t.idx}" class="flex items-center gap-2 border-b border-line/50 py-2 last:border-0 hover:bg-raised/50">

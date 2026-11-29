@@ -26,6 +26,7 @@ export const GET: RequestHandler = async ({ params, url }) => {
 		sql`SELECT id, a, b, hours, proposed_at, started_at, ends_at, status, broken_by, withdrawn_by FROM pacts WHERE game_id = ${id} ORDER BY id`,
 		sql`SELECT idx, seat, t, brain, error IS NOT NULL AS error, fallback, prompt IS NOT NULL AS llm,
 			decision->>'stance' AS stance, coalesce(jsonb_array_length(decision->'betray'), 0) AS betray,
+			decision->'relations' AS relations,
 			prompt_tokens, completion_tokens, cached_tokens, latency_ms
 			FROM turns WHERE game_id = ${id} AND idx > ${tx} ORDER BY idx`
 	]);

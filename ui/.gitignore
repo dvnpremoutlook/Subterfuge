@@ -25,3 +25,5 @@ vite.config.ts.timestamp-*
 # built by scripts/build-wasm.sh
 /static/tidebound.wasm
 /static/wasm_exec.js
+
+/static/art/manifest.json
