@@ -22,7 +22,7 @@ export function eventText(e: GameEvent, name: (seat: number) => string): string 
 		case 'rig_lost':
 			return `${n(d.player)} lost a rig and ${d.ore_lost} ore`;
 		case 'hire':
-			return `${n(d.player)} hired a ${esc(d.kind)}`;
+			return `${n(d.player)} hired a <b>${esc(String(d.kind).replace(/_/g, ' '))}</b>`;
 		case 'offer':
 			return `${n(d.player)} got hire offers`;
 		case 'escape':
