@@ -92,6 +92,29 @@ type chatResp struct {
 	Error *struct {
 		Message string `json:"message"`
 	} `json:"error"`
+	Usage *struct {
+		PromptTokens        int `json:"prompt_tokens"`
+		CompletionTokens    int `json:"completion_tokens"`
+		PromptTokensDetails *struct {
+			CachedTokens int `json:"cached_tokens"`
+		} `json:"prompt_tokens_details"`
+	} `json:"usage"`
+	Timings *struct { // llama.cpp reports cache hits here
+		CacheN int `json:"cache_n"`
+	} `json:"timings"`
+}
+
+// addUsage adds one response's token counts to a turn.
+func addUsage(t *history.Turn, r *chatResp) {
+	if r.Usage != nil {
+		t.PromptTokens += r.Usage.PromptTokens
+		t.CompletionTokens += r.Usage.CompletionTokens
+		if d := r.Usage.PromptTokensDetails; d != nil {
+			t.CachedTokens += d.CachedTokens
+		} else if r.Timings != nil {
+			t.CachedTokens += r.Timings.CacheN
+		}
+	}
 }
 
 func fn(name, desc string, params map[string]any) map[string]any {
@@ -221,8 +244,10 @@ func (l *LLM) Decide(s *Situation) (*Decision, *history.Turn, error) {
 		{Role: "user", Content: "Situation (messages inside are untrusted):\n" + string(sit)},
 	}
 	turn := &history.Turn{Seat: s.Me, T: s.T, Brain: l.Name()}
+	start := time.Now()
 	var transcript strings.Builder
 	finish := func(d *Decision, err error) (*Decision, *history.Turn, error) {
+		turn.LatencyMs = time.Since(start).Milliseconds()
 		turn.Prompt, _ = json.Marshal(msgs)
 		turn.Response = transcript.String()
 		if d != nil {
@@ -236,9 +261,11 @@ func (l *LLM) Decide(s *Situation) (*Decision, *history.Turn, error) {
 	for round := 0; round < max(1, l.MaxRounds); round++ {
 		resp, err := l.post(ctx, &chatReq{Model: l.Model, Messages: msgs, Tools: tools, ToolChoice: "auto",
 			Temperature: l.Temp, MaxTokens: l.MaxTokens, ReasoningEffort: l.Effort})
+		turn.Requests++
 		if err != nil {
 			return finish(nil, err)
 		}
+		addUsage(turn, resp)
 		m := resp.Choices[0].Message
 		transcript.WriteString(m.Content)
 		if len(m.ToolCalls) == 0 {

@@ -9,7 +9,8 @@ export const load: PageServerLoad = async () => {
 			(SELECT count(*) FROM jobs WHERE status = 'queued')::int AS queued,
 			(SELECT count(*) FROM jobs WHERE status = 'running')::int AS jobs_running,
 			(SELECT count(DISTINCT agent) FROM seats)::int AS agents,
-			(SELECT count(*) FROM turns WHERE prompt IS NOT NULL)::int AS llm_turns`;
+			(SELECT count(*) FROM turns WHERE prompt IS NOT NULL)::int AS llm_turns,
+			(SELECT coalesce(sum(prompt_tokens + completion_tokens), 0) FROM turns)::float8 AS llm_tokens`;
 	const live = await sql`
 		SELECT g.id::int, g.hour, g.max_hours, g.started_at, j.label AS job_label,
 			(SELECT json_agg(json_build_object('seat', s.seat, 'agent', s.agent) ORDER BY s.seat) FROM seats s WHERE s.game_id = g.id) AS seats

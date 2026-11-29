@@ -46,5 +46,10 @@ export const load: PageServerLoad = async ({ params }) => {
 		FROM p GROUP BY 1 ORDER BY signed DESC`;
 	const lessons = await sql`SELECT r.game_id::int, r.text FROM reflections r JOIN games g ON g.id = r.game_id
 		WHERE r.agent = ${agent} ORDER BY r.game_id DESC LIMIT 15`;
-	return { agent, profile, points, chance, window: WINDOW, recent, relations, lessons };
+	const [usage] = await sql`SELECT count(*)::int AS turns, count(DISTINCT t.game_id)::int AS games,
+			coalesce(sum(t.prompt_tokens), 0)::float8 AS prompt, coalesce(sum(t.completion_tokens), 0)::float8 AS output,
+			coalesce(avg(t.latency_ms), 0)::float8 AS latency
+		FROM turns t JOIN seats s ON s.game_id = t.game_id AND s.seat = t.seat
+		WHERE s.agent = ${agent} AND t.requests > 0`;
+	return { agent, profile, points, chance, window: WINDOW, recent, relations, lessons, usage };
 };

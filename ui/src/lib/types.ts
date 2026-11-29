@@ -99,7 +99,24 @@ export interface Profile {
 	last_game: number;
 }
 
+export interface TurnMeta {
+	idx: number;
+	seat: number;
+	t: number;
+	brain: string;
+	error: boolean;
+	fallback: boolean;
+	llm: boolean;
+	stance: string | null;
+	betray: number;
+	prompt_tokens: number;
+	completion_tokens: number;
+	cached_tokens: number;
+	latency_ms: number;
+}
+
 export interface Feed {
+	turns: TurnMeta[];
 	game: Pick<GameRow, 'status' | 'hour' | 'winner' | 'reason' | 'error'>;
 	frames: Frame[];
 	events: GameEvent[];

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import SeatChip from '$lib/components/SeatChip.svelte';
-	import { clock } from '$lib/format';
+	import { clock, compact, secs } from '$lib/format';
 
 	let { data } = $props();
 	const t = $derived(data.turn);
@@ -32,6 +32,12 @@
 	<SeatChip seat={t.seat} name={data.names[t.seat]} href="/agents/{encodeURIComponent(data.names[t.seat])}" />
 	<span class="rounded bg-raised px-2 py-0.5 text-xs">{t.brain}</span>
 	{#if t.fallback}<span class="rounded bg-warn/20 px-2 py-0.5 text-xs text-warn">scripted fallback</span>{/if}
+	{#if t.requests > 0}
+		<span class="text-xs text-muted">
+			{compact(t.prompt_tokens)} prompt ({compact(t.cached_tokens)} cached) · {compact(t.completion_tokens)} output · {t.requests}
+			request{t.requests === 1 ? '' : 's'} · {secs(t.latency_ms)}
+		</span>
+	{/if}
 	<span class="ml-auto flex gap-2">
 		<a class="btn {data.nav.prev == null ? 'pointer-events-none opacity-40' : ''}" href="/games/{data.gameId}/turns/{data.nav.prev}">← Prev</a>
 		<a class="btn {data.nav.next == null ? 'pointer-events-none opacity-40' : ''}" href="/games/{data.gameId}/turns/{data.nav.next}">Next →</a>

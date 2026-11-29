@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"tidebound/diplomat"
 	"tidebound/engine"
 	"tidebound/history"
 )
@@ -29,7 +30,19 @@ type Recorder struct {
 	msgs      int
 	pactSig   map[int]string
 	lastFlush time.Time
+	agents    []*tracked
+	turnIdx   int
 }
+
+// tracked is a diplomat seat whose decisions are streamed as they happen.
+type tracked struct {
+	a       *diplomat.Agent
+	written int
+}
+
+// Track streams an agent's diplomacy turns (with token usage) into the
+// turns table at each flush, so a live game shows them.
+func (r *Recorder) Track(a *diplomat.Agent) { r.agents = append(r.agents, &tracked{a: a}) }
 
 type frameRow struct {
 	hour float64
@@ -156,6 +169,22 @@ func (r *Recorder) Flush(ctx context.Context) error {
 			return err
 		}
 	}
+	var turns [][]any
+	for _, tr := range r.agents {
+		for _, t := range tr.a.Turns[tr.written:] {
+			turns = append(turns, []any{r.GameID, r.turnIdx + len(turns), t.Seat, t.T, t.Brain, jsonOrNil(t.Prompt),
+				t.Response, jsonOrNil(t.Decision), nilIfEmpty(t.Error), t.Fallback,
+				t.PromptTokens, t.CompletionTokens, t.CachedTokens, t.Requests, t.LatencyMs})
+		}
+	}
+	if len(turns) > 0 {
+		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"turns"},
+			[]string{"game_id", "idx", "seat", "t", "brain", "prompt", "response", "decision", "error", "fallback",
+				"prompt_tokens", "completion_tokens", "cached_tokens", "requests", "latency_ms"},
+			pgx.CopyFromRows(turns)); err != nil {
+			return err
+		}
+	}
 	batch := &pgx.Batch{}
 	for _, k := range g.Pacts {
 		sig := fmt.Sprintf("%s|%v|%d|%d", k.Status, k.EndsAt, k.BrokenBy, k.Withdrawn)
@@ -177,6 +206,10 @@ func (r *Recorder) Flush(ctx context.Context) error {
 		return err
 	}
 	r.frames, r.events, r.msgs = r.frames[:0], len(g.Events), len(g.Messages)
+	r.turnIdx += len(turns)
+	for _, tr := range r.agents {
+		tr.written = len(tr.a.Turns)
+	}
 	r.lastFlush = time.Now()
 	return nil
 }
@@ -214,19 +247,7 @@ func (r *Recorder) Finish(ctx context.Context, rec *history.Record) error {
 	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 		return err
 	}
-	if rec != nil && len(rec.Turns) > 0 {
-		rows := make([][]any, len(rec.Turns))
-		for i, t := range rec.Turns {
-			rows[i] = []any{r.GameID, i, t.Seat, t.T, t.Brain, jsonOrNil(t.Prompt), t.Response, jsonOrNil(t.Decision),
-				nilIfEmpty(t.Error), t.Fallback}
-		}
-		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"turns"},
-			[]string{"game_id", "idx", "seat", "t", "brain", "prompt", "response", "decision", "error", "fallback"},
-			pgx.CopyFromRows(rows)); err != nil {
-			return err
-		}
-	}
-	return tx.Commit(ctx)
+	return tx.Commit(ctx) // diplomacy turns were streamed by Flush
 }
 
 // Fail marks the game failed.

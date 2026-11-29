@@ -7,7 +7,9 @@ export const load: PageServerLoad = async () => {
 	const jobs = await sql`
 		SELECT j.id::int, j.label, j.status, j.params, j.worker, j.created_at, j.started_at, j.finished_at,
 			j.games_done, j.error,
-			(SELECT count(*) FROM games g WHERE g.job_id = j.id AND g.status = 'running')::int AS running
+			(SELECT count(*) FROM games g WHERE g.job_id = j.id AND g.status = 'running')::int AS running,
+			(SELECT coalesce(sum(t.prompt_tokens + t.completion_tokens), 0) FROM turns t JOIN games g ON g.id = t.game_id
+				WHERE g.job_id = j.id)::float8 AS tokens
 		FROM jobs j ORDER BY j.id DESC LIMIT 100`;
 	const archives = await sql`SELECT name FROM archives ORDER BY updated_at DESC`;
 	return { jobs, archives: archives.map((a) => a.name as string), seatNames: SEAT_NAMES };

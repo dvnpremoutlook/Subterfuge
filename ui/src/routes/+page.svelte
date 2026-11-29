@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { invalidateAll } from '$app/navigation';
 	import SeatChip from '$lib/components/SeatChip.svelte';
-	import { ago, pct } from '$lib/format';
+	import { ago, compact, pct } from '$lib/format';
 
 	let { data } = $props();
 
@@ -15,14 +15,14 @@
 		{ label: 'Running now', value: data.counts.running, href: '/games?status=running' },
 		{ label: 'Queued jobs', value: data.counts.queued, href: '/runs' },
 		{ label: 'Agents', value: data.counts.agents, href: '/agents' },
-		{ label: 'LLM decisions', value: data.counts.llm_turns, href: '/agents' }
+		{ label: `LLM tokens · ${data.counts.llm_turns.toLocaleString()} decisions`, value: compact(data.counts.llm_tokens), href: '/usage' }
 	]);
 </script>
 
 <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
 	{#each tiles as t}
 		<a href={t.href} class="card p-4 hover:border-accent/60">
-			<div class="text-2xl font-semibold">{t.value.toLocaleString()}</div>
+			<div class="text-2xl font-semibold">{typeof t.value === 'number' ? t.value.toLocaleString() : t.value}</div>
 			<div class="mt-1 text-xs text-muted">{t.label}</div>
 		</a>
 	{/each}

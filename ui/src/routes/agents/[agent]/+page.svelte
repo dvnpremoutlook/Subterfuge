@@ -1,6 +1,6 @@
 <script lang="ts">
 	import WinRateChart from '$lib/components/WinRateChart.svelte';
-	import { pct } from '$lib/format';
+	import { compact, pct, secs } from '$lib/format';
 	import { kindOf } from '$lib/seats';
 
 	let { data } = $props();
@@ -12,6 +12,7 @@
 		{ label: 'Pacts kept', value: String(p.pacts_kept), sub: `betrayed ${p.times_betrayed}×` },
 		{ label: 'Breaks at', value: p.pacts_broken ? `${Math.round(p.mean_breach_h)} h` : '–', sub: 'mean game hour' }
 	]);
+	const u = $derived(data.usage);
 </script>
 
 <svelte:head><title>{data.agent} · Tidebound</title></svelte:head>
@@ -31,6 +32,15 @@
 		</div>
 	{/each}
 </div>
+
+{#if u.turns > 0}
+	<a href="/usage" class="card mt-3 flex flex-wrap gap-x-6 gap-y-1 px-4 py-3 text-sm text-muted hover:border-accent/60">
+		<span><b class="text-ink">{compact((u.prompt + u.output) / Math.max(1, u.games))}</b> tokens per game</span>
+		<span><b class="text-ink">{compact(u.prompt / u.turns)}</b> prompt · <b class="text-ink">{compact(u.output / u.turns)}</b> output per decision</span>
+		<span><b class="text-ink">{secs(u.latency)}</b> model time per decision</span>
+		<span>{u.turns.toLocaleString()} LLM decisions</span>
+	</a>
+{/if}
 
 <section class="card mt-4 p-4">
 	<h2 class="mb-2 text-sm font-semibold">Win rate, rolling over the last {data.window} games</h2>

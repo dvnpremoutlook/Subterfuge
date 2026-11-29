@@ -3,7 +3,7 @@
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import StatusBadge from '$lib/components/StatusBadge.svelte';
-	import { ago, duration } from '$lib/format';
+	import { ago, compact, duration } from '$lib/format';
 	import { seatColor } from '$lib/seats';
 
 	let { data, form } = $props();
@@ -104,6 +104,7 @@
 							<td class="td">
 								<div class="h-1.5 overflow-hidden rounded-full bg-raised"><div class="h-full rounded-full bg-accent" style="width:{(100 * j.games_done) / j.params.games}%"></div></div>
 								<div class="mt-1 text-xs text-muted">{j.games_done} / {j.params.games}{j.running ? ` · ${j.running} live` : ''}</div>
+								{#if j.tokens > 0}<div class="text-xs text-faint">{compact(j.tokens)} LLM tokens</div>{/if}
 							</td>
 							<td class="td text-xs text-muted"><div class="max-w-72">{j.params.seats.join(', ')}</div>
 								{#if j.error}<div class="mt-1 text-bad">{j.error}</div>{/if}</td>

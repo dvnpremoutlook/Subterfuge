@@ -4,9 +4,9 @@
 	import SeatChip from '$lib/components/SeatChip.svelte';
 	import StatusBadge from '$lib/components/StatusBadge.svelte';
 	import { eventText } from '$lib/events';
-	import { clock, duration } from '$lib/format';
+	import { clock, compact, duration } from '$lib/format';
 	import { seatColor } from '$lib/seats';
-	import type { Feed, Frame, GameEvent, MapInfo, Message, Pact } from '$lib/types';
+	import type { Feed, Frame, GameEvent, MapInfo, Message, Pact, TurnMeta } from '$lib/types';
 
 	let { data } = $props();
 	const g = $derived(data.game);
@@ -19,6 +19,7 @@
 	let events = $state<GameEvent[]>([]);
 	let messages = $state<Message[]>([]);
 	let pacts = $state<Pact[]>([]);
+	let turns = $state<TurnMeta[]>([]);
 	let live = $state<Feed['game'] | null>(null);
 	let idx = $state(0);
 	let follow = $state(true);
@@ -36,13 +37,15 @@
 		const fh = frames.length ? frames[frames.length - 1].t : -1;
 		const ev = events.length ? events[events.length - 1].seq : -1;
 		const msg = messages.length ? messages[messages.length - 1].id : 0;
-		const r = await fetch(`/api/games/${g.id}/feed?fh=${fh}&ev=${ev}&msg=${msg}`);
+		const tx = turns.length ? turns[turns.length - 1].idx : -1;
+		const r = await fetch(`/api/games/${g.id}/feed?fh=${fh}&ev=${ev}&msg=${msg}&tx=${tx}`);
 		if (!r.ok) return;
 		const f: Feed = await r.json();
 		const atEnd = idx >= frames.length - 1;
 		if (f.frames.length) frames = [...frames, ...f.frames];
 		if (f.events.length) events = [...events, ...f.events];
 		if (f.messages.length) messages = [...messages, ...f.messages];
+		if (f.turns.length) turns = [...turns, ...f.turns];
 		pacts = f.pacts;
 		live = f.game;
 		if ((follow && atEnd) || loading) idx = loading && f.game.status !== 'running' ? 0 : frames.length - 1;
@@ -58,6 +61,7 @@
 			events = [];
 			messages = [];
 			pacts = [];
+			turns = [];
 			idx = 0;
 			loading = true;
 			pull();
@@ -81,7 +85,13 @@
 
 	const shownMsgs = $derived(messages.filter((m) => m.t <= now));
 	const shownEvents = $derived(events.filter((e) => e.t <= now && e.type !== 'message' && e.type !== 'offer' && e.type !== 'hire'));
-	const shownTurns = $derived(data.turns.filter((t) => t.t <= now));
+	const shownTurns = $derived(turns.filter((t) => t.t <= now));
+	const usage = $derived(
+		turns.reduce(
+			(a, t) => ({ prompt: a.prompt + t.prompt_tokens, output: a.output + t.completion_tokens, cached: a.cached + t.cached_tokens, n: a.n + (t.llm ? 1 : 0) }),
+			{ prompt: 0, output: 0, cached: 0, n: 0 }
+		)
+	);
 	// A pact's state as of the replay time (its final status once that time has passed).
 	const pactState = (k: Pact) => {
 		if (spoilers) return k.status;
@@ -127,6 +137,11 @@
 	{#if g.job_id}<a href="/games?job={g.job_id}" class="text-sm text-muted hover:text-ink">run: {g.job_label || `#${g.job_id}`}</a>{/if}
 	{#if g.binding}<span class="rounded border border-line px-1.5 text-xs text-muted">binding pacts</span>{/if}
 	<span class="text-sm text-muted">{duration(g.started_at, g.finished_at)} wall time</span>
+	{#if usage.n > 0}
+		<a href="/usage" class="text-sm text-muted hover:text-ink" title="{usage.n} LLM decisions · {compact(usage.cached)} prompt tokens from cache"
+			>LLM {compact(usage.prompt)} in · {compact(usage.output)} out</a
+		>
+	{/if}
 	{#if (live?.winner ?? g.winner) != null}
 		<span class="ml-auto text-sm">Winner: <SeatChip seat={live?.winner ?? g.winner} name={name(live?.winner ?? g.winner)} winner /> · {live?.reason ?? g.reason}</span>
 	{/if}
@@ -253,13 +268,13 @@
 						<span class="text-xs text-muted">{t.stance ?? ''}</span>
 						{#if t.betray > 0}<span class="text-xs font-medium text-bad">betray</span>{/if}
 						<span class="ml-auto flex gap-1 text-[11px]">
-							{#if t.llm}<span class="rounded bg-accent/20 px-1.5 text-accent">LLM</span>{/if}
+							{#if t.llm}<span class="text-faint" title="prompt / output tokens">{compact(t.prompt_tokens)}/{compact(t.completion_tokens)}</span><span class="rounded bg-accent/20 px-1.5 text-accent">LLM</span>{/if}
 							{#if t.fallback}<span class="rounded bg-warn/20 px-1.5 text-warn">fallback</span>{/if}
 							{#if t.error}<span class="rounded bg-bad/20 px-1.5 text-bad">error</span>{/if}
 						</span>
 					</a>
 				{:else}
-					<p class="text-muted">{status === 'running' ? 'Decisions are saved when the game ends.' : 'No diplomat seats in this game.'}</p>
+					<p class="text-muted">{status === 'running' ? 'No decisions yet.' : 'No diplomat seats in this game.'}</p>
 				{/each}
 			{/if}
 		</div>

@@ -96,7 +96,9 @@ func fakeLLM(t *testing.T, calls *atomic.Int32) *httptest.Server {
 				"name": "forecast_attack", "arguments": `{"src":0,"target":1,"crew":10}`}}
 		}
 		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{
-			"message": map[string]any{"content": "", "tool_calls": []any{call}}}}})
+			"message": map[string]any{"content": "", "tool_calls": []any{call}}}},
+			"usage": map[string]any{"prompt_tokens": 100, "completion_tokens": 20,
+				"prompt_tokens_details": map[string]any{"cached_tokens": 40}}})
 	}))
 }
 
@@ -131,6 +133,9 @@ func TestLLMBrainToolLoop(t *testing.T) {
 	}
 	if len(rec.Turns) == 0 || len(rec.Turns[0].Prompt) == 0 {
 		t.Fatal("LLM transcript not recorded")
+	}
+	if u := rec.Turns[0]; u.Requests != 2 || u.PromptTokens != 200 || u.CompletionTokens != 40 || u.CachedTokens != 80 {
+		t.Fatalf("token usage not summed over the turn's requests: %+v", u)
 	}
 }
 

@@ -25,3 +25,16 @@ export function duration(a: string | null, b: string | null): string {
 
 export const pct = (x: number | null | undefined, digits = 0) =>
 	x == null || Number.isNaN(x) ? '–' : `${(x * 100).toFixed(digits)}%`;
+
+/** 1234 -> "1.2k", 3_400_000 -> "3.4M". */
+export function compact(n: number | null | undefined): string {
+	if (n == null) return '–';
+	const a = Math.abs(n);
+	if (a >= 1e9) return `${(n / 1e9).toFixed(1)}B`;
+	if (a >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
+	if (a >= 1e4) return `${Math.round(n / 1e3)}k`;
+	if (a >= 1e3) return `${(n / 1e3).toFixed(1)}k`;
+	return String(Math.round(n));
+}
+
+export const secs = (ms: number | null | undefined) => (ms == null ? '–' : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);

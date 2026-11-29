@@ -48,6 +48,14 @@ type Turn struct {
 	Decision json.RawMessage `json:"decision,omitempty"`
 	Error    string          `json:"error,omitempty"`
 	Fallback bool            `json:"fallback,omitempty"` // a scripted brain stood in
+
+	// LLM usage for the whole turn, summed over its requests, as reported
+	// by the server (zero for scripted brains).
+	PromptTokens     int   `json:"prompt_tokens,omitempty"`
+	CompletionTokens int   `json:"completion_tokens,omitempty"` // includes reasoning
+	CachedTokens     int   `json:"cached_tokens,omitempty"`     // prompt tokens served from the server's cache
+	Requests         int   `json:"requests,omitempty"`
+	LatencyMs        int64 `json:"latency_ms,omitempty"`
 }
 
 // Record is one finished game.

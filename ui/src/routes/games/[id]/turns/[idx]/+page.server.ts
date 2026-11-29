@@ -6,7 +6,8 @@ export const load: PageServerLoad = async ({ params }) => {
 	const id = Number(params.id),
 		idx = Number(params.idx);
 	if (!Number.isInteger(id) || !Number.isInteger(idx)) error(404);
-	const [turn] = await sql`SELECT idx, seat, t, brain, prompt, response, decision, error, fallback FROM turns
+	const [turn] = await sql`SELECT idx, seat, t, brain, prompt, response, decision, error, fallback,
+		prompt_tokens, completion_tokens, cached_tokens, requests, latency_ms FROM turns
 		WHERE game_id = ${id} AND idx = ${idx}`;
 	if (!turn) error(404, 'No such turn');
 	const seats = await sql`SELECT seat, agent FROM seats WHERE game_id = ${id} ORDER BY seat`;

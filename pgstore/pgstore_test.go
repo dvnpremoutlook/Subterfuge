@@ -93,10 +93,13 @@ func TestRecordAndProfiles(t *testing.T) {
 	if l := mem.Lessons("dip-opportunist", 5); len(l) != 5 {
 		t.Fatalf("lessons %v", l)
 	}
-	var turns int
+	var turns, recTurns int
 	s.Pool.QueryRow(ctx, `SELECT count(*) FROM turns`).Scan(&turns)
-	if turns == 0 {
-		t.Fatal("no diplomacy turns stored")
+	for _, r := range recs {
+		recTurns += len(r.Turns)
+	}
+	if turns == 0 || turns != recTurns {
+		t.Fatalf("%d diplomacy turns stored, %d played", turns, recTurns)
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"tidebound/arena"
+	"tidebound/diplomat"
 	"tidebound/engine"
 	"tidebound/history"
 )
@@ -25,6 +26,11 @@ func (s *Store) Play(ctx context.Context, r *arena.Roster, names []string, seed 
 	rec, err := s.StartGame(ctx, g, arena.Seats(g), jobID, frameEveryH)
 	if err != nil {
 		return nil, nil, err
+	}
+	for _, b := range seats {
+		if a, ok := b.(*diplomat.Agent); ok {
+			rec.Track(a)
+		}
 	}
 	for g.Result == nil {
 		if err := ctx.Err(); err != nil {
