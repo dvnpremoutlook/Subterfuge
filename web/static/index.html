@@ -43,6 +43,15 @@
     <div class="card" id="me-card"></div>
     <div class="card" id="offers-card" hidden></div>
     <div class="card" id="sel-card"><p class="muted">Click a port or a ship.</p></div>
+    <div class="card" id="dip-card" hidden><h3>Diplomacy</h3>
+      <div id="pacts"></div>
+      <ol id="chat"></ol>
+      <div id="chat-form" class="chat-form">
+        <select id="chat-to"></select>
+        <input id="chat-text" maxlength="600" placeholder="Message…">
+        <div class="actions"><button id="btn-say">Send</button><button id="btn-propose" title="Offer the selected player a peace pact">Offer 48 h peace</button></div>
+      </div>
+    </div>
     <div class="card"><h3>Players</h3><div id="players"></div></div>
     <div class="card grow"><h3>Log</h3><ol id="log"></ol></div>
   </aside>

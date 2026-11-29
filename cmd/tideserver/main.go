@@ -18,11 +18,17 @@ import (
 	"sync"
 	"time"
 
+	"tidebound/arena"
 	"tidebound/bots"
+	"tidebound/diplomat"
 	"tidebound/engine"
+	"tidebound/history"
+	"tidebound/policy"
 	"tidebound/spec"
 	"tidebound/web"
 )
+
+var roster = arena.New(arena.Options{})
 
 // human is the browser player's seat: it never acts on its own and answers
 // hire offers through orders.
@@ -83,11 +89,11 @@ func (s *session) newGame(r newReq) error {
 		names = append(names, name)
 	}
 	for _, b := range r.Bots {
-		f := bots.Factories[b]
-		if f == nil {
-			return errf("unknown bot %q", b)
+		bot, err := roster.Bot(b)
+		if err != nil {
+			return err
 		}
-		seats = append(seats, f())
+		seats = append(seats, bot)
 		names = append(names, b)
 	}
 	if len(seats) < 2 || len(seats) > 10 {
@@ -129,8 +135,12 @@ func publicEvent(e engine.Event, me int) bool {
 	switch e["type"] {
 	case "eliminated", "game_over", "capture", "back", "build_rig", "rig_lost":
 		return true
+	case "message":
+		if e["to"] == engine.None {
+			return true
+		}
 	}
-	for _, k := range []string{"player", "from", "to", "attacker", "defender", "a", "b"} {
+	for _, k := range []string{"player", "from", "to", "attacker", "defender", "a", "b", "by", "against"} {
 		if v, ok := e[k].(int); ok && v == me {
 			return true
 		}
@@ -166,16 +176,19 @@ func (s *session) state(since int) *stateResp {
 }
 
 type orderReq struct {
-	Type   string `json:"type"`
-	Src    int    `json:"src"`
-	Target int    `json:"target"`
-	Crew   int    `json:"crew"`
-	Specs  []int  `json:"specs"`
-	Gift   bool   `json:"gift"`
-	Ship   int    `json:"ship"`
-	Order  int    `json:"order"`
-	On     bool   `json:"on"`
-	Kind   string `json:"kind"`
+	Type   string  `json:"type"`
+	Src    int     `json:"src"`
+	Target int     `json:"target"`
+	Crew   int     `json:"crew"`
+	Specs  []int   `json:"specs"`
+	Gift   bool    `json:"gift"`
+	Ship   int     `json:"ship"`
+	Order  int     `json:"order"`
+	On     bool    `json:"on"`
+	Kind   string  `json:"kind"`
+	Text   string  `json:"text"`
+	Hours  float64 `json:"hours"`
+	Pact   int     `json:"pact"`
 }
 
 func (s *session) order(o orderReq) bool {
@@ -198,6 +211,16 @@ func (s *session) order(o orderReq) bool {
 		return ord.Back(o.Target)
 	case "hire":
 		return ord.Hire(o.Kind)
+	case "say":
+		return ord.Say(o.Target, o.Text) != 0
+	case "propose":
+		return ord.Propose(o.Target, o.Hours, o.Text) != 0
+	case "accept":
+		return ord.Accept(o.Pact, o.Text)
+	case "reject":
+		return ord.Reject(o.Pact, o.Text)
+	case "withdraw":
+		return ord.Withdraw(o.Pact, o.Text)
 	}
 	return false
 }
@@ -214,7 +237,37 @@ func readJSON(r *http.Request, v any) error {
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:8080", "listen address")
+	archPath := flag.String("archive", "", "tuned policy archive (tidetune output)")
+	histDir := flag.String("history", "", "history directory, for agents' reputations and lessons")
+	llmURL := flag.String("llm-url", "", "OpenAI-compatible base URL for llm-* seats")
+	llmModel := flag.String("llm-model", "", "model for llm-* seats")
 	flag.Parse()
+	opt := arena.Options{}
+	if *archPath != "" {
+		a, err := policy.Load(*archPath)
+		if err != nil {
+			log.Fatal(err)
+		}
+		opt.Archive = a
+	}
+	if *histDir != "" {
+		st, err := history.Open(*histDir)
+		if err != nil {
+			log.Fatal(err)
+		}
+		opt.Store = st
+	}
+	opt.LLM = func(p string) *diplomat.LLM {
+		l := diplomat.NewLLM(p)
+		if *llmURL != "" {
+			l.URL = *llmURL
+		}
+		if *llmModel != "" {
+			l.Model = *llmModel
+		}
+		return l
+	}
+	roster = arena.New(opt)
 
 	s := &session{}
 	_ = s.newGame(newReq{Bots: []string{"greedy", "greedy-aggro", "greedy-miner", "greedy", "random"}, Human: true, Speed: 1})
@@ -226,7 +279,7 @@ func main() {
 	mux.Handle("/", http.FileServer(http.FS(static)))
 
 	mux.HandleFunc("/api/meta", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, map[string]any{"specialists": spec.Specialists(), "bots": bots.Names()})
+		writeJSON(w, map[string]any{"specialists": spec.Specialists(), "bots": roster.Names()})
 	})
 	mux.HandleFunc("/api/rules", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
@@ -303,12 +356,12 @@ func main() {
 		}
 		var seats []engine.Bot
 		for _, n := range names {
-			f := bots.Factories[n]
-			if f == nil {
-				http.Error(w, "unknown bot "+n, 400)
+			b, err := roster.Bot(n)
+			if err != nil {
+				http.Error(w, err.Error(), 400)
 				return
 			}
-			seats = append(seats, f())
+			seats = append(seats, b)
 		}
 		g := engine.New(seats, seed, nil, seatNames(names))
 		g.SnapshotEveryH = 1

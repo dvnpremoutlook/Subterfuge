@@ -52,6 +52,15 @@ canvas { width: 100%; height: 100%; display: block; cursor: crosshair; }
   overflow-y: auto; border-left: 1px solid var(--line);
 }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+#chat { list-style: none; margin: 6px 0; padding: 0; max-height: 180px; overflow-y: auto; font-size: 13px; }
+#chat li { padding: 3px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+#chat li.mine { color: var(--muted); }
+.chat-form { display: flex; flex-wrap: wrap; gap: 6px; }
+.chat-form[hidden] { display: none; }
+.chat-form select { flex: 0 0 auto; max-width: 40%; }
+.chat-form input { flex: 1 1 120px; min-width: 0; }
+.chat-form .actions { flex-basis: 100%; }
+.pact { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 13px; padding: 2px 0; }
 .card.grow { flex: 1; min-height: 160px; display: flex; flex-direction: column; }
 .card h3 { margin: 0 0 8px; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
 .card h4 { margin: 0 0 6px; font-size: 15px; }

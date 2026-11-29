@@ -317,7 +317,32 @@ function renderSide() {
       <span class="small">${p.ore.toFixed(0)} ore · +${p.ore_rate}/d · ${p.ports} ports ${canBack ? `<button data-back="${p.id}" class="small">Back</button>` : ""}</span></div>`;
   }).join("");
 
+  renderDiplomacy(obs, mine);
   renderLog(obs);
+}
+
+function renderDiplomacy(obs, mine) {
+  const card = $("dip-card");
+  const msgs = obs.messages || [], pacts = obs.pacts || [];
+  const others = obs.players.filter((p) => p.id !== mine && p.alive);
+  card.hidden = mine < 0 && !msgs.length && !pacts.length;
+  if (card.hidden) return;
+  const live = pacts.filter((k) => k.status === "proposed" || k.status === "active");
+  $("pacts").innerHTML = live.map((k) => {
+    const who = `${esc(pname(obs, k.a))} & ${esc(pname(obs, k.b))}`;
+    let btn = "";
+    if (mine >= 0 && k.status === "proposed" && k.b === mine) btn = `<span><button data-accept="${k.id}">Accept</button> <button data-reject="${k.id}">Reject</button></span>`;
+    if (mine >= 0 && k.status === "active" && (k.a === mine || k.b === mine) && k.withdrawn_by < 0) btn = `<button data-withdraw="${k.id}">Withdraw</button>`;
+    const when = k.status === "active" ? `until ${clock(k.ends_at)}` : `${k.hours} h offered`;
+    return `<div class="pact"><span>${k.status === "active" ? "🤝" : "✉️"} ${who} · ${when}</span>${btn}</div>`;
+  }).join("") || `<p class="small muted">No pacts.</p>`;
+  const chat = $("chat"), atBottom = chat.scrollTop + chat.clientHeight >= chat.scrollHeight - 4;
+  chat.innerHTML = msgs.slice(-60).map((m) => `<li class="${m.from === mine ? "mine" : ""}"><time>${clock(m.t).replace("Day ", "D")}</time> <b>${esc(pname(obs, m.from))}</b> → ${m.to < 0 ? "all" : esc(pname(obs, m.to))}: ${m.kind !== "text" ? "<i>" + esc(m.kind) + "</i> " : ""}${esc(m.text || "")}</li>`).join("");
+  if (atBottom) chat.scrollTop = chat.scrollHeight;
+  $("chat-form").hidden = mine < 0 || !obs.players[mine].alive;
+  const sel = $("chat-to"), keep = sel.value;
+  const opts = `<option value="-1">Everyone</option>` + others.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
+  if (sel.dataset.opts !== opts) { sel.innerHTML = opts; sel.dataset.opts = opts; if ([...sel.options].some((o) => o.value === keep)) sel.value = keep; }
 }
 
 function selectionHTML(obs, mine) {
@@ -375,6 +400,11 @@ function evText(obs, e) {
     case "escape": return `${e.count} of ${n(e.player)}'s specialists escaped port ${e.port}`;
     case "back": return `${n(e.player)} is now backing ${n(e.target)}`;
     case "eliminated": return `${n(e.player)} was eliminated (${esc(e.why)})`;
+    case "message": return `${n(e.from)} → ${e.to < 0 ? "everyone" : n(e.to)}: ${e.kind === "text" ? "" : "<i>" + esc(e.kind) + "</i> "}${esc(e.text || "")}`;
+    case "pact": return `Pact ${e.pact} between ${n(e.a)} and ${n(e.b)}: ${esc(e.status)}`;
+    case "pact_broken": return `<b>${n(e.by)} broke pact ${e.pact} with ${n(e.against)}</b>`;
+    case "pact_withdraw": return `${n(e.by)} gave notice on pact ${e.pact}`;
+    case "pact_bounce": return `${n(e.player)}'s ship turned back: a binding pact`;
     case "game_over": return `<b>Game over: ${e.winner >= 0 ? n(e.winner) + " wins" : "no winner"} (${esc(e.reason)})</b>`;
   }
   return esc(e.type);
@@ -393,9 +423,20 @@ function renderLog(obs) {
 }
 
 $("side").addEventListener("click", async (ev) => {
-  const t = ev.target.closest("[data-cancel],[data-hire],[data-back],#btn-send,#btn-rig,#btn-shield");
+  const t = ev.target.closest("[data-cancel],[data-hire],[data-back],[data-accept],[data-reject],[data-withdraw],#btn-say,#btn-propose,#btn-send,#btn-rig,#btn-shield");
   if (!t) return;
   const obs = obsNow();
+  if (t.dataset.accept) return order({ type: "accept", pact: +t.dataset.accept });
+  if (t.dataset.reject) return order({ type: "reject", pact: +t.dataset.reject });
+  if (t.dataset.withdraw) return order({ type: "withdraw", pact: +t.dataset.withdraw });
+  if (t.id === "btn-say" || t.id === "btn-propose") {
+    const to = +$("chat-to").value, text = $("chat-text").value.trim();
+    if (t.id === "btn-propose" && to < 0) return flash("Pick one player to offer peace to");
+    if (t.id === "btn-say" && !text) return;
+    const ok = await order(t.id === "btn-say" ? { type: "say", target: to, text } : { type: "propose", target: to, hours: 48, text });
+    if (ok) $("chat-text").value = "";
+    return;
+  }
   if (t.dataset.cancel) return order({ type: "cancel", order: +t.dataset.cancel });
   if (t.dataset.hire !== undefined) return order({ type: "hire", kind: t.dataset.hire });
   if (t.dataset.back) return order({ type: "back", target: +t.dataset.back });
