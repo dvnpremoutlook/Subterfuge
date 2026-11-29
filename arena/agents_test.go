@@ -34,14 +34,15 @@ func selfModel(t *testing.T, sawSelf *atomic.Bool) *httptest.Server {
 			json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": text}}}})
 			return
 		}
-		if strings.Contains(sys, "tactics network") && strings.Contains(sys, "Nobody yet") {
+		if strings.Contains(sys, "tactics network") && strings.Contains(sys, "Nobody yet") &&
+			strings.Contains(sys, "at most 2 pacts") && strings.Contains(sys, "You are agent-") {
 			sawSelf.Store(true)
 		}
 		if strings.Contains(string(body), `"targets"`) && strings.Contains(sys, "tactics network") {
 			t.Errorf("self-made agents should not be offered targets")
 		}
 		call := map[string]any{"id": "c1", "type": "function", "function": map[string]any{"name": "submit_decision",
-			"arguments": `{"messages":[{"to":-1,"text":"who wants a deal?"}],"relations":[{"player":1,"hostility":0.9},{"player":2,"trust":0.1,"fear":0.8}]}`}}
+			"arguments": `{"messages":[{"to":-1,"text":"who wants a deal?"}],"propose":[{"to":3,"hours":100}],"accept":[{"pact":1},{"pact":2},{"pact":3},{"pact":4},{"pact":5}],"relations":[{"player":1,"hostility":0.9},{"player":2,"trust":0.1,"fear":0.8}]}`}}
 		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{
 			"message": map[string]any{"content": "", "tool_calls": []any{call}}}}})
 	}))
@@ -85,6 +86,20 @@ func TestSelfMadeAgentsLearn(t *testing.T) {
 	}
 	if m == nil || m.Seats != 10 || m.Version != 1 || m.Steps["attack"] == 0 {
 		t.Fatalf("learn metrics: %+v", m)
+	}
+	for p := range g.Players { // R-PACT-5 holds in a real game where everyone accepts everything
+		n := 0
+		for _, k := range g.Pacts {
+			if k.Status == engine.PactActive && k.Party(p) {
+				n++
+			}
+		}
+		if n > 2 {
+			t.Fatalf("player %d ended in %d active pacts", p, n)
+		}
+	}
+	if strings.Contains(string(rec.Turns[len(rec.Turns)-1].Prompt), "h0 P") {
+		t.Fatal("chat lines still name players by P-number")
 	}
 	if Kind("agent-3") != "llm" || IsAgent("agent-11") || IsAgent("agent-x") {
 		t.Fatal("agent seat names misclassified")

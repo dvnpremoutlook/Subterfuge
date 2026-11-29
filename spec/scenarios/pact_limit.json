@@ -1,0 +1,27 @@
+{
+ "name": "pact_limit",
+ "rules": ["R-PACT-5"],
+ "players": 4,
+ "config": {"max_pacts": 2, "proposal_ttl_h": 24, "pact_notice_h": 2},
+ "ports": [
+  {"x": 10, "y": 10, "kind": "reactor", "owner": 0},
+  {"x": 90, "y": 10, "kind": "reactor", "owner": 1},
+  {"x": 10, "y": 90, "kind": "reactor", "owner": 2},
+  {"x": 90, "y": 90, "kind": "reactor", "owner": 3}
+ ],
+ "orders": [
+  {"at": 0, "player": 1, "type": "propose", "target": 0, "hours": 50},
+  {"at": 0, "player": 2, "type": "propose", "target": 0, "hours": 50},
+  {"at": 0, "player": 3, "type": "propose", "target": 0, "hours": 50},
+  {"at": 1, "player": 0, "type": "accept", "pact": 1},
+  {"at": 1, "player": 0, "type": "accept", "pact": 2},
+  {"at": 1, "player": 0, "type": "accept", "pact": 3, "reject": true},
+  {"at": 2, "player": 0, "type": "withdraw", "pact": 1},
+  {"at": 3, "player": 0, "type": "accept", "pact": 3, "reject": true},
+  {"at": 5, "player": 0, "type": "accept", "pact": 3}
+ ],
+ "checks": [
+  {"at": 1.5, "expect": {"pacts": [{"id": 1, "status": "active"}, {"id": 2, "status": "active"}, {"id": 3, "status": "proposed"}]}},
+  {"at": 5.5, "expect": {"pacts": [{"id": 1, "status": "ended"}, {"id": 2, "status": "active"}, {"id": 3, "status": "active"}]}}
+ ]
+}

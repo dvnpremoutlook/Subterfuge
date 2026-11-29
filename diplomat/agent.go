@@ -361,6 +361,9 @@ func (a *Agent) Summary(g *engine.Game) string {
 		if p < 0 {
 			return "nobody"
 		}
+		if a.SelfMade {
+			return g.Players[p].Name
+		}
 		return fmt.Sprintf("P%d %q", p, g.Players[p].Name)
 	}
 	outcome := "lost"
@@ -390,6 +393,26 @@ func (a *Agent) Summary(g *engine.Game) string {
 			line += " by " + name(k.BrokenBy)
 		}
 		b.WriteString(line + "\n")
+	}
+	if a.SelfMade && a.Memory != nil {
+		pr := a.Memory.Profile(a.ID)
+		fmt.Fprintf(&b, "Your record before this game: %d games, %d wins; you broke pacts in %d of them.\n",
+			pr.Games, pr.Wins, pr.BreakGames)
+		var sent []string
+		for _, m := range g.Messages {
+			if m.From == a.me && m.Kind == engine.MsgText {
+				sent = append(sent, m.Text)
+			}
+		}
+		if n := len(sent); n > 0 {
+			b.WriteString("Some things you said:\n")
+			for _, i := range []int{0, n / 2, n - 1} {
+				fmt.Fprintf(&b, "  %q\n", sent[i])
+				if n < 3 {
+					break
+				}
+			}
+		}
 	}
 	if a.SelfMade && a.rel != nil {
 		b.WriteString("Your view of each player at the end:\n")

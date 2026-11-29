@@ -142,6 +142,9 @@ func (g *Game) OrderAccept(p, id int, text string) bool {
 	if k == nil {
 		return false
 	}
+	if g.Cfg.MaxPacts > 0 && (g.activePacts(p) >= g.Cfg.MaxPacts || g.activePacts(k.A) >= g.Cfg.MaxPacts) {
+		return false // R-PACT-5: a party is at its limit; the proposal stays open
+	}
 	k.Status, k.StartedAt, k.EndsAt = PactActive, g.T, g.T+k.Hours
 	g.addMessage(p, k.A, MsgAccept, k.ID, text)
 	g.log("pact", "pact", k.ID, "a", k.A, "b", k.B, "status", k.Status, "ends_at", k.EndsAt)
@@ -170,6 +173,25 @@ func (g *Game) OrderWithdraw(p, id int, text string) bool {
 	g.addMessage(p, k.Other(p), MsgWithdraw, k.ID, text)
 	g.log("pact_withdraw", "pact", k.ID, "by", p, "ends_at", k.EndsAt)
 	return true
+}
+
+// activePacts counts p's active pacts (including ones under notice). R-PACT-5
+func (g *Game) activePacts(p int) int {
+	n := 0
+	for _, k := range g.Pacts {
+		if k.Status == PactActive && k.Party(p) {
+			n++
+		}
+	}
+	return n
+}
+
+// PactRoom is how many more pacts p may join (-1 = no limit). R-PACT-5
+func (g *Game) PactRoom(p int) int {
+	if g.Cfg.MaxPacts <= 0 {
+		return -1
+	}
+	return max(0, g.Cfg.MaxPacts-g.activePacts(p))
 }
 
 // ActivePact returns the active pact between a and b, or nil.

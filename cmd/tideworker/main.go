@@ -43,7 +43,7 @@ func main() {
 	llmModel := flag.String("llm-model", "", "model for llm-* seats")
 	llmEffort := flag.String("llm-effort", "", "reasoning effort low|medium|high")
 	learn := flag.Bool("learn", true, "train the agents' tactics network after every game")
-	lr := flag.Float64("lr", 0, "tactics network learning rate (default 1e-3)")
+	lr := flag.Float64("lr", 0, "tactics network learning rate (default 3e-3)")
 	flag.Parse()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

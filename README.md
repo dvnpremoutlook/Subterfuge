@@ -198,13 +198,17 @@ everything else:
   The network reads them as features of every option.
 - **Betrayal:** the LLM decides who may be betrayed; the network decides when
   and where to strike. Partners are never attacked without `betray`.
+- **At most two pacts** each (rule R-PACT-5, `max_pacts`): with ten players,
+  everyone at peace with everyone is a dead end, so agents must choose allies
+  and everyone else is a target. The prompt spells out that a pact is only a
+  non-aggression promise; it gives no ore.
 - **Tactics network** (`learner/`): one small network per decision (attack,
   rig, hire) scores every option and samples one. It starts out imitating the
   hand-written policy, which already beats it slightly because it never skips
   an attack at random. After each game, every agent's choices are pushed
   toward or away from what it did, by how its final score compared with the
   table's average (self-play policy gradient). It trains on the CPU in
-  milliseconds; each version is saved in the `nets` table, and a restarted
+  milliseconds (learning rate 3e-3, `tideworker -lr`); each version is saved in the `nets` table, and a restarted
   worker continues from the latest. `tideworker -learn=false` plays without
   training.
 - **Identity:** agents have no assigned personality. Each starts as "nobody
