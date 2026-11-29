@@ -8,14 +8,15 @@
 
 	let { data, form } = $props();
 
+	const PERSONAS = ['strategist', 'opportunist', 'loyal', 'paranoid'];
 	const PRESETS: Record<string, string[]> = {
-		'Diplomats vs bots': ['dip-strategist', 'dip-opportunist', 'dip-loyal', 'dip-paranoid', 'greedy', 'greedy-aggro'],
-		'LLM vs diplomats': ['llm-strategist', 'dip-opportunist', 'dip-loyal', 'dip-paranoid', 'tuned', 'greedy'],
-		'Tuned vs bots': ['tuned', 'greedy', 'greedy-aggro', 'greedy-miner', 'greedy', 'random']
+		'LLM vs scripted': [...PERSONAS.map((p) => `llm-${p}`), ...PERSONAS.map((p) => `dip-${p}`)],
+		'All LLM': [...PERSONAS.map((p) => `llm-${p}`), 'llm-strategist', 'llm-opportunist'],
+		'All scripted': [...PERSONAS.map((p) => `dip-${p}`), ...PERSONAS.map((p) => `dip-${p}`)]
 	};
 	// Start from the seats of a rejected submission, else a preset (read once).
 	const prior = untrack(() => String(form?.values?.seats ?? '').split(/[\s,]+/).filter(Boolean));
-	let seats = $state<string[]>(prior.length ? prior : [...PRESETS['Diplomats vs bots']]);
+	let seats = $state<string[]>(prior.length ? prior : [...PRESETS['LLM vs scripted']]);
 	let adding = $state('');
 	const hasLLM = $derived(seats.some((s) => s.startsWith('llm-')));
 

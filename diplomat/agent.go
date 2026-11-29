@@ -51,7 +51,7 @@ type Agent struct {
 // "balanced" genome is created).
 func NewAgent(id, persona string, brain Brain, tactics policy.IntentAware, arch *policy.Archive, mem ProfileSource) *Agent {
 	return &Agent{ID: id, Persona: persona, Brain: brain, Tactics: tactics, Archive: arch, Memory: mem,
-		TalkEveryH: 6, MinGapH: 2, CooldownH: 24, MaxTexts: 2, MaxUnread: 12}
+		TalkEveryH: 6, MinGapH: 2, CooldownH: 24, MaxTexts: 3, MaxUnread: 12}
 }
 
 func (a *Agent) stances() []string { return policy.Stances }

@@ -106,8 +106,9 @@ type Situation struct {
 	Lessons     []string      `json:"lessons_from_past_games"`
 	Betraying   []int         `json:"currently_betraying"`
 
-	obs *engine.Observation
-	cfg *engine.Config
+	obs   *engine.Observation
+	cfg   *engine.Config
+	inbox []engine.Message // the unread messages behind NewMessages (for scripted brains)
 }
 
 // Player returns info for id, or nil.
@@ -194,7 +195,7 @@ type ProfileSource interface {
 func buildSituation(obs *engine.Observation, cfg *engine.Config, a *Agent, newMsgs []engine.Message) *Situation {
 	me := obs.Me
 	s := &Situation{T: obs.T, MaxH: cfg.MaxHours, VictoryOre: cfg.VictoryOre, Me: me, Persona: a.Persona,
-		TotalCrew: obs.TotalCrew, Cap: obs.Cap, NewMessages: chatLines(newMsgs, me), TextLeft: obs.TextLeft,
+		TotalCrew: obs.TotalCrew, Cap: obs.Cap, NewMessages: chatLines(newMsgs, me), inbox: newMsgs, TextLeft: obs.TextLeft,
 		Binding: cfg.BindingPacts,
 		NoticeH: cfg.PactNoticeH, MaxPactH: cfg.MaxPactH, Stance: a.stance, Stances: a.stances(),
 		Notes: a.notes, obs: obs, cfg: cfg}

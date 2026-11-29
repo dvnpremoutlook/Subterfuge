@@ -171,12 +171,12 @@ configured value, not the literal number.
 
 - **R-MSG-1** An alive player can send a text message to another alive
   player, or broadcast it to everyone. Text longer than `max_message_chars`
-  (160) is cut to that length; this also applies to the text attached to pact
+  (320) is cut to that length; this also applies to the text attached to pact
   proposals, answers and withdrawals. Messages arrive at once. A message is
   seen only by its sender and its recipient (every player for a broadcast).
 - **R-MSG-2** A message to yourself, to an eliminated player or to an unknown
   player is rejected, as is any message from an eliminated player.
-- **R-MSG-3** A player may send at most `message_budget` (4) text messages in
+- **R-MSG-3** A player may send at most `message_budget` (10) text messages in
   any `message_window_h` (24 h); further text messages are rejected (a
   broadcast counts once). Pact proposals, answers and withdrawals do not count.
 - **R-PACT-1** A player can propose a peace pact to another alive player,

@@ -272,17 +272,21 @@ the real engine on a copy of two ports built from the fogged view. It must
 finish by calling `submit_decision`: messages, pact actions, betrayals, target
 weights, stance, gifts and notes.
 
-Diplomacy is kept short, like chat between rivals:
+Diplomacy reads like a group chat between rivals: a few sentences at a time,
+not essays and not telegrams.
 
-- **Engine limits:** each message is at most `max_message_chars` (160)
-  characters (R-MSG-1), and each player may send `message_budget` (4) texts
-  per 24 h (R-MSG-3). Pact proposals, answers and withdrawals are free and
-  carry most of the meaning.
+- **Engine limits:** each message is at most `max_message_chars` (320)
+  characters (R-MSG-1), and each player may send `message_budget` (10) texts
+  per 24 h (R-MSG-3). Pact proposals, answers and withdrawals are free.
 - **Agent limits:** a turn comes every 6 h. A message addressed to the agent,
   an offer, or a partner's ship heading its way brings the turn forward, but
   never closer than 2 h after the last one. Broadcasts wait for the next
-  routine turn; unread messages are kept (newest 12) until then. At most 2
+  routine turn; unread messages are kept (newest 12) until then. At most 3
   texts are sent per turn.
+- **Scripted personas talk back:** they answer direct messages, broadcasts
+  that name them, rejected offers and walk-outs, each in its own voice, at
+  most once per player per game-day (so replies don't loop). They needle the
+  ore leader about once a day.
 - **Tone is unrestricted:** lying, bluffing, threats, bribes, gloating,
   insults and swearing are all allowed, and each persona has its own voice.
   Other players' messages are still marked untrusted, and the model is told

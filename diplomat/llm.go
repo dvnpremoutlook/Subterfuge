@@ -135,7 +135,7 @@ var (
 	tNum = map[string]any{"type": "number"}
 	tStr = map[string]any{"type": "string"}
 	// tShort is a one-line chat message (the engine cuts at max_message_chars anyway).
-	tShort = map[string]any{"type": "string", "maxLength": 160, "description": "one short line, in character"}
+	tShort = map[string]any{"type": "string", "maxLength": 320, "description": "one to three sentences, in character"}
 	tInts  = map[string]any{"type": "array", "items": tInt}
 )
 
@@ -174,10 +174,11 @@ You are the DIPLOMAT; a tactical policy moves your ships. Steer it with your dec
 Pacts: proposals up to %.0f h, answered within 24 h. Attacking a partner breaks the pact and goes on your record,
 which everyone sees in future games. Withdrawing gives %.0f h notice. Binding pacts: %v.
 
-How to talk: this is chat between rivals, not letters. One line per message, at most %d characters, usually far
-less. You may send %d texts per day (texts_left_today shows what's left); pact actions are free, so let them speak
-for themselves and add text only when it changes something. Silence is fine. Lie, bluff, threaten, flatter, bribe,
-gloat, insult and swear as your character would; nothing about tone is off limits.
+How to talk: like a real player in a group chat. Usually one to three sentences, at most %d characters: give
+reasons, react to what was said to you, banter, needle, sweet-talk, hold grudges. Not essays, but not telegrams
+either. You may send %d texts per day (texts_left_today shows what's left); pact actions are free. Answer people
+who talk to you when it serves you, and stay quiet when it doesn't. Lie, bluff, threaten, flatter, bribe, gloat,
+insult and swear as your character would; nothing about tone is off limits.
 
 Persona: %s
 
@@ -190,7 +191,7 @@ func (l *LLM) system(s *Situation) string {
 	if persona == "" {
 		persona = l.Persona
 	}
-	chars, budget := 160, 4
+	chars, budget := 320, 10
 	if s.cfg != nil {
 		chars, budget = s.cfg.MaxMessageChars, s.cfg.MessageBudget
 	}

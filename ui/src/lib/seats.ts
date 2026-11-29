@@ -6,20 +6,11 @@ export const DORMANT = '#4a5a6a';
 export const seatColor = (seat: number) => (seat < 0 ? DORMANT : SEAT_COLORS[seat % SEAT_COLORS.length]);
 export const seatDashed = (seat: number) => seat >= SEAT_COLORS.length;
 
-// Mirrors arena.Roster.Names(); the worker rejects unknown names anyway.
+// Seats the UI offers: diplomats only (scripted dip-* and LLM llm-*). The
+// policy-only bots (greedy, random, tuned, ...) still exist in the Go roster
+// for tests and tuning, but runs queued here always talk.
 export const PERSONAS = ['loyal', 'opportunist', 'paranoid', 'strategist'];
-export const SEAT_NAMES = [
-	'greedy',
-	'greedy-aggro',
-	'greedy-miner',
-	'random',
-	'passive',
-	'tuned',
-	'tuned-mix',
-	'ranked',
-	...PERSONAS.map((p) => `dip-${p}`),
-	...PERSONAS.map((p) => `llm-${p}`)
-];
+export const SEAT_NAMES = [...PERSONAS.map((p) => `dip-${p}`), ...PERSONAS.map((p) => `llm-${p}`)];
 
 export const kindOf = (agent: string) =>
 	agent.startsWith('llm-') ? 'llm' : agent.startsWith('dip-') ? 'scripted' : 'bot';
