@@ -58,6 +58,9 @@ the UI's **Replay** tab with **Load file…**.
 | `cmd/tidetune` | Quality-diversity search for policy genomes → `archive.json` |
 | `cmd/tidehist` | Reputation table, lessons, fine-tuning data export |
 | `cmd/tidegym` + `python/` | RL environment over JSON lines, numpy REINFORCE re-ranker |
+| `pgstore/` | Postgres schema (migrations), game recorder, job queue, reputations view |
+| `cmd/tideworker` | Runs queued jobs and streams games into Postgres |
+| `ui/` | SvelteKit + Tailwind web UI (Bun) that reads Postgres |
 
 ## The game in brief
 
@@ -122,6 +125,61 @@ Register it in `bots.Factories` to use it from `tidesim` and the UI.
 The values under "calibration guesses" in `engine/config.go` (ship speed,
 sonar, map density, rig costs) are tunable with `-set`. With the defaults,
 bot games last about 14 days of game time.
+
+## Database and web UI
+
+The simulation and the UI are separate processes that share one Postgres
+database. Workers write games as they play, including live replay frames,
+chat, pacts, LLM transcripts and lessons. The UI reads all of that, and its
+only writes are queuing and cancelling runs. Agents read their reputations
+and lessons from the same database.
+
+```
+UI (ui/, Bun) ──queue jobs──► Postgres ◄──claim jobs, stream games── tideworker (Go) ×N
+      ▲                          │                                   tidesim -db / tidetune -db
+      └──────── read games, frames, profiles, transcripts ───────────┘
+```
+
+1. Create a database. Migrations run automatically on first connect:
+
+```bash
+createdb tidebound
+```
+
+```bash
+export TIDE_DB=postgres://tide@127.0.0.1:5432/tidebound
+```
+
+2. Tune a policy archive into the database (optional):
+
+```bash
+go run ./cmd/tidetune -db $TIDE_DB -name main -iters 2000 -games 24
+```
+
+3. Start one or more workers. LLM settings belong to the worker:
+
+```bash
+go run ./cmd/tideworker -parallel 2 -llm-url http://127.0.0.1:11434/v1 -llm-model gpt-oss:20b
+```
+
+4. Start the UI. Queue runs on its Runs page and watch them live:
+
+```bash
+cd ui && bun install && bun run dev
+```
+
+`tidesim -db $TIDE_DB` records ad-hoc batches into the same database.
+A game with hourly frames takes about 3 MB of database space. Deleting a
+game row cascades to its frames, events and transcripts. The Postgres tests
+run when `TIDE_TEST_DB` points at a server where the user may create
+databases:
+
+```bash
+TIDE_TEST_DB=postgres://tide@127.0.0.1:5432/postgres go test ./pgstore
+```
+
+The older single-process UI (`cmd/tideserver`) still works for playing a seat
+yourself against bots.
 
 ## Agents: diplomacy, tactics and learning
 
