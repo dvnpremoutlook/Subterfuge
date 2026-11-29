@@ -4,3 +4,9 @@ __pycache__/
 results.csv
 replay.jsonl
 *.png
+__pycache__/
+.pytest_cache/
+*.pyc
+results.csv
+replay.jsonl
+*.png
