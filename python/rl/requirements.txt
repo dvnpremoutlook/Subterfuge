@@ -1,0 +1,6 @@
+# GRPO trainer (python/rl/grpo_train.py). Install into a virtualenv on the
+# GPU machine; Unsloth pulls a matching torch/transformers/peft.
+unsloth
+psycopg[binary]>=3.2
+# GGUF conversion uses llama.cpp's convert_lora_to_gguf.py and its
+# requirements (pip install -r ~/llama.cpp/requirements.txt).

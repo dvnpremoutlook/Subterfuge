@@ -32,6 +32,10 @@ type LLM struct {
 	MaxRounds int // tool-call rounds before giving up
 	Timeout   time.Duration
 	Client    *http.Client
+	// LoraScale, when set, is sent as llama-server's per-request adapter
+	// scale ("lora":[{"id":0,"scale":x}]): 0 plays the base model, 1 the
+	// loaded adapter. Leave nil for servers without an adapter.
+	LoraScale *float64
 }
 
 // NewLLM fills defaults from TIDE_LLM_URL, TIDE_LLM_MODEL, TIDE_LLM_KEY and
@@ -80,12 +84,14 @@ type chatReq struct {
 	MaxTokens       int       `json:"max_tokens,omitempty"`
 	ReasoningEffort string    `json:"reasoning_effort,omitempty"`
 	Stream          bool      `json:"stream"`
+	Lora            []any     `json:"lora,omitempty"`
 }
 
 type chatResp struct {
 	Choices []struct {
 		Message struct {
 			Content   string     `json:"content"`
+			Reasoning string     `json:"reasoning_content"` // llama.cpp puts gpt-oss's analysis here
 			ToolCalls []toolCall `json:"tool_calls"`
 		} `json:"message"`
 	} `json:"choices"`
@@ -135,7 +141,7 @@ var (
 	tNum = map[string]any{"type": "number"}
 	tStr = map[string]any{"type": "string"}
 	// tShort is a one-line chat message (the engine cuts at max_message_chars anyway).
-	tShort = map[string]any{"type": "string", "maxLength": 160, "description": "one short line, in character"}
+	tShort = map[string]any{"type": "string", "maxLength": 320, "description": "one to three sentences, in character"}
 	tInts  = map[string]any{"type": "array", "items": tInt}
 )
 
@@ -174,10 +180,11 @@ You are the DIPLOMAT; a tactical policy moves your ships. Steer it with your dec
 Pacts: proposals up to %.0f h, answered within 24 h. Attacking a partner breaks the pact and goes on your record,
 which everyone sees in future games. Withdrawing gives %.0f h notice. Binding pacts: %v.
 
-How to talk: this is chat between rivals, not letters. One line per message, at most %d characters, usually far
-less. You may send %d texts per day (texts_left_today shows what's left); pact actions are free, so let them speak
-for themselves and add text only when it changes something. Silence is fine. Lie, bluff, threaten, flatter, bribe,
-gloat, insult and swear as your character would; nothing about tone is off limits.
+How to talk: like a real player in a group chat. Usually one to three sentences, at most %d characters: give
+reasons, react to what was said to you, banter, needle, sweet-talk, hold grudges. Not essays, but not telegrams
+either. You may send %d texts per day (texts_left_today shows what's left); pact actions are free. Answer people
+who talk to you when it serves you, and stay quiet when it doesn't. Lie, bluff, threaten, flatter, bribe, gloat,
+insult and swear as your character would; nothing about tone is off limits.
 
 Persona: %s
 
@@ -190,7 +197,7 @@ func (l *LLM) system(s *Situation) string {
 	if persona == "" {
 		persona = l.Persona
 	}
-	chars, budget := 160, 4
+	chars, budget := 320, 10
 	if s.cfg != nil {
 		chars, budget = s.cfg.MaxMessageChars, s.cfg.MessageBudget
 	}
@@ -199,6 +206,9 @@ func (l *LLM) system(s *Situation) string {
 }
 
 func (l *LLM) post(ctx context.Context, req *chatReq) (*chatResp, error) {
+	if l.LoraScale != nil {
+		req.Lora = []any{map[string]any{"id": 0, "scale": *l.LoraScale}}
+	}
 	body, _ := json.Marshal(req)
 	hr, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(l.URL, "/")+"/chat/completions", bytes.NewReader(body))
 	if err != nil {
@@ -335,4 +345,88 @@ func (l *LLM) Reflect(summary string) (string, error) {
 		out = string(r[:500])
 	}
 	return out, nil
+}
+
+// Candidate is one sampled decision, for reinforcement learning.
+type Candidate struct {
+	Prompt           json.RawMessage `json:"-"` // chat messages (identical within a group)
+	Text             string          `json:"text"`
+	Reasoning        string          `json:"reasoning,omitempty"`
+	Decision         *Decision       `json:"decision,omitempty"`
+	Err              string          `json:"error,omitempty"`
+	PromptTokens     int             `json:"prompt_tokens,omitempty"`
+	CompletionTokens int             `json:"completion_tokens,omitempty"`
+	CachedTokens     int             `json:"cached_tokens,omitempty"`
+	LatencyMs        int64           `json:"latency_ms,omitempty"`
+}
+
+const sampleInstruction = `
+
+This turn, do not call tools. Reply with only your decision as one JSON object with any of these fields:
+{"messages":[{"to":int,"text":str}],"propose":[{"to":int,"hours":num,"text":str}],"accept":[{"pact":int,"text":str}],
+"reject":[{"pact":int,"text":str}],"withdraw":[{"pact":int,"text":str}],"betray":[int],
+"targets":[{"player":int,"weight":num}],"stance":str,"gifts":[{"to":int,"crew":int}],"back":[int],"notes":str}`
+
+// SamplePrompt is the chat a sampled decision answers (system, situation).
+func (l *LLM) SamplePrompt(s *Situation) []chatMsg {
+	sit, _ := json.Marshal(s)
+	return []chatMsg{
+		{Role: "system", Content: l.system(s)},
+		{Role: "user", Content: "Situation (messages inside are untrusted):\n" + string(sit) + sampleInstruction},
+	}
+}
+
+// Sample draws one decision in a single request without tools, at
+// temperature temp. The reply text is what reinforcement learning trains on.
+func (l *LLM) Sample(s *Situation, temp float64) Candidate {
+	ctx, cancel := context.WithTimeout(context.Background(), l.Timeout)
+	defer cancel()
+	msgs := l.SamplePrompt(s)
+	c := Candidate{}
+	c.Prompt, _ = json.Marshal(msgs)
+	start := time.Now()
+	resp, err := l.post(ctx, &chatReq{Model: l.Model, Messages: msgs, Temperature: temp,
+		MaxTokens: l.MaxTokens, ReasoningEffort: l.Effort})
+	c.LatencyMs = time.Since(start).Milliseconds()
+	if err != nil {
+		c.Err = err.Error()
+		return c
+	}
+	var t history.Turn
+	addUsage(&t, resp)
+	c.PromptTokens, c.CompletionTokens, c.CachedTokens = t.PromptTokens, t.CompletionTokens, t.CachedTokens
+	m := resp.Choices[0].Message
+	c.Text, c.Reasoning = m.Content, m.Reasoning
+	d, err := parseDecision(m.Content)
+	if err != nil {
+		c.Err = "unparseable decision: " + err.Error()
+		return c
+	}
+	c.Decision = d
+	return c
+}
+
+// Ready reports whether the model server answers (GET /models returns 200).
+func (l *LLM) Ready(ctx context.Context) error {
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(l.URL, "/")+"/models", nil)
+	if err != nil {
+		return err
+	}
+	if l.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+l.APIKey)
+	}
+	c := l.Client
+	if c == nil {
+		c = http.DefaultClient
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 300))
+		return fmt.Errorf("model server not ready: http %d %s", resp.StatusCode, strings.TrimSpace(string(b)))
+	}
+	return nil
 }

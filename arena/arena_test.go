@@ -13,6 +13,7 @@ import (
 	"tidebound/diplomat"
 	"tidebound/engine"
 	"tidebound/history"
+	"tidebound/rl"
 )
 
 func TestScriptedDiplomatsTalkAndRecord(t *testing.T) {
@@ -155,5 +156,44 @@ func TestLLMDownFallsBack(t *testing.T) {
 	}
 	if rec.Extra["seat0_fallback_turns"] == 0 {
 		t.Fatalf("expected fallback turns: %v", rec.Extra)
+	}
+}
+
+// Versioned seats: @base switches the loaded adapter off, other versions on;
+// only the RL version learns.
+func TestVersionedSeats(t *testing.T) {
+	r := New(Options{LoraLoaded: true, RL: &rl.Config{}, RLVersion: "v2"})
+	scale := func(name string) (float64, bool) {
+		b, err := r.Bot(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := b.(*diplomat.Agent)
+		if a.ID != name {
+			t.Fatalf("identity %q, want %q", a.ID, name)
+		}
+		switch br := a.Brain.(type) {
+		case *rl.Brain:
+			return *br.LLM.LoraScale, true
+		case *diplomat.LLM:
+			return *br.LoraScale, false
+		}
+		t.Fatalf("unexpected brain %T", a.Brain)
+		return 0, false
+	}
+	if s, learns := scale("llm-strategist@base"); s != 0 || learns {
+		t.Fatalf("@base: scale %v learns %v", s, learns)
+	}
+	if s, learns := scale("llm-strategist@v2"); s != 1 || !learns {
+		t.Fatalf("@v2: scale %v learns %v", s, learns)
+	}
+	if s, learns := scale("llm-loyal@v1"); s != 1 || learns {
+		t.Fatalf("@v1 (not the RL version): scale %v learns %v", s, learns)
+	}
+	if _, err := r.Bot("dip-loyal@v1"); err == nil {
+		t.Fatal("scripted seats must not take a version")
+	}
+	if b := r.StandIn("llm-opportunist@v3"); b.(*diplomat.Agent).ID != "dip-opportunist" {
+		t.Fatal("stand-in for an LLM seat should be its scripted persona")
 	}
 }
