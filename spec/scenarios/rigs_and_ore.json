@@ -1,0 +1,113 @@
+{
+ "name": "rigs_and_ore",
+ "rules": [
+  "R-ORE-1",
+  "R-ORE-2"
+ ],
+ "ports": [
+  {
+   "x": 10,
+   "y": 10,
+   "kind": "shipyard",
+   "crew": 60,
+   "owner": 0
+  },
+  {
+   "x": 30,
+   "y": 10,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 0
+  },
+  {
+   "x": 50,
+   "y": 10,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 0
+  },
+  {
+   "x": 90,
+   "y": 90,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 1
+  }
+ ],
+ "orders": [
+  {
+   "at": 0,
+   "player": 0,
+   "type": "rig",
+   "target": 0
+  },
+  {
+   "at": 0,
+   "player": 0,
+   "type": "rig",
+   "target": 1,
+   "reject": true
+  },
+  {
+   "at": 0,
+   "player": 0,
+   "type": "rig",
+   "target": 0,
+   "reject": true
+  }
+ ],
+ "checks": [
+  {
+   "at": 0.1,
+   "expect": {
+    "ports": [
+     {
+      "id": 0,
+      "kind": "rig",
+      "crew": 10
+     }
+    ],
+    "players": [
+     {
+      "id": 0,
+      "rigs_built": 1,
+      "rig_cost": 100
+     }
+    ]
+   }
+  },
+  {
+   "at": 23.8,
+   "expect": {
+    "players": [
+     {
+      "id": 0,
+      "ore": 0
+     }
+    ]
+   }
+  },
+  {
+   "at": 24.2,
+   "expect": {
+    "players": [
+     {
+      "id": 0,
+      "ore": 3
+     }
+    ]
+   }
+  },
+  {
+   "at": 48.2,
+   "expect": {
+    "players": [
+     {
+      "id": 0,
+      "ore": 6
+     }
+    ]
+   }
+  }
+ ]
+}

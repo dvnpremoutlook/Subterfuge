@@ -1,0 +1,98 @@
+{
+ "name": "intercept",
+ "rules": [
+  "R-SHIP-2"
+ ],
+ "ports": [
+  {
+   "x": 15,
+   "y": 55,
+   "kind": "reactor",
+   "crew": 20,
+   "owner": 0,
+   "specs": [
+    "windcaller"
+   ]
+  },
+  {
+   "x": 30,
+   "y": 70,
+   "kind": "reactor",
+   "crew": 20,
+   "owner": 1
+  },
+  {
+   "x": 30,
+   "y": 20,
+   "kind": "reactor",
+   "crew": 0
+  }
+ ],
+ "orders": [
+  {
+   "at": 0,
+   "player": 1,
+   "type": "launch",
+   "src": 1,
+   "target": 2,
+   "crew": 10
+  },
+  {
+   "at": 0.3,
+   "player": 0,
+   "type": "intercept",
+   "src": 0,
+   "ship": 1,
+   "crew": 15,
+   "specs": [
+    "windcaller"
+   ]
+  },
+  {
+   "at": 0.3,
+   "player": 0,
+   "type": "intercept",
+   "src": 0,
+   "ship": 99,
+   "crew": 1,
+   "reject": true
+  }
+ ],
+ "checks": [
+  {
+   "at": 12,
+   "expect": {
+    "ship_list": [
+     {
+      "id": 1,
+      "alive": false
+     }
+    ],
+    "ports": [
+     {
+      "id": 2,
+      "owner": -1
+     }
+    ],
+    "events": [
+     {
+      "type": "ship_combat",
+      "winner": 0
+     }
+    ]
+   }
+  },
+  {
+   "at": 40,
+   "expect": {
+    "ships": 0,
+    "ports": [
+     {
+      "id": 0,
+      "crew": 10
+     }
+    ]
+   }
+  }
+ ]
+}

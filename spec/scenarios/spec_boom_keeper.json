@@ -1,0 +1,66 @@
+{
+ "name": "spec_boom_keeper",
+ "rules": [
+  "R-SPEC-BOOM_KEEPER"
+ ],
+ "ports": [
+  {
+   "x": 10,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 10,
+   "owner": 0
+  },
+  {
+   "x": 20,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 10,
+   "owner": 1,
+   "specs": [
+    "boom_keeper"
+   ]
+  },
+  {
+   "x": 30,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 0
+  }
+ ],
+ "orders": [
+  {
+   "at": 0,
+   "player": 0,
+   "type": "launch",
+   "src": 0,
+   "target": 1,
+   "crew": 1
+  },
+  {
+   "at": 0,
+   "player": 1,
+   "type": "launch",
+   "src": 1,
+   "target": 2,
+   "crew": 1
+  }
+ ],
+ "checks": [
+  {
+   "at": 0.3,
+   "expect": {
+    "ship_list": [
+     {
+      "id": 1,
+      "speed": 1
+     },
+     {
+      "id": 2,
+      "speed": 2
+     }
+    ]
+   }
+  }
+ ]
+}

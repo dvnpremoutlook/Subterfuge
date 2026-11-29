@@ -1,0 +1,63 @@
+{
+ "name": "production_timer_capture",
+ "rules": [
+  "R-PROD-2"
+ ],
+ "ports": [
+  {
+   "x": 10,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 20,
+   "owner": 0
+  },
+  {
+   "x": 20,
+   "y": 50,
+   "kind": "shipyard",
+   "crew": 0
+  },
+  {
+   "x": 90,
+   "y": 90,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 1
+  }
+ ],
+ "orders": [
+  {
+   "at": 0,
+   "player": 0,
+   "type": "launch",
+   "src": 0,
+   "target": 1,
+   "crew": 10
+  }
+ ],
+ "checks": [
+  {
+   "at": 8.5,
+   "expect": {
+    "ports": [
+     {
+      "id": 1,
+      "owner": 0,
+      "crew": 10
+     }
+    ]
+   }
+  },
+  {
+   "at": 13.6,
+   "expect": {
+    "ports": [
+     {
+      "id": 1,
+      "crew": 16
+     }
+    ]
+   }
+  }
+ ]
+}

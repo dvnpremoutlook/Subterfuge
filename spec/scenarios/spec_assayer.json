@@ -1,0 +1,47 @@
+{
+ "name": "spec_assayer",
+ "rules": [
+  "R-SPEC-ASSAYER"
+ ],
+ "ports": [
+  {
+   "x": 10,
+   "y": 10,
+   "kind": "rig",
+   "crew": 0,
+   "owner": 0,
+   "specs": [
+    "assayer",
+    "assayer"
+   ]
+  },
+  {
+   "x": 30,
+   "y": 10,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 0
+  },
+  {
+   "x": 90,
+   "y": 90,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 1
+  }
+ ],
+ "orders": [],
+ "checks": [
+  {
+   "at": 24.2,
+   "expect": {
+    "players": [
+     {
+      "id": 0,
+      "ore": 8
+     }
+    ]
+   }
+  }
+ ]
+}

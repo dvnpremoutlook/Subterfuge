@@ -1,0 +1,85 @@
+{
+ "name": "launch_delay",
+ "rules": [
+  "R-TIME-1",
+  "R-LAUNCH-1",
+  "R-ARRIVE-2",
+  "R-SHIELD-4"
+ ],
+ "config": {
+  "shield_recharge_h": 1000000000.0
+ },
+ "ports": [
+  {
+   "x": 10,
+   "y": 50,
+   "kind": "shipyard",
+   "crew": 20,
+   "owner": 0
+  },
+  {
+   "x": 20,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 0
+  },
+  {
+   "x": 90,
+   "y": 90,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 1
+  }
+ ],
+ "orders": [
+  {
+   "at": 0,
+   "player": 0,
+   "type": "launch",
+   "src": 0,
+   "target": 1,
+   "crew": 10
+  }
+ ],
+ "checks": [
+  {
+   "at": 0.1,
+   "expect": {
+    "ships": 0
+   }
+  },
+  {
+   "at": 0.3,
+   "expect": {
+    "ships": 1,
+    "ports": [
+     {
+      "id": 0,
+      "crew": 10
+     }
+    ]
+   }
+  },
+  {
+   "at": 6,
+   "expect": {
+    "ships": 0,
+    "ports": [
+     {
+      "id": 1,
+      "owner": 0,
+      "crew": 10,
+      "shield": 0
+     }
+    ],
+    "events": [
+     {
+      "type": "capture",
+      "port": 1,
+      "to": 0
+     }
+    ]
+   }
+  }
+ ]
+}

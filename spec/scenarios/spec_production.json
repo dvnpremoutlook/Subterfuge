@@ -1,0 +1,97 @@
+{
+ "name": "spec_production",
+ "rules": [
+  "R-SPEC-SHIPWRIGHT",
+  "R-SPEC-RECRUITER",
+  "R-SPEC-QUARTERMASTER"
+ ],
+ "ports": [
+  {
+   "x": 10,
+   "y": 10,
+   "kind": "shipyard",
+   "crew": 0,
+   "owner": 0,
+   "specs": [
+    "shipwright",
+    "shipwright",
+    "quartermaster"
+   ]
+  },
+  {
+   "x": 30,
+   "y": 10,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 0,
+   "specs": [
+    "recruiter"
+   ]
+  },
+  {
+   "x": 50,
+   "y": 10,
+   "kind": "rig",
+   "crew": 0,
+   "owner": 0,
+   "specs": [
+    "recruiter",
+    "recruiter"
+   ]
+  },
+  {
+   "x": 70,
+   "y": 10,
+   "kind": "shipyard",
+   "crew": 0,
+   "owner": 0,
+   "specs": [
+    "recruiter"
+   ]
+  },
+  {
+   "x": 90,
+   "y": 90,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 1
+  }
+ ],
+ "orders": [],
+ "checks": [
+  {
+   "at": 0.1,
+   "expect": {
+    "players": [
+     {
+      "id": 0,
+      "cap": 240
+     }
+    ]
+   }
+  },
+  {
+   "at": 8.2,
+   "expect": {
+    "ports": [
+     {
+      "id": 0,
+      "crew": 12
+     },
+     {
+      "id": 1,
+      "crew": 3
+     },
+     {
+      "id": 2,
+      "crew": 6
+     },
+     {
+      "id": 3,
+      "crew": 6
+     }
+    ]
+   }
+  }
+ ]
+}

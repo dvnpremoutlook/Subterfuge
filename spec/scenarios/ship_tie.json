@@ -1,0 +1,82 @@
+{
+ "name": "ship_tie",
+ "rules": [
+  "R-COMBAT-5"
+ ],
+ "ports": [
+  {
+   "x": 10,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 20,
+   "owner": 0,
+   "specs": [
+    "lookout"
+   ]
+  },
+  {
+   "x": 30,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 20,
+   "owner": 1,
+   "specs": [
+    "mason"
+   ]
+  }
+ ],
+ "orders": [
+  {
+   "at": 0,
+   "player": 0,
+   "type": "launch",
+   "src": 0,
+   "target": 1,
+   "crew": 20,
+   "specs": [
+    "lookout"
+   ]
+  },
+  {
+   "at": 0,
+   "player": 1,
+   "type": "launch",
+   "src": 1,
+   "target": 0,
+   "crew": 20,
+   "specs": [
+    "mason"
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "at": 6,
+   "expect": {
+    "ships": 0,
+    "ports": [
+     {
+      "id": 0,
+      "crew": 0,
+      "specs": [
+       "lookout"
+      ]
+     },
+     {
+      "id": 1,
+      "crew": 0,
+      "specs": [
+       "mason"
+      ]
+     }
+    ],
+    "events": [
+     {
+      "type": "ship_combat",
+      "winner": -1
+     }
+    ]
+   }
+  }
+ ]
+}

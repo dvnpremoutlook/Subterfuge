@@ -1,0 +1,64 @@
+{
+ "name": "spec_signalman",
+ "rules": [
+  "R-SPEC-SIGNALMAN"
+ ],
+ "ports": [
+  {
+   "x": 10,
+   "y": 10,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 0,
+   "specs": [
+    "signalman"
+   ]
+  },
+  {
+   "x": 38,
+   "y": 10,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 1,
+   "specs": [
+    "mason"
+   ]
+  },
+  {
+   "x": 10,
+   "y": 60,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 1,
+   "specs": [
+    "mason"
+   ]
+  }
+ ],
+ "orders": [],
+ "checks": [
+  {
+   "at": 0.1,
+   "expect": {
+    "fog": [
+     {
+      "player": 0,
+      "port": 1,
+      "visible": true,
+      "sees_specs": true
+     },
+     {
+      "player": 1,
+      "port": 0,
+      "visible": false
+     },
+     {
+      "player": 0,
+      "port": 2,
+      "visible": false
+     }
+    ]
+   }
+  }
+ ]
+}

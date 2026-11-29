@@ -1,0 +1,78 @@
+{
+ "name": "spec_tidewright",
+ "rules": [
+  "R-SPEC-TIDEWRIGHT"
+ ],
+ "ports": [
+  {
+   "x": 10,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 30,
+   "owner": 0,
+   "shield_on": false,
+   "specs": [
+    "tidewright"
+   ]
+  },
+  {
+   "x": 30,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 20,
+   "owner": 1,
+   "shield_on": false
+  },
+  {
+   "x": 90,
+   "y": 90,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 1
+  }
+ ],
+ "orders": [
+  {
+   "at": 0,
+   "player": 0,
+   "type": "launch",
+   "src": 0,
+   "target": 1,
+   "crew": 30,
+   "specs": [
+    "tidewright"
+   ]
+  },
+  {
+   "at": 0,
+   "player": 1,
+   "type": "launch",
+   "src": 1,
+   "target": 0,
+   "crew": 20
+  }
+ ],
+ "checks": [
+  {
+   "at": 12,
+   "expect": {
+    "ships": 0,
+    "no_events": [
+     "ship_combat"
+    ],
+    "ports": [
+     {
+      "id": 1,
+      "owner": 0,
+      "crew": 30
+     },
+     {
+      "id": 0,
+      "owner": 1,
+      "crew": 20
+     }
+    ]
+   }
+  }
+ ]
+}

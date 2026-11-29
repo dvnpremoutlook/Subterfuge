@@ -1,0 +1,60 @@
+{
+ "name": "spec_boarding_master",
+ "rules": [
+  "R-SPEC-BOARDING_MASTER"
+ ],
+ "ports": [
+  {
+   "x": 10,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 20,
+   "owner": 0,
+   "specs": [
+    "boarding_master"
+   ]
+  },
+  {
+   "x": 20,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 12,
+   "owner": 1,
+   "shield_on": false
+  },
+  {
+   "x": 90,
+   "y": 90,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 1
+  }
+ ],
+ "orders": [
+  {
+   "at": 0,
+   "player": 0,
+   "type": "launch",
+   "src": 0,
+   "target": 1,
+   "crew": 20,
+   "specs": [
+    "boarding_master"
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "at": 6,
+   "expect": {
+    "ports": [
+     {
+      "id": 1,
+      "owner": 0,
+      "crew": 11
+     }
+    ]
+   }
+  }
+ ]
+}

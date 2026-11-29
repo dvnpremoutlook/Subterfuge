@@ -1,0 +1,87 @@
+{
+ "name": "head_on",
+ "rules": [
+  "R-SHIP-1",
+  "R-COMBAT-4"
+ ],
+ "ports": [
+  {
+   "x": 10,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 30,
+   "owner": 0,
+   "shield_on": false
+  },
+  {
+   "x": 30,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 20,
+   "owner": 1,
+   "shield_on": false
+  },
+  {
+   "x": 90,
+   "y": 90,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 1
+  }
+ ],
+ "orders": [
+  {
+   "at": 0,
+   "player": 0,
+   "type": "launch",
+   "src": 0,
+   "target": 1,
+   "crew": 30
+  },
+  {
+   "at": 0,
+   "player": 1,
+   "type": "launch",
+   "src": 1,
+   "target": 0,
+   "crew": 20
+  }
+ ],
+ "checks": [
+  {
+   "at": 6,
+   "expect": {
+    "ship_list": [
+     {
+      "id": 1,
+      "owner": 0,
+      "crew": 10
+     },
+     {
+      "id": 2,
+      "alive": false
+     }
+    ],
+    "events": [
+     {
+      "type": "ship_combat",
+      "winner": 0
+     }
+    ]
+   }
+  },
+  {
+   "at": 11,
+   "expect": {
+    "ships": 0,
+    "ports": [
+     {
+      "id": 1,
+      "owner": 0,
+      "crew": 10
+     }
+    ]
+   }
+  }
+ ]
+}

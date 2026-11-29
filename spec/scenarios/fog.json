@@ -1,0 +1,78 @@
+{
+ "name": "fog",
+ "rules": [
+  "R-FOG-1"
+ ],
+ "ports": [
+  {
+   "x": 10,
+   "y": 10,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 0
+  },
+  {
+   "x": 30,
+   "y": 10,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 1,
+   "specs": [
+    "mason"
+   ]
+  },
+  {
+   "x": 60,
+   "y": 60,
+   "kind": "reactor",
+   "crew": 20,
+   "owner": 1
+  },
+  {
+   "x": 90,
+   "y": 60,
+   "kind": "reactor",
+   "crew": 0
+  }
+ ],
+ "orders": [
+  {
+   "at": 0,
+   "player": 1,
+   "type": "launch",
+   "src": 2,
+   "target": 3,
+   "crew": 5
+  }
+ ],
+ "checks": [
+  {
+   "at": 0.5,
+   "expect": {
+    "fog": [
+     {
+      "player": 0,
+      "port": 1,
+      "visible": true,
+      "sees_specs": false
+     },
+     {
+      "player": 0,
+      "port": 2,
+      "visible": false
+     },
+     {
+      "player": 1,
+      "ship": 1,
+      "visible": true
+     },
+     {
+      "player": 0,
+      "ship": 1,
+      "visible": false
+     }
+    ]
+   }
+  }
+ ]
+}

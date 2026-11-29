@@ -1,0 +1,59 @@
+{
+ "name": "spec_lookout",
+ "rules": [
+  "R-SPEC-LOOKOUT"
+ ],
+ "ports": [
+  {
+   "x": 10,
+   "y": 10,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 0,
+   "specs": [
+    "lookout"
+   ]
+  },
+  {
+   "x": 45,
+   "y": 10,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 1
+  },
+  {
+   "x": 10,
+   "y": 60,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 0
+  },
+  {
+   "x": 45,
+   "y": 60,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 1
+  }
+ ],
+ "orders": [],
+ "checks": [
+  {
+   "at": 0.1,
+   "expect": {
+    "fog": [
+     {
+      "player": 0,
+      "port": 1,
+      "visible": true
+     },
+     {
+      "player": 0,
+      "port": 3,
+      "visible": false
+     }
+    ]
+   }
+  }
+ ]
+}

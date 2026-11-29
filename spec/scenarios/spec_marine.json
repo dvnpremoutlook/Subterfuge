@@ -1,0 +1,67 @@
+{
+ "name": "spec_marine",
+ "rules": [
+  "R-SPEC-MARINE"
+ ],
+ "ports": [
+  {
+   "x": 10,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 15,
+   "owner": 0,
+   "specs": [
+    "gunner",
+    "fireship",
+    "agitator"
+   ]
+  },
+  {
+   "x": 20,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 20,
+   "owner": 1,
+   "shield_on": false,
+   "specs": [
+    "marine"
+   ]
+  }
+ ],
+ "orders": [
+  {
+   "at": 0,
+   "player": 0,
+   "type": "launch",
+   "src": 0,
+   "target": 1,
+   "crew": 15,
+   "specs": [
+    "gunner",
+    "fireship",
+    "agitator"
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "at": 6,
+   "expect": {
+    "ports": [
+     {
+      "id": 1,
+      "owner": 1,
+      "crew": 5,
+      "specs": [
+       "marine"
+      ],
+      "captives": [
+       "agitator",
+       "gunner"
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

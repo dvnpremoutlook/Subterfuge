@@ -1,12 +1,6 @@
-__pycache__/
-.pytest_cache/
-*.pyc
-results.csv
-replay.jsonl
+/tidesim
+/tideserver
+*.csv
+replay*.json
 *.png
 __pycache__/
-.pytest_cache/
-*.pyc
-results.csv
-replay.jsonl
-*.png

@@ -1,0 +1,89 @@
+{
+ "name": "captives",
+ "rules": [
+  "R-COMBAT-7",
+  "R-COMBAT-8",
+  "R-SPEC-0"
+ ],
+ "ports": [
+  {
+   "x": 20,
+   "y": 50,
+   "kind": "shipyard",
+   "crew": 0,
+   "owner": 0,
+   "shield_on": false,
+   "captives": [
+    "quartermaster"
+   ],
+   "captives_owner": 1
+  },
+  {
+   "x": 10,
+   "y": 50,
+   "kind": "shipyard",
+   "crew": 10,
+   "owner": 1
+  },
+  {
+   "x": 90,
+   "y": 90,
+   "kind": "shipyard",
+   "crew": 0,
+   "owner": 0
+  }
+ ],
+ "orders": [
+  {
+   "at": 0,
+   "player": 1,
+   "type": "launch",
+   "src": 1,
+   "target": 0,
+   "crew": 5
+  }
+ ],
+ "checks": [
+  {
+   "at": 0.1,
+   "expect": {
+    "players": [
+     {
+      "id": 0,
+      "cap": 150
+     },
+     {
+      "id": 1,
+      "cap": 150
+     }
+    ]
+   }
+  },
+  {
+   "at": 6,
+   "expect": {
+    "ports": [
+     {
+      "id": 0,
+      "owner": 1,
+      "crew": 5,
+      "specs": [
+       "quartermaster"
+      ],
+      "captives": []
+     }
+    ],
+    "players": [
+     {
+      "id": 1,
+      "cap": 190
+     },
+     {
+      "id": 0,
+      "cap": 150
+     }
+    ]
+   }
+  }
+ ]
+}

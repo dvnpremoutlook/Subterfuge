@@ -1,0 +1,142 @@
+{
+ "name": "hiring",
+ "rules": [
+  "R-HIRE-1",
+  "R-SPEC-COMMODORE"
+ ],
+ "config": {
+  "first_hire_h": 4
+ },
+ "ports": [
+  {
+   "x": 10,
+   "y": 10,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 0,
+   "specs": [
+    "commodore"
+   ]
+  },
+  {
+   "x": 50,
+   "y": 90,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 1,
+   "specs": [
+    "commodore"
+   ]
+  },
+  {
+   "x": 50,
+   "y": 10,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 1
+  }
+ ],
+ "orders": [
+  {
+   "at": 0,
+   "player": 1,
+   "type": "launch",
+   "src": 1,
+   "target": 2,
+   "crew": 0,
+   "specs": [
+    "commodore"
+   ]
+  },
+  {
+   "at": 4.2,
+   "player": 0,
+   "type": "hire",
+   "kind": "@0"
+  },
+  {
+   "at": 4.3,
+   "player": 0,
+   "type": "hire",
+   "kind": "@0",
+   "reject": true
+  }
+ ],
+ "checks": [
+  {
+   "at": 3.9,
+   "expect": {
+    "players": [
+     {
+      "id": 0,
+      "offers": 0
+     }
+    ]
+   }
+  },
+  {
+   "at": 4.1,
+   "expect": {
+    "players": [
+     {
+      "id": 0,
+      "offers": 3
+     },
+     {
+      "id": 1,
+      "offers": 0
+     }
+    ]
+   }
+  },
+  {
+   "at": 4.3,
+   "expect": {
+    "ports": [
+     {
+      "id": 0,
+      "spec_count": 2
+     }
+    ],
+    "players": [
+     {
+      "id": 0,
+      "offers": 0
+     }
+    ]
+   }
+  },
+  {
+   "at": 22.1,
+   "expect": {
+    "players": [
+     {
+      "id": 0,
+      "offers": 3
+     },
+     {
+      "id": 1,
+      "offers": 0
+     }
+    ]
+   }
+  },
+  {
+   "at": 41,
+   "expect": {
+    "players": [
+     {
+      "id": 1,
+      "offers": 3
+     }
+    ],
+    "ports": [
+     {
+      "id": 2,
+      "spec_count": 1
+     }
+    ]
+   }
+  }
+ ]
+}

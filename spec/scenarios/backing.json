@@ -1,0 +1,81 @@
+{
+ "name": "backing",
+ "rules": [
+  "R-BACK-1"
+ ],
+ "ore": [
+  45,
+  25
+ ],
+ "ports": [
+  {
+   "x": 90,
+   "y": 90,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 0
+  },
+  {
+   "x": 10,
+   "y": 10,
+   "kind": "shipyard",
+   "crew": 0,
+   "owner": 1
+  },
+  {
+   "x": 20,
+   "y": 10,
+   "kind": "rig",
+   "crew": 0,
+   "owner": 1
+  }
+ ],
+ "orders": [
+  {
+   "at": 0,
+   "player": 0,
+   "type": "back",
+   "target": 1
+  },
+  {
+   "at": 0,
+   "player": 1,
+   "type": "back",
+   "target": 0,
+   "reject": true
+  }
+ ],
+ "checks": [
+  {
+   "at": 8.2,
+   "expect": {
+    "players": [
+     {
+      "id": 1,
+      "backed": true,
+      "cap": 200
+     }
+    ],
+    "ports": [
+     {
+      "id": 1,
+      "crew": 8
+     }
+    ]
+   }
+  },
+  {
+   "at": 24.2,
+   "expect": {
+    "players": [
+     {
+      "id": 1,
+      "backed": false,
+      "cap": 150,
+      "ore": 27
+     }
+    ]
+   }
+  }
+ ]
+}

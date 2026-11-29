@@ -1,0 +1,53 @@
+{
+ "name": "spec_prospector",
+ "rules": [
+  "R-SPEC-PROSPECTOR"
+ ],
+ "ports": [
+  {
+   "x": 10,
+   "y": 10,
+   "kind": "shipyard",
+   "crew": 40,
+   "owner": 0,
+   "specs": [
+    "prospector"
+   ]
+  },
+  {
+   "x": 90,
+   "y": 90,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 1
+  }
+ ],
+ "orders": [
+  {
+   "at": 0,
+   "player": 0,
+   "type": "rig",
+   "target": 0
+  }
+ ],
+ "checks": [
+  {
+   "at": 0.1,
+   "expect": {
+    "ports": [
+     {
+      "id": 0,
+      "kind": "rig",
+      "crew": 3
+     }
+    ],
+    "players": [
+     {
+      "id": 0,
+      "rig_cost": 75
+     }
+    ]
+   }
+  }
+ ]
+}

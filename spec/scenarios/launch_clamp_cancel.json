@@ -1,0 +1,114 @@
+{
+ "name": "launch_clamp_cancel",
+ "rules": [
+  "R-LAUNCH-1",
+  "R-LAUNCH-2",
+  "R-LAUNCH-3"
+ ],
+ "ports": [
+  {
+   "x": 10,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 20,
+   "owner": 0
+  },
+  {
+   "x": 20,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 0
+  },
+  {
+   "x": 80,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 5,
+   "owner": 1
+  }
+ ],
+ "orders": [
+  {
+   "at": 0,
+   "player": 0,
+   "type": "launch",
+   "src": 0,
+   "target": 1,
+   "crew": 50
+  },
+  {
+   "at": 0,
+   "player": 0,
+   "type": "launch",
+   "src": 0,
+   "target": 0,
+   "crew": 5,
+   "reject": true
+  },
+  {
+   "at": 0,
+   "player": 0,
+   "type": "launch",
+   "src": 0,
+   "target": 1,
+   "crew": 5,
+   "gift": true,
+   "reject": true
+  },
+  {
+   "at": 0,
+   "player": 0,
+   "type": "launch",
+   "src": 0,
+   "target": 2,
+   "crew": 5
+  },
+  {
+   "at": 0.1,
+   "player": 0,
+   "type": "cancel",
+   "order": 2
+  },
+  {
+   "at": 0.3,
+   "player": 0,
+   "type": "cancel",
+   "order": 1,
+   "reject": true
+  }
+ ],
+ "checks": [
+  {
+   "at": 0.3,
+   "expect": {
+    "ships": 1,
+    "ship_list": [
+     {
+      "id": 1,
+      "crew": 20,
+      "target_port": 1
+     }
+    ],
+    "ports": [
+     {
+      "id": 0,
+      "crew": 0
+     }
+    ]
+   }
+  },
+  {
+   "at": 6,
+   "expect": {
+    "ships": 0,
+    "ports": [
+     {
+      "id": 1,
+      "owner": 0,
+      "crew": 20
+     }
+    ]
+   }
+  }
+ ]
+}

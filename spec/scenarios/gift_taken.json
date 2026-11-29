@@ -1,0 +1,114 @@
+{
+ "name": "gift_taken",
+ "rules": [
+  "R-GIFT-2"
+ ],
+ "ports": [
+  {
+   "x": 10,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 30,
+   "owner": 0
+  },
+  {
+   "x": 30,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 20,
+   "owner": 1
+  },
+  {
+   "x": 10,
+   "y": 80,
+   "kind": "reactor",
+   "crew": 10,
+   "owner": 0
+  },
+  {
+   "x": 30,
+   "y": 80,
+   "kind": "reactor",
+   "crew": 10,
+   "owner": 1
+  }
+ ],
+ "orders": [
+  {
+   "at": 0,
+   "player": 0,
+   "type": "launch",
+   "src": 0,
+   "target": 1,
+   "crew": 10,
+   "gift": true
+  },
+  {
+   "at": 0,
+   "player": 1,
+   "type": "launch",
+   "src": 1,
+   "target": 0,
+   "crew": 5
+  },
+  {
+   "at": 0,
+   "player": 0,
+   "type": "launch",
+   "src": 2,
+   "target": 3,
+   "crew": 5,
+   "gift": true
+  },
+  {
+   "at": 0,
+   "player": 1,
+   "type": "launch",
+   "src": 3,
+   "target": 2,
+   "crew": 5,
+   "gift": true
+  }
+ ],
+ "checks": [
+  {
+   "at": 6,
+   "expect": {
+    "ship_list": [
+     {
+      "id": 1,
+      "owner": 1,
+      "target_port": 1
+     }
+    ],
+    "events": [
+     {
+      "type": "gift_taken",
+      "to": 1,
+      "crew": 10
+     }
+    ]
+   }
+  },
+  {
+   "at": 14,
+   "expect": {
+    "ships": 0,
+    "ports": [
+     {
+      "id": 1,
+      "crew": 25
+     },
+     {
+      "id": 2,
+      "crew": 10
+     },
+     {
+      "id": 3,
+      "crew": 10
+     }
+    ]
+   }
+  }
+ ]
+}

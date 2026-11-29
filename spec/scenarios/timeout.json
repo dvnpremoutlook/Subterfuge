@@ -1,0 +1,41 @@
+{
+ "name": "timeout",
+ "rules": [
+  "R-WIN-3"
+ ],
+ "ore": [
+  10,
+  5
+ ],
+ "config": {
+  "max_hours": 2
+ },
+ "ports": [
+  {
+   "x": 10,
+   "y": 10,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 0
+  },
+  {
+   "x": 90,
+   "y": 90,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 1
+  }
+ ],
+ "orders": [],
+ "checks": [
+  {
+   "at": 3,
+   "expect": {
+    "result": {
+     "winner": 0,
+     "reason": "timeout"
+    }
+   }
+  }
+ ]
+}

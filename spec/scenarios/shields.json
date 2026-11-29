@@ -1,0 +1,115 @@
+{
+ "name": "shields",
+ "rules": [
+  "R-SHIELD-1",
+  "R-SHIELD-2",
+  "R-SHIELD-3"
+ ],
+ "ports": [
+  {
+   "x": 10,
+   "y": 10,
+   "kind": "shipyard",
+   "crew": 0,
+   "owner": 0,
+   "shield": 0
+  },
+  {
+   "x": 30,
+   "y": 10,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 0,
+   "shield": 0
+  },
+  {
+   "x": 50,
+   "y": 10,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 0,
+   "shield": 5,
+   "shield_on": false
+  },
+  {
+   "x": 90,
+   "y": 90,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 1
+  },
+  {
+   "x": 70,
+   "y": 10,
+   "kind": "rig",
+   "crew": 0,
+   "owner": 0,
+   "shield": 0
+  }
+ ],
+ "orders": [
+  {
+   "at": 30,
+   "player": 0,
+   "type": "shield",
+   "target": 2,
+   "on": true
+  },
+  {
+   "at": 30,
+   "player": 1,
+   "type": "shield",
+   "target": 2,
+   "on": false,
+   "reject": true
+  }
+ ],
+ "checks": [
+  {
+   "at": 24,
+   "expect": {
+    "ports": [
+     {
+      "id": 0,
+      "shield": 5
+     },
+     {
+      "id": 1,
+      "shield": 10
+     },
+     {
+      "id": 2,
+      "shield": 5
+     },
+     {
+      "id": 4,
+      "shield": 5
+     }
+    ]
+   }
+  },
+  {
+   "at": 60,
+   "expect": {
+    "ports": [
+     {
+      "id": 0,
+      "shield": 10
+     },
+     {
+      "id": 1,
+      "shield": 20
+     },
+     {
+      "id": 2,
+      "shield": 17.5
+     },
+     {
+      "id": 4,
+      "shield": 10
+     }
+    ]
+   }
+  }
+ ]
+}

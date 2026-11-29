@@ -1,0 +1,83 @@
+{
+ "name": "production",
+ "rules": [
+  "R-PROD-1",
+  "R-CAP-1"
+ ],
+ "ports": [
+  {
+   "x": 10,
+   "y": 10,
+   "kind": "shipyard",
+   "crew": 0,
+   "owner": 0
+  },
+  {
+   "x": 30,
+   "y": 10,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 0
+  },
+  {
+   "x": 50,
+   "y": 10,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 0
+  },
+  {
+   "x": 90,
+   "y": 90,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 1
+  }
+ ],
+ "orders": [],
+ "checks": [
+  {
+   "at": 7.8,
+   "expect": {
+    "ports": [
+     {
+      "id": 0,
+      "crew": 0
+     }
+    ],
+    "players": [
+     {
+      "id": 0,
+      "cap": 250
+     },
+     {
+      "id": 1,
+      "cap": 200
+     }
+    ]
+   }
+  },
+  {
+   "at": 8.2,
+   "expect": {
+    "ports": [
+     {
+      "id": 0,
+      "crew": 6
+     }
+    ]
+   }
+  },
+  {
+   "at": 16.2,
+   "expect": {
+    "ports": [
+     {
+      "id": 0,
+      "crew": 12
+     }
+    ]
+   }
+  }
+ ]
+}
