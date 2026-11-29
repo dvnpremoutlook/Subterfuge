@@ -2,7 +2,7 @@
 
 The policy proposes candidate attacks; this model learns which to take.
 Weights are written as JSON that the Go side loads with -ranker, giving a
-"ranked" seat in tidesim/tideserver.
+"ranked" seat in tidesim and tideworker jobs.
 
     python3 python/train_reinforce.py --episodes 2000 --out ranker.json
     go run ./cmd/tidesim -ranker ranker.json -bots ranked,greedy,greedy-aggro,greedy-miner,greedy,random

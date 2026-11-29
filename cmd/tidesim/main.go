@@ -34,7 +34,7 @@ type multi []string
 func (m *multi) String() string     { return strings.Join(*m, ",") }
 func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
 
-// Replay is the file format the web UI loads.
+// Replay is the -replay output: hourly full-view snapshots plus all events.
 type Replay struct {
 	Meta struct {
 		Seed int64    `json:"seed"`
@@ -62,7 +62,7 @@ func main() {
 	reflect := flag.Bool("reflect", false, "ask LLM agents for a lesson after each game")
 	variety := flag.Float64("variety", 0.3, "chance a diplomat starts on a random archive elite")
 	out := flag.String("out", "", "CSV of per-game results")
-	replay := flag.String("replay", "", "JSON replay of the first game (open it in the web UI)")
+	replay := flag.String("replay", "", "write the first game's snapshots and events to this JSON file")
 	every := flag.Float64("replay-every", 1, "hours between replay snapshots")
 	workers := flag.Int("workers", runtime.NumCPU(), "parallel games")
 	var sets multi

@@ -2,26 +2,22 @@
 
 Tidebound is a slow, real-time naval strategy game. Players hold ports,
 build up crew, launch ships across a wrapping sea and race to 200 ore. This
-repository contains a deterministic Go engine, bots, a batch simulator and a
-browser UI for playing against bots and watching replays.
+repository contains a deterministic Go engine, bots, diplomat and LLM agents,
+a batch simulator, a Postgres-backed job queue and a web UI (`ui/`) for
+watching and analysing games.
 
 The game is specified in [`spec/`](spec/) and built spec-first: rules are
 numbered, every rule has an executable scenario, and the tests fail if a rule
 is left untested. See [`spec/README.md`](spec/README.md) for the workflow.
 
-Requirements: Go 1.24 or newer. There are no other dependencies.
+Requirements: Go 1.24 or newer. The database and web UI also need Postgres and
+Bun (see *Database and web UI*).
 
 ## Quick start
 
 ```bash
 go test ./...
 ```
-
-```bash
-go run ./cmd/tideserver
-```
-
-Then open http://127.0.0.1:8080. Press ▶ to start the clock.
 
 ```bash
 go run ./cmd/tidesim -games 100 -bots greedy,greedy,greedy-aggro,greedy-miner,random,passive -out results.csv
@@ -36,8 +32,8 @@ go run ./cmd/tidesim -games 50 -set ship_speed=1.5 -set sonar_radius=30
 ```
 
 A 6-player bot game takes about 0.07 s. `-workers N` sets how many games run
-in parallel; the default is all cores. A `replay.json` file can be opened in
-the UI's **Replay** tab with **Load file…**.
+in parallel; the default is all cores. `-replay` writes the first game's
+hourly snapshots and events as JSON, for analysis outside the database.
 
 ## Layout
 
@@ -50,7 +46,6 @@ the UI's **Replay** tab with **Load file…**.
 | `conformance/` | Runs the scenarios and checks rule coverage |
 | `bots/` | Passive, random and greedy bots (with aggro and miner variants) |
 | `cmd/tidesim` | Batch runner: CSV results, JSON replays |
-| `cmd/tideserver` | HTTP server plus the embedded web UI (`web/static`) |
 | `policy/` | Tunable tactical policy (genome + intents), MAP-Elites archive, evaluation |
 | `diplomat/` | Diplomacy agent: scripted personas and an LLM brain (OpenAI-compatible) |
 | `history/` | Game records, opponent reputations, lessons |
@@ -178,9 +173,6 @@ databases:
 TIDE_TEST_DB=postgres://tide@127.0.0.1:5432/postgres go test ./pgstore
 ```
 
-The older single-process UI (`cmd/tideserver`) still works for playing a seat
-yourself against bots.
-
 ## Agents: diplomacy, tactics and learning
 
 Players can message each other and sign peace pacts (rules R-MSG-* and
@@ -266,13 +258,6 @@ python3 python/train_reinforce.py --episodes 2000 --archive archive.json --out r
 go run ./cmd/tidesim -ranker ranker.json -archive archive.json -bots ranked,greedy,greedy-aggro,greedy-miner,greedy,random
 ```
 
-7. Play against or alongside agents in the browser. The Diplomacy panel lets
-   you chat, offer pacts and answer offers:
-
-```bash
-go run ./cmd/tideserver -archive archive.json -history hist
-```
-
 LLM settings can also come from `TIDE_LLM_URL`, `TIDE_LLM_MODEL`,
 `TIDE_LLM_EFFORT` (gpt-oss reasoning effort, default `low`) and
 `TIDE_LLM_KEY`.
@@ -297,4 +282,3 @@ Notes:
   records, as if every game's diplomacy were published afterwards.
 - Every turn's prompt, raw output and decision is kept in
   `hist/games.jsonl`.
-- In the web UI the clock waits while an LLM seat is thinking.
