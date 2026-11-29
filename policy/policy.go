@@ -1,0 +1,435 @@
+package policy
+
+import (
+	"math"
+	"math/rand"
+	"sort"
+
+	"tidebound/engine"
+)
+
+// Intents are what the diplomacy layer asks of the tactics. All fields are
+// optional; the zero value means "play on your own".
+type Intents struct {
+	Allies  map[int]bool    `json:"allies,omitempty"`  // never attack these players' ports
+	Targets map[int]float64 `json:"targets,omitempty"` // player -> preference (>1 preferred, <1 avoided)
+	Stance  string          `json:"stance,omitempty"`  // style name; resolved to a genome by the caller
+	Hold    int             `json:"hold,omitempty"`    // extra crew kept back (for promised gifts)
+}
+
+// IntentAware is a bot that accepts intents and genome swaps.
+type IntentAware interface {
+	engine.Bot
+	SetIntents(Intents)
+	SetGenome(Genome)
+	Genome() Genome
+}
+
+// Stats are behaviour measurements used by quality-diversity search.
+type Stats struct {
+	PlayerAttacks  int     `json:"player_attacks"`
+	DormantAttacks int     `json:"dormant_attacks"`
+	FirstRigH      float64 `json:"first_rig_h"` // -1 = never
+}
+
+// Candidate is one attack the policy considered this check-in.
+type Candidate struct {
+	Port     int       `json:"port"`
+	Src      int       `json:"src"`
+	Need     int       `json:"need"`
+	Score    float64   `json:"score"` // heuristic, lower is better
+	Features []float64 `json:"features"`
+}
+
+// NumFeatures is the length of Candidate.Features. The last candidate a
+// Chooser sees is always "launch nothing" (feature NumFeatures-1 set).
+const NumFeatures = 13
+
+// FeatureNames documents Candidate.Features, in order.
+var FeatureNames = []string{"bias", "need/50", "travel_h/24", "dormant", "rig", "reactor", "owner_is_leader",
+	"owner_ore/victory", "my_ore/victory", "intent_weight-1", "heuristic_rank/k", "spare_crew/50", "noop"}
+
+// Chooser picks one candidate index (the last one = no attack). When set,
+// it replaces the heuristic "launch the best MaxTargets" step, so a learned
+// model can re-rank the policy's own proposals.
+type Chooser func(obs *engine.Observation, cands []Candidate) int
+
+// Policy is the tunable tactical bot.
+type Policy struct {
+	G       Genome
+	Intents Intents
+	Stats   Stats
+	Chooser Chooser
+
+	me      int
+	rng     *rand.Rand
+	cfg     *engine.Config
+	rigSite int
+}
+
+// New returns a policy playing genome g.
+func New(g Genome) *Policy { return &Policy{G: g, rigSite: -1, Stats: Stats{FirstRigH: -1}} }
+
+func (b *Policy) SetIntents(i Intents) { b.Intents = i }
+func (b *Policy) SetGenome(g Genome)   { b.G = g }
+func (b *Policy) Genome() Genome       { return b.G }
+
+func (b *Policy) Setup(p int, rng *rand.Rand, cfg *engine.Config) {
+	b.me, b.rng, b.cfg = p, rng, cfg
+}
+func (b *Policy) FirstCheckin() float64 { return 0 }
+func (b *Policy) NextCheckin(float64) float64 {
+	return math.Max(0.25, b.G.CheckinH+(b.rng.Float64()*2-1))
+}
+func (b *Policy) ChooseHire(offers []string) string { return b.G.ChooseHire(offers, b.rng) }
+
+func hasSpec(p engine.PortView, kind string) bool {
+	for _, s := range p.Specs {
+		if s.Kind == kind && !s.Captive {
+			return true
+		}
+	}
+	return false
+}
+
+// Act plays one check-in. The structure follows the greedy bot (defend,
+// build rigs, expand), with every constant replaced by a genome knob and
+// target choice shaped by intents.
+func (b *Policy) Act(obs *engine.Observation, o *engine.Orders) {
+	G := &b.G
+	me := obs.Me
+	reserve := int(G.Reserve) + b.Intents.Hold
+	mine := map[int]engine.PortView{}
+	var ids []int
+	for _, p := range obs.Mine() {
+		mine[p.ID] = p
+		ids = append(ids, p.ID)
+	}
+	if len(mine) == 0 {
+		return
+	}
+	sort.Ints(ids)
+	avail := map[int]int{}
+	for id, p := range mine {
+		avail[id] = p.Crew
+	}
+	byDist := func(to int) []int {
+		out := append([]int(nil), ids...)
+		sort.SliceStable(out, func(i, j int) bool { return obs.Dist(out[i], to) < obs.Dist(out[j], to) })
+		return out
+	}
+
+	// 1) defend. Allies' ships are ignored only with probability TrustAllies.
+	for _, s := range obs.Ships {
+		if s.Owner == me || s.Gift {
+			continue
+		}
+		if b.Intents.Allies[s.Owner] && b.rng.Float64() < G.TrustAllies {
+			continue
+		}
+		p, ok := mine[s.TargetPort]
+		if !ok {
+			continue
+		}
+		need := s.Crew - int(p.Shield) - p.Crew + 1
+		if need <= 0 {
+			avail[p.ID] = max(0, avail[p.ID]-s.Crew+int(p.Shield))
+			continue
+		}
+		for _, src := range byDist(p.ID) {
+			if src == p.ID || avail[src] <= reserve {
+				continue
+			}
+			if s.ETA >= 0 && obs.TravelH(src, p.ID)+0.2 > s.ETA {
+				continue
+			}
+			send := min(avail[src]-reserve, need)
+			o.Launch(src, p.ID, send, nil, false)
+			avail[src] -= send
+			need -= send
+			if need <= 0 {
+				break
+			}
+		}
+		avail[p.ID] = 0
+	}
+
+	// 2) rigs
+	if float64(len(mine)) >= G.RigAt {
+		b.buildRig(obs, o, mine, ids, avail, reserve, byDist)
+	}
+
+	// 3) expand / attack
+	leader, leadOre := engine.None, -1.0
+	for _, pl := range obs.Players {
+		if pl.ID != me && pl.Alive && pl.Ore > leadOre {
+			leader, leadOre = pl.ID, pl.Ore
+		}
+	}
+	var targets []target
+	for _, p := range obs.Ports {
+		if p.Owner == me {
+			continue
+		}
+		w := 1.0
+		if p.Owner != engine.None {
+			if b.Intents.Allies[p.Owner] || !p.Visible {
+				continue
+			}
+			if tw, ok := b.Intents.Targets[p.Owner]; ok {
+				w = tw
+			}
+			if w <= 0 || b.rng.Float64() > math.Min(1, G.Aggression*w) {
+				continue
+			}
+		}
+		near := byDist(p.ID)[0]
+		d := obs.Dist(near, p.ID)
+		def := 0
+		if p.Owner != engine.None {
+			def = p.Crew + int(p.Shield)
+			if p.Kind == engine.Shipyard {
+				def += int(6*(d/obs.ShipSpeed)/8) + 6
+			}
+		}
+		need := def + 1
+		if p.Owner != engine.None {
+			need += int(G.Margin)
+		}
+		score := float64(need) * (d + G.DistBias)
+		if p.Kind == engine.Rig {
+			score *= G.RigTarget
+		}
+		if p.Owner != engine.None {
+			score /= G.PlayerBias * w
+			if p.Owner == leader {
+				score /= G.LeaderFocus
+			}
+		}
+		if G.Noise > 0 {
+			score *= math.Exp(G.Noise * b.rng.NormFloat64())
+		}
+		targets = append(targets, target{score, p.ID, need})
+	}
+	sort.SliceStable(targets, func(i, j int) bool {
+		if targets[i].score != targets[j].score {
+			return targets[i].score < targets[j].score
+		}
+		return targets[i].id < targets[j].id
+	})
+	committed := map[int]bool{}
+	for _, s := range obs.Ships {
+		if s.Owner == me {
+			committed[s.TargetPort] = true
+		}
+	}
+	for _, pl := range obs.Pending {
+		committed[pl.TargetPort] = true
+	}
+	if b.Chooser != nil {
+		b.choose(obs, o, targets, committed, avail, reserve, byDist, leader)
+		return
+	}
+	for i, t := range targets {
+		if i >= int(G.MaxTargets) {
+			break
+		}
+		if committed[t.id] {
+			continue
+		}
+		for _, src := range byDist(t.id) {
+			if avail[src]-reserve >= t.need {
+				if o.Launch(src, t.id, t.need, nil, false) != 0 {
+					if obs.Ports[t.id].Owner == engine.None {
+						b.Stats.DormantAttacks++
+					} else {
+						b.Stats.PlayerAttacks++
+					}
+				}
+				avail[src] -= t.need
+				break
+			}
+		}
+	}
+}
+
+type target struct {
+	score float64
+	id    int
+	need  int
+}
+
+// choose repeatedly offers the Chooser up to MaxTargets feasible candidates
+// plus "no attack", launching each pick, until it picks "no attack".
+func (b *Policy) choose(obs *engine.Observation, o *engine.Orders, targets []target, committed map[int]bool,
+	avail map[int]int, reserve int, byDist func(int) []int, leader int) {
+	k := max(1, int(b.G.MaxTargets))
+	myOre := 0.0
+	for _, pl := range obs.Players {
+		if pl.ID == obs.Me {
+			myOre = pl.Ore
+		}
+	}
+	vic := 200.0
+	if b.cfg != nil {
+		vic = b.cfg.VictoryOre
+	}
+	for picks := 0; picks < k; picks++ {
+		var cands []Candidate
+		for _, t := range targets {
+			if len(cands) >= k {
+				break
+			}
+			if committed[t.id] {
+				continue
+			}
+			for _, src := range byDist(t.id) {
+				if avail[src]-reserve < t.need {
+					continue
+				}
+				p := obs.Ports[t.id]
+				f := make([]float64, NumFeatures)
+				f[0] = 1
+				f[1] = float64(t.need) / 50
+				f[2] = obs.TravelH(src, t.id) / 24
+				f[3] = b2f(p.Owner == engine.None)
+				f[4] = b2f(p.Kind == engine.Rig)
+				f[5] = b2f(p.Kind == engine.Reactor)
+				f[6] = b2f(p.Owner != engine.None && p.Owner == leader)
+				if p.Owner != engine.None {
+					f[7] = obs.Players[p.Owner].Ore / vic
+					if w, ok := b.Intents.Targets[p.Owner]; ok {
+						f[9] = w - 1
+					}
+				}
+				f[8] = myOre / vic
+				f[10] = float64(len(cands)) / float64(k)
+				f[11] = float64(avail[src]-reserve-t.need) / 50
+				cands = append(cands, Candidate{Port: t.id, Src: src, Need: t.need, Score: t.score, Features: f})
+				break
+			}
+		}
+		noop := make([]float64, NumFeatures)
+		noop[NumFeatures-1] = 1
+		cands = append(cands, Candidate{Port: -1, Src: -1, Features: noop})
+		i := b.Chooser(obs, cands)
+		if i < 0 || i >= len(cands)-1 {
+			return
+		}
+		c := cands[i]
+		committed[c.Port] = true
+		avail[c.Src] -= c.Need
+		if o.Launch(c.Src, c.Port, c.Need, nil, false) != 0 {
+			if obs.Ports[c.Port].Owner == engine.None {
+				b.Stats.DormantAttacks++
+			} else {
+				b.Stats.PlayerAttacks++
+			}
+		}
+	}
+}
+
+func b2f(v bool) float64 {
+	if v {
+		return 1
+	}
+	return 0
+}
+
+// LinearChooser scores candidates with weights·features and takes the best
+// (a trained re-ranker from python/train_reinforce.py).
+func LinearChooser(w []float64) Chooser {
+	return func(_ *engine.Observation, cands []Candidate) int {
+		best, bv := len(cands)-1, -1e300
+		for i, c := range cands {
+			v := 0.0
+			for j, x := range c.Features {
+				if j < len(w) {
+					v += w[j] * x
+				}
+			}
+			if v > bv {
+				best, bv = i, v
+			}
+		}
+		return best
+	}
+}
+
+func (b *Policy) buildRig(obs *engine.Observation, o *engine.Orders, mine map[int]engine.PortView, ids []int,
+	avail map[int]int, reserve int, byDist func(int) []int) {
+	reactors, yards := 0, 0
+	for _, p := range mine {
+		switch p.Kind {
+		case engine.Reactor:
+			reactors++
+		case engine.Shipyard:
+			yards++
+		}
+	}
+	prefer := engine.Shipyard
+	if (obs.Cap-obs.TotalCrew > 60 || yards <= 2) && reactors > 1 {
+		prefer = engine.Reactor
+	}
+	var cands []int
+	for _, id := range ids {
+		p := mine[id]
+		if p.Kind != engine.Rig && !hasSpec(p, engine.SpCommodore) && avail[id] >= obs.RigCost+reserve {
+			cands = append(cands, id)
+		}
+	}
+	if len(cands) > 0 {
+		sort.SliceStable(cands, func(i, j int) bool {
+			pi, pj := mine[cands[i]].Kind != prefer, mine[cands[j]].Kind != prefer
+			if pi != pj {
+				return !pi
+			}
+			return avail[cands[i]] > avail[cands[j]]
+		})
+		if o.BuildRig(cands[0]) {
+			avail[cands[0]] -= obs.RigCost
+			b.rigSite = -1
+			if b.Stats.FirstRigH < 0 {
+				b.Stats.FirstRigH = obs.T
+			}
+		}
+		return
+	}
+	site := b.rigSite
+	if p, ok := mine[site]; !ok || p.Kind == engine.Rig {
+		site = -1
+		best := -1
+		for _, pass := range []bool{true, false} {
+			for _, id := range ids {
+				p := mine[id]
+				if p.Kind == engine.Rig || hasSpec(p, engine.SpCommodore) || (pass && p.Kind != prefer) {
+					continue
+				}
+				if site == -1 || avail[id] > best {
+					site, best = id, avail[id]
+				}
+			}
+			if site != -1 {
+				break
+			}
+		}
+		b.rigSite = site
+	}
+	if site == -1 {
+		return
+	}
+	need := obs.RigCost + reserve - avail[site]
+	for _, src := range byDist(site) {
+		if need <= 0 {
+			break
+		}
+		spare := avail[src] - 2*reserve
+		if src == site || spare <= 0 {
+			continue
+		}
+		send := min(spare, need)
+		o.Launch(src, site, send, nil, false)
+		avail[src] -= send
+		need -= send
+	}
+}
