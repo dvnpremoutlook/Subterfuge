@@ -1,0 +1,72 @@
+{
+ "name": "spec_lamplighter",
+ "rules": [
+  "R-SPEC-LAMPLIGHTER"
+ ],
+ "ports": [
+  {
+   "x": 10,
+   "y": 10,
+   "kind": "shipyard",
+   "crew": 0,
+   "owner": 0,
+   "shield": 0
+  },
+  {
+   "x": 30,
+   "y": 10,
+   "kind": "shipyard",
+   "crew": 0,
+   "owner": 0,
+   "shield": 0,
+   "specs": [
+    "lamplighter"
+   ]
+  },
+  {
+   "x": 50,
+   "y": 10,
+   "kind": "shipyard",
+   "crew": 0,
+   "owner": 1,
+   "shield": 0
+  }
+ ],
+ "orders": [],
+ "checks": [
+  {
+   "at": 24,
+   "expect": {
+    "ports": [
+     {
+      "id": 0,
+      "shield": 10
+     },
+     {
+      "id": 1,
+      "shield": 10
+     },
+     {
+      "id": 2,
+      "shield": 5
+     }
+    ]
+   }
+  },
+  {
+   "at": 12,
+   "expect": {
+    "ports": [
+     {
+      "id": 0,
+      "shield": 5
+     },
+     {
+      "id": 2,
+      "shield": 2.5
+     }
+    ]
+   }
+  }
+ ]
+}

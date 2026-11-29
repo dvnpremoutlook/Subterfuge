@@ -1,0 +1,88 @@
+{
+ "name": "spec_smoke_runner",
+ "rules": [
+  "R-SPEC-SMOKE_RUNNER"
+ ],
+ "ports": [
+  {
+   "x": 10,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 0
+  },
+  {
+   "x": 30,
+   "y": 30,
+   "kind": "reactor",
+   "crew": 10,
+   "owner": 1,
+   "specs": [
+    "smoke_runner"
+   ]
+  },
+  {
+   "x": 30,
+   "y": 70,
+   "kind": "reactor",
+   "crew": 0
+  }
+ ],
+ "orders": [
+  {
+   "at": 0,
+   "player": 1,
+   "type": "launch",
+   "src": 1,
+   "target": 2,
+   "crew": 1,
+   "specs": [
+    "smoke_runner"
+   ]
+  },
+  {
+   "at": 0,
+   "player": 1,
+   "type": "launch",
+   "src": 1,
+   "target": 2,
+   "crew": 1
+  }
+ ],
+ "checks": [
+  {
+   "at": 6,
+   "expect": {
+    "fog": [
+     {
+      "player": 0,
+      "ship": 1,
+      "visible": false
+     },
+     {
+      "player": 0,
+      "ship": 2,
+      "visible": true
+     },
+     {
+      "player": 1,
+      "ship": 1,
+      "visible": true
+     }
+    ]
+   }
+  },
+  {
+   "at": 10.2,
+   "expect": {
+    "fog": [
+     {
+      "player": 0,
+      "ship": 1,
+      "visible": false
+     }
+    ]
+   }
+  }
+ ]
+}

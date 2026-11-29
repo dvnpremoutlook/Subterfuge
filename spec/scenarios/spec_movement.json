@@ -1,0 +1,114 @@
+{
+ "name": "spec_movement",
+ "rules": [
+  "R-MOVE-1",
+  "R-SPEC-WINDCALLER",
+  "R-SPEC-COURIER",
+  "R-SPEC-CARTOGRAPHER"
+ ],
+ "ports": [
+  {
+   "x": 10,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 30,
+   "owner": 0,
+   "specs": [
+    "windcaller",
+    "courier",
+    "courier",
+    "windcaller",
+    "cartographer"
+   ]
+  },
+  {
+   "x": 10,
+   "y": 90,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 0
+  },
+  {
+   "x": 90,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 10,
+   "owner": 1
+  },
+  {
+   "x": 90,
+   "y": 10,
+   "kind": "reactor",
+   "crew": 0
+  }
+ ],
+ "orders": [
+  {
+   "at": 0,
+   "player": 0,
+   "type": "launch",
+   "src": 0,
+   "target": 1,
+   "crew": 1,
+   "specs": [
+    "windcaller",
+    "courier"
+   ]
+  },
+  {
+   "at": 0,
+   "player": 1,
+   "type": "launch",
+   "src": 2,
+   "target": 3,
+   "crew": 1
+  },
+  {
+   "at": 0.3,
+   "player": 0,
+   "type": "launch",
+   "src": 0,
+   "target": 2,
+   "crew": 1,
+   "specs": [
+    "courier"
+   ]
+  },
+  {
+   "at": 0.3,
+   "player": 0,
+   "type": "launch",
+   "src": 0,
+   "target": 2,
+   "crew": 1,
+   "specs": [
+    "windcaller"
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "at": 0.6,
+   "expect": {
+    "ship_list": [
+     {
+      "id": 1,
+      "speed": 4.6
+     },
+     {
+      "id": 2,
+      "speed": 2
+     },
+     {
+      "id": 3,
+      "speed": 2.3
+     },
+     {
+      "id": 4,
+      "speed": 3.22
+     }
+    ]
+   }
+  }
+ ]
+}

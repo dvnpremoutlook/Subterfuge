@@ -1,0 +1,51 @@
+{
+ "name": "production_cap",
+ "rules": [
+  "R-PROD-1"
+ ],
+ "ports": [
+  {
+   "x": 10,
+   "y": 10,
+   "kind": "shipyard",
+   "crew": 149,
+   "owner": 0
+  },
+  {
+   "x": 90,
+   "y": 90,
+   "kind": "shipyard",
+   "crew": 150,
+   "owner": 1
+  }
+ ],
+ "orders": [],
+ "checks": [
+  {
+   "at": 8.2,
+   "expect": {
+    "ports": [
+     {
+      "id": 0,
+      "crew": 155
+     },
+     {
+      "id": 1,
+      "crew": 150
+     }
+    ]
+   }
+  },
+  {
+   "at": 16.2,
+   "expect": {
+    "ports": [
+     {
+      "id": 0,
+      "crew": 155
+     }
+    ]
+   }
+  }
+ ]
+}

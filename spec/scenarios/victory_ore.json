@@ -1,0 +1,51 @@
+{
+ "name": "victory_ore",
+ "rules": [
+  "R-WIN-1"
+ ],
+ "ore": [
+  199,
+  199.5
+ ],
+ "ports": [
+  {
+   "x": 10,
+   "y": 10,
+   "kind": "rig",
+   "crew": 0,
+   "owner": 0
+  },
+  {
+   "x": 30,
+   "y": 10,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 0
+  },
+  {
+   "x": 90,
+   "y": 90,
+   "kind": "rig",
+   "crew": 0,
+   "owner": 1
+  }
+ ],
+ "orders": [],
+ "checks": [
+  {
+   "at": 23.9,
+   "expect": {
+    "running": true
+   }
+  },
+  {
+   "at": 24.2,
+   "expect": {
+    "result": {
+     "winner": 0,
+     "reason": "ore"
+    }
+   }
+  }
+ ]
+}

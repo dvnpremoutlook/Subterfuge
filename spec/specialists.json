@@ -1,0 +1,60 @@
+{
+  "specialists": [
+    {"id": "commodore", "name": "Commodore", "role": "leader", "hireable": false, "priority": 99, "scope": "any",
+     "summary": "Your leader. Hires a new specialist at 4 h and then every 18 h. If captured, you are eliminated.", "params": {}},
+
+    {"id": "gunner", "name": "Gunner", "role": "combat", "hireable": true, "priority": 20, "scope": "combat",
+     "summary": "In combat, destroys 8 enemy crew.", "params": {"kill": 8}},
+    {"id": "boarding_master", "name": "Boarding Master", "role": "combat", "hireable": true, "priority": 60, "scope": "combat",
+     "summary": "After winning a fight, recruits 25% of the enemy crew lost (max 10).", "params": {"frac": 0.25, "max": 10}},
+    {"id": "bosun", "name": "Bosun", "role": "combat", "hireable": true, "priority": 40, "scope": "combat",
+     "summary": "In combat, rallies 25% extra crew (max 15).", "params": {"frac": 0.25, "max": 15}},
+    {"id": "breacher", "name": "Breacher", "role": "combat", "hireable": true, "priority": 50, "scope": "combat",
+     "summary": "When attacking a port, each crew destroys 2 shield points.", "params": {"per_crew": 2}},
+    {"id": "fireship", "name": "Fireship", "role": "combat", "hireable": true, "priority": 5, "scope": "combat",
+     "summary": "In combat, destroys 50% of enemy crew (max 30), then burns away.", "params": {"frac": 0.5, "max": 30}},
+    {"id": "marine", "name": "Marine", "role": "combat", "hireable": true, "priority": 50, "scope": "combat",
+     "summary": "Your crew in this fight can't be destroyed by enemy specialists.", "params": {}},
+    {"id": "warden", "name": "Warden", "role": "combat", "hireable": true, "priority": 50, "scope": "port",
+     "summary": "If this port falls, your specialists here escape instead of being captured.", "params": {}},
+
+    {"id": "windcaller", "name": "Windcaller", "role": "movement", "hireable": true, "priority": 50, "scope": "ship",
+     "summary": "Its ship sails 40% faster.", "params": {"speed": 1.4}},
+    {"id": "cartographer", "name": "Cartographer", "role": "movement", "hireable": true, "priority": 50, "scope": "global",
+     "summary": "All your ships sail 15% faster.", "params": {"speed": 1.15}},
+    {"id": "courier", "name": "Courier", "role": "movement", "hireable": true, "priority": 50, "scope": "ship",
+     "summary": "Its ship sails twice as fast when heading to one of your own ports.", "params": {"speed": 2.0}},
+    {"id": "tidewright", "name": "Tidewright", "role": "movement", "hireable": true, "priority": 50, "scope": "ship",
+     "summary": "Its ship can't be met, intercepted or taken by other ships.", "params": {}},
+
+    {"id": "shipwright", "name": "Shipwright", "role": "economy", "hireable": true, "priority": 50, "scope": "port",
+     "summary": "At a shipyard: +3 crew per batch.", "params": {"bonus": 3}},
+    {"id": "quartermaster", "name": "Quartermaster", "role": "economy", "hireable": true, "priority": 50, "scope": "global",
+     "summary": "+40 crew cap.", "params": {"cap": 40}},
+    {"id": "prospector", "name": "Prospector", "role": "economy", "hireable": true, "priority": 50, "scope": "global",
+     "summary": "Rigs cost 25% less crew to build.", "params": {"cost_mult": 0.75}},
+    {"id": "assayer", "name": "Assayer", "role": "economy", "hireable": true, "priority": 50, "scope": "port",
+     "summary": "At a rig: +3 ore per payout.", "params": {"ore": 3}},
+    {"id": "recruiter", "name": "Recruiter", "role": "economy", "hireable": true, "priority": 50, "scope": "port",
+     "summary": "At a reactor or rig: produces 3 crew every 8 h.", "params": {"crew": 3}},
+    {"id": "ransomer", "name": "Ransomer", "role": "economy", "hireable": true, "priority": 50, "scope": "global",
+     "summary": "+10 ore for each enemy specialist you capture.", "params": {"ore": 10}},
+
+    {"id": "mason", "name": "Mason", "role": "defense", "hireable": true, "priority": 50, "scope": "port",
+     "summary": "+10 maximum shield at its port.", "params": {"shield": 10}},
+    {"id": "lamplighter", "name": "Lamplighter", "role": "defense", "hireable": true, "priority": 50, "scope": "global",
+     "summary": "Your shields recharge twice as fast.", "params": {"recharge_mult": 2}},
+    {"id": "boom_keeper", "name": "Boom Keeper", "role": "defense", "hireable": true, "priority": 50, "scope": "port",
+     "summary": "Enemy ships within 12 units of its port sail at half speed.", "params": {"radius": 12, "speed": 0.5}},
+
+    {"id": "lookout", "name": "Lookout", "role": "intel", "hireable": true, "priority": 50, "scope": "port",
+     "summary": "+15 sonar radius at its port.", "params": {"sonar": 15}},
+    {"id": "signalman", "name": "Signalman", "role": "intel", "hireable": true, "priority": 50, "scope": "global",
+     "summary": "+5 sonar at all your ports; reveals enemy specialists within sonar.", "params": {"sonar": 5}},
+    {"id": "smoke_runner", "name": "Smoke Runner", "role": "intel", "hireable": true, "priority": 50, "scope": "ship",
+     "summary": "Its ship is hidden from enemies unless within 8 units of their ports.", "params": {"reveal_radius": 8}},
+
+    {"id": "agitator", "name": "Agitator", "role": "subversion", "hireable": true, "priority": 1, "scope": "combat",
+     "summary": "Attacking a port: halves its shield and 10% of defenders (max 10) desert.", "params": {"shield_mult": 0.5, "frac": 0.1, "max": 10}}
+  ]
+}

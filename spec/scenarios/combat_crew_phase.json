@@ -1,0 +1,64 @@
+{
+ "name": "combat_crew_phase",
+ "rules": [
+  "R-COMBAT-4",
+  "R-SHIELD-3"
+ ],
+ "ports": [
+  {
+   "x": 10,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 27,
+   "owner": 0
+  },
+  {
+   "x": 20,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 11,
+   "owner": 1,
+   "shield": 10,
+   "shield_on": false
+  },
+  {
+   "x": 90,
+   "y": 90,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 1
+  }
+ ],
+ "orders": [
+  {
+   "at": 0,
+   "player": 0,
+   "type": "launch",
+   "src": 0,
+   "target": 1,
+   "crew": 27
+  }
+ ],
+ "checks": [
+  {
+   "at": 6,
+   "expect": {
+    "ports": [
+     {
+      "id": 1,
+      "owner": 0,
+      "crew": 16
+     }
+    ],
+    "events": [
+     {
+      "type": "capture",
+      "port": 1,
+      "from": 1,
+      "to": 0
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,93 @@
+{
+ "name": "spec_breacher",
+ "rules": [
+  "R-SPEC-BREACHER"
+ ],
+ "config": {
+  "shield_recharge_h": 1000000000.0
+ },
+ "ports": [
+  {
+   "x": 10,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 10,
+   "owner": 0,
+   "specs": [
+    "breacher"
+   ]
+  },
+  {
+   "x": 20,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 1,
+   "shield": 9
+  },
+  {
+   "x": 10,
+   "y": 80,
+   "kind": "reactor",
+   "crew": 10,
+   "owner": 0
+  },
+  {
+   "x": 20,
+   "y": 80,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 1,
+   "shield": 9
+  },
+  {
+   "x": 90,
+   "y": 90,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 1
+  }
+ ],
+ "orders": [
+  {
+   "at": 0,
+   "player": 0,
+   "type": "launch",
+   "src": 0,
+   "target": 1,
+   "crew": 10,
+   "specs": [
+    "breacher"
+   ]
+  },
+  {
+   "at": 0,
+   "player": 0,
+   "type": "launch",
+   "src": 2,
+   "target": 3,
+   "crew": 10
+  }
+ ],
+ "checks": [
+  {
+   "at": 6,
+   "expect": {
+    "ports": [
+     {
+      "id": 1,
+      "owner": 0,
+      "crew": 5,
+      "shield": 0
+     },
+     {
+      "id": 3,
+      "owner": 0,
+      "crew": 1,
+      "shield": 0
+     }
+    ]
+   }
+  }
+ ]
+}

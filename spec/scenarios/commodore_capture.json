@@ -1,0 +1,79 @@
+{
+ "name": "commodore_capture",
+ "rules": [
+  "R-ELIM-1",
+  "R-SPEC-COMMODORE",
+  "R-COMBAT-6",
+  "R-WIN-2"
+ ],
+ "ports": [
+  {
+   "x": 10,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 20,
+   "owner": 0
+  },
+  {
+   "x": 20,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 1,
+   "shield_on": false,
+   "specs": [
+    "commodore"
+   ]
+  },
+  {
+   "x": 90,
+   "y": 90,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 1
+  }
+ ],
+ "orders": [
+  {
+   "at": 0,
+   "player": 0,
+   "type": "launch",
+   "src": 0,
+   "target": 1,
+   "crew": 20
+  }
+ ],
+ "checks": [
+  {
+   "at": 6,
+   "expect": {
+    "ports": [
+     {
+      "id": 1,
+      "owner": 0,
+      "crew": 20,
+      "captives": [
+       "commodore"
+      ]
+     }
+    ],
+    "players": [
+     {
+      "id": 1,
+      "alive": false
+     }
+    ],
+    "result": {
+     "winner": 0,
+     "reason": "last_standing"
+    },
+    "events": [
+     {
+      "type": "eliminated",
+      "player": 1
+     }
+    ]
+   }
+  }
+ ]
+}

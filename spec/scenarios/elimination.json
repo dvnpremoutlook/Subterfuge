@@ -1,0 +1,98 @@
+{
+ "name": "elimination",
+ "rules": [
+  "R-ELIM-2",
+  "R-ELIM-3"
+ ],
+ "players": 3,
+ "config": {
+  "launch_delay_h": 0.15
+ },
+ "ports": [
+  {
+   "x": 10,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 20,
+   "owner": 0
+  },
+  {
+   "x": 17.9,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 2,
+   "shield_on": false
+  },
+  {
+   "x": 90,
+   "y": 90,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 1
+  },
+  {
+   "x": 17.9,
+   "y": 80,
+   "kind": "shipyard",
+   "crew": 10,
+   "owner": 2,
+   "shield_on": false
+  },
+  {
+   "x": 10,
+   "y": 80,
+   "kind": "reactor",
+   "crew": 20,
+   "owner": 0
+  }
+ ],
+ "orders": [
+  {
+   "at": 0,
+   "player": 0,
+   "type": "launch",
+   "src": 0,
+   "target": 1,
+   "crew": 5
+  },
+  {
+   "at": 0,
+   "player": 0,
+   "type": "launch",
+   "src": 4,
+   "target": 3,
+   "crew": 20
+  },
+  {
+   "at": 4.0,
+   "player": 2,
+   "type": "launch",
+   "src": 3,
+   "target": 1,
+   "crew": 10
+  }
+ ],
+ "checks": [
+  {
+   "at": 5,
+   "expect": {
+    "players": [
+     {
+      "id": 2,
+      "alive": false
+     }
+    ],
+    "running": true,
+    "ships": 0,
+    "events": [
+     {
+      "type": "eliminated",
+      "player": 2,
+      "why": "no ports"
+     }
+    ]
+   }
+  }
+ ]
+}

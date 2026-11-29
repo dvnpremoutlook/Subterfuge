@@ -1,0 +1,64 @@
+{
+ "name": "eliminated_ports_frozen",
+ "rules": [
+  "R-ELIM-3"
+ ],
+ "players": 3,
+ "ports": [
+  {
+   "x": 10,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 20,
+   "owner": 0
+  },
+  {
+   "x": 17.9,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 1,
+   "shield_on": false,
+   "specs": [
+    "commodore"
+   ]
+  },
+  {
+   "x": 90,
+   "y": 90,
+   "kind": "shipyard",
+   "crew": 0,
+   "owner": 1
+  }
+ ],
+ "orders": [
+  {
+   "at": 0,
+   "player": 0,
+   "type": "launch",
+   "src": 0,
+   "target": 1,
+   "crew": 5
+  }
+ ],
+ "checks": [
+  {
+   "at": 9,
+   "expect": {
+    "players": [
+     {
+      "id": 1,
+      "alive": false
+     }
+    ],
+    "ports": [
+     {
+      "id": 2,
+      "owner": 1,
+      "crew": 0
+     }
+    ]
+   }
+  }
+ ]
+}

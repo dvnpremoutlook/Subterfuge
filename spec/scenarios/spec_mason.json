@@ -1,0 +1,64 @@
+{
+ "name": "spec_mason",
+ "rules": [
+  "R-SPEC-MASON"
+ ],
+ "config": {
+  "shield_recharge_h": 1000000000.0
+ },
+ "ports": [
+  {
+   "x": 10,
+   "y": 50,
+   "kind": "shipyard",
+   "crew": 0,
+   "owner": 0,
+   "specs": [
+    "mason",
+    "mason"
+   ]
+  },
+  {
+   "x": 20,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 15,
+   "owner": 1
+  }
+ ],
+ "orders": [
+  {
+   "at": 0,
+   "player": 1,
+   "type": "launch",
+   "src": 1,
+   "target": 0,
+   "crew": 15
+  }
+ ],
+ "checks": [
+  {
+   "at": 0.1,
+   "expect": {
+    "ports": [
+     {
+      "id": 0,
+      "shield": 30
+     }
+    ]
+   }
+  },
+  {
+   "at": 6,
+   "expect": {
+    "ports": [
+     {
+      "id": 0,
+      "owner": 0,
+      "shield": 15
+     }
+    ]
+   }
+  }
+ ]
+}

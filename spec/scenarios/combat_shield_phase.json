@@ -1,0 +1,62 @@
+{
+ "name": "combat_shield_phase",
+ "rules": [
+  "R-COMBAT-1",
+  "R-COMBAT-3",
+  "R-ARRIVE-3"
+ ],
+ "config": {
+  "shield_recharge_h": 1000000000.0
+ },
+ "ports": [
+  {
+   "x": 10,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 5,
+   "owner": 0
+  },
+  {
+   "x": 20,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 0,
+   "owner": 1,
+   "shield": 8.7
+  }
+ ],
+ "orders": [
+  {
+   "at": 0,
+   "player": 0,
+   "type": "launch",
+   "src": 0,
+   "target": 1,
+   "crew": 5
+  }
+ ],
+ "checks": [
+  {
+   "at": 6,
+   "expect": {
+    "ports": [
+     {
+      "id": 1,
+      "owner": 1,
+      "crew": 0,
+      "shield": 3.7
+     }
+    ],
+    "events": [
+     {
+      "type": "combat",
+      "port": 1,
+      "attacker": 0,
+      "defender": 1,
+      "winner": 1
+     }
+    ]
+   }
+  }
+ ]
+}

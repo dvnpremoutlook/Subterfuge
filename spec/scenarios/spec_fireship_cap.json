@@ -1,0 +1,55 @@
+{
+ "name": "spec_fireship_cap",
+ "rules": [
+  "R-SPEC-FIRESHIP"
+ ],
+ "ports": [
+  {
+   "x": 10,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 1,
+   "owner": 0,
+   "specs": [
+    "fireship"
+   ]
+  },
+  {
+   "x": 20,
+   "y": 50,
+   "kind": "reactor",
+   "crew": 100,
+   "owner": 1,
+   "shield_on": false
+  }
+ ],
+ "orders": [
+  {
+   "at": 0,
+   "player": 0,
+   "type": "launch",
+   "src": 0,
+   "target": 1,
+   "crew": 1,
+   "specs": [
+    "fireship"
+   ]
+  }
+ ],
+ "checks": [
+  {
+   "at": 6,
+   "expect": {
+    "ports": [
+     {
+      "id": 1,
+      "owner": 1,
+      "crew": 69,
+      "specs": [],
+      "captives": []
+     }
+    ]
+   }
+  }
+ ]
+}
