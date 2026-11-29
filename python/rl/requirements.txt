@@ -2,5 +2,6 @@
 # GPU machine; Unsloth pulls a matching torch/transformers/peft.
 unsloth
 psycopg[binary]>=3.2
-# GGUF conversion uses llama.cpp's convert_lora_to_gguf.py and its
-# requirements (pip install -r ~/llama.cpp/requirements.txt).
+# GGUF conversion uses llama.cpp's convert_lora_to_gguf.py, whose
+# requirements pin older transformers than Unsloth: install them into a
+# second virtualenv and point CONVERT_PYTHON at it (see the README).

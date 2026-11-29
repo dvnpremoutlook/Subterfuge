@@ -17,7 +17,10 @@ adapters/v<N+1>/ (PEFT) and adapters/v<N+1>.gguf, records the version in the
 adapters table and marks the groups it used.
 
 Needs (training only): torch, unsloth, peft, and a llama.cpp checkout for
-the GGUF conversion. The dry run only needs psycopg.
+the GGUF conversion, run by a separate Python environment that has llama.cpp's
+requirements (--convert-python / $CONVERT_PYTHON): llama.cpp pins older
+transformers than Unsloth, so the two can't share one environment. The dry
+run only needs psycopg.
 """
 import argparse
 import json
@@ -49,6 +52,9 @@ def parse_args():
     ap.add_argument("--no-train-reasoning", dest="train_reasoning", action="store_false")
     ap.add_argument("--llama-cpp", default=os.path.expanduser("~/llama.cpp"),
                     help="llama.cpp checkout, for convert_lora_to_gguf.py")
+    ap.add_argument("--convert-python", default=os.environ.get("CONVERT_PYTHON", sys.executable),
+                    help="Python that runs the GGUF converter: a separate environment with llama.cpp's "
+                         "requirements, since they pin older transformers than Unsloth (default $CONVERT_PYTHON)")
     ap.add_argument("--dry-run", action="store_true", help="load and summarise the data, no training")
     ap.add_argument("--export", default=None, help="write the training examples as JSONL")
     ap.add_argument("--seed", type=int, default=1)
@@ -200,7 +206,7 @@ def train(args, conn, version, exs, groups):
     gguf = os.path.join(args.adapters, f"v{new}.gguf")
     conv = os.path.join(args.llama_cpp, "convert_lora_to_gguf.py")
     if os.path.exists(conv):
-        subprocess.run([sys.executable, conv, out_dir, "--outfile", gguf, "--base-model-id", args.base_model], check=True)
+        subprocess.run([args.convert_python, conv, out_dir, "--outfile", gguf, "--base-model-id", args.base_model], check=True)
     else:
         print(f"warning: {conv} not found; convert {out_dir} to GGUF before serving it", file=sys.stderr)
     gain = sum(max(c["reward"] for c in g["candidates"]) - g["mean"] for g in groups) / max(1, len(groups))
