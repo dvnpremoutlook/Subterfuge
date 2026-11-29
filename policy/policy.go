@@ -15,6 +15,8 @@ type Intents struct {
 	Targets map[int]float64 `json:"targets,omitempty"` // player -> preference (>1 preferred, <1 avoided)
 	Stance  string          `json:"stance,omitempty"`  // style name; resolved to a genome by the caller
 	Hold    int             `json:"hold,omitempty"`    // extra crew kept back (for promised gifts)
+	// Relations is the diplomat's view of each other player, read by a Learner.
+	Relations map[int]Relation `json:"relations,omitempty"`
 }
 
 // IntentAware is a bot that accepts intents and genome swaps.
@@ -43,11 +45,13 @@ type Candidate struct {
 
 // NumFeatures is the length of Candidate.Features. The last candidate a
 // Chooser sees is always "launch nothing" (feature NumFeatures-1 set).
-const NumFeatures = 13
+const NumFeatures = 20
 
-// FeatureNames documents Candidate.Features, in order.
+// FeatureNames documents Candidate.Features, in order. Relation features
+// (partner..betray) describe the target port's owner (0 for dormant ports).
 var FeatureNames = []string{"bias", "need/50", "travel_h/24", "dormant", "rig", "reactor", "owner_is_leader",
-	"owner_ore/victory", "my_ore/victory", "intent_weight-1", "heuristic_rank/k", "spare_crew/50", "noop"}
+	"owner_ore/victory", "my_ore/victory", "heuristic_rank/k", "spare_crew/50", "heuristic",
+	"partner", "trust", "fear", "hostility", "betray", "owner_ports/my_ports", "hour/max_h", "noop"}
 
 // Chooser picks one candidate index (the last one = no attack). When set,
 // it replaces the heuristic "launch the best MaxTargets" step, so a learned
@@ -60,7 +64,11 @@ type Policy struct {
 	Intents Intents
 	Stats   Stats
 	Chooser Chooser
+	// Learner, when set, makes the attack, rig and hire choices (and
+	// replaces Chooser). Partners marked Betray become attackable.
+	Learner Learner
 
+	lastObs *engine.Observation
 	me      int
 	rng     *rand.Rand
 	cfg     *engine.Config
@@ -81,7 +89,12 @@ func (b *Policy) FirstCheckin() float64 { return 0 }
 func (b *Policy) NextCheckin(float64) float64 {
 	return math.Max(0.25, b.G.CheckinH+(b.rng.Float64()*2-1))
 }
-func (b *Policy) ChooseHire(offers []string) string { return b.G.ChooseHire(offers, b.rng) }
+func (b *Policy) ChooseHire(offers []string) string {
+	if b.Learner != nil {
+		return b.learnHire(offers)
+	}
+	return b.G.ChooseHire(offers, b.rng)
+}
 
 func hasSpec(p engine.PortView, kind string) bool {
 	for _, s := range p.Specs {
@@ -98,6 +111,8 @@ func hasSpec(p engine.PortView, kind string) bool {
 func (b *Policy) Act(obs *engine.Observation, o *engine.Orders) {
 	G := &b.G
 	me := obs.Me
+	b.lastObs = obs
+	learn := b.Learner != nil
 	reserve := int(G.Reserve) + b.Intents.Hold
 	mine := map[int]engine.PortView{}
 	var ids []int
@@ -155,7 +170,9 @@ func (b *Policy) Act(obs *engine.Observation, o *engine.Orders) {
 	}
 
 	// 2) rigs
-	if float64(len(mine)) >= G.RigAt {
+	if learn {
+		b.learnRig(obs, o, mine, ids, avail, reserve, byDist)
+	} else if float64(len(mine)) >= G.RigAt {
 		b.buildRig(obs, o, mine, ids, avail, reserve, byDist)
 	}
 
@@ -173,14 +190,24 @@ func (b *Policy) Act(obs *engine.Observation, o *engine.Orders) {
 		}
 		w := 1.0
 		if p.Owner != engine.None {
-			if b.Intents.Allies[p.Owner] || !p.Visible {
+			if !p.Visible {
 				continue
 			}
-			if tw, ok := b.Intents.Targets[p.Owner]; ok {
-				w = tw
-			}
-			if w <= 0 || b.rng.Float64() > math.Min(1, G.Aggression*w) {
-				continue
+			if learn {
+				// the network sees every visible player port; partners only when betraying
+				if r, ok := b.Intents.Relations[p.Owner]; b.Intents.Allies[p.Owner] && !(ok && r.Betray) {
+					continue
+				}
+			} else {
+				if b.Intents.Allies[p.Owner] {
+					continue
+				}
+				if tw, ok := b.Intents.Targets[p.Owner]; ok {
+					w = tw
+				}
+				if w <= 0 || b.rng.Float64() > math.Min(1, G.Aggression*w) {
+					continue
+				}
 			}
 		}
 		near := byDist(p.ID)[0]
@@ -226,7 +253,7 @@ func (b *Policy) Act(obs *engine.Observation, o *engine.Orders) {
 	for _, pl := range obs.Pending {
 		committed[pl.TargetPort] = true
 	}
-	if b.Chooser != nil {
+	if learn || b.Chooser != nil {
 		b.choose(obs, o, targets, committed, avail, reserve, byDist, leader)
 		return
 	}
@@ -270,10 +297,12 @@ func (b *Policy) choose(obs *engine.Observation, o *engine.Orders, targets []tar
 			myOre = pl.Ore
 		}
 	}
-	vic := 200.0
-	if b.cfg != nil {
-		vic = b.cfg.VictoryOre
+	vic := b.victory()
+	myPorts := max(1, len(obs.Mine()))
+	if b.Learner != nil {
+		k = max(k, 6) // the network may launch more than the heuristic would
 	}
+	heurLeft := max(1, int(b.G.MaxTargets)) // picks the heuristic would still make
 	for picks := 0; picks < k; picks++ {
 		var cands []Candidate
 		for _, t := range targets {
@@ -298,21 +327,39 @@ func (b *Policy) choose(obs *engine.Observation, o *engine.Orders, targets []tar
 				f[6] = b2f(p.Owner != engine.None && p.Owner == leader)
 				if p.Owner != engine.None {
 					f[7] = obs.Players[p.Owner].Ore / vic
-					if w, ok := b.Intents.Targets[p.Owner]; ok {
-						f[9] = w - 1
+					if r, ok := b.Intents.Relations[p.Owner]; ok {
+						f[12], f[13], f[14], f[15], f[16] = b2f(r.Partner), r.Trust, r.Fear, r.Hostility, b2f(r.Betray)
 					}
+					f[17] = math.Min(3, float64(obs.Players[p.Owner].Ports)/float64(myPorts))
 				}
 				f[8] = myOre / vic
-				f[10] = float64(len(cands)) / float64(k)
-				f[11] = float64(avail[src]-reserve-t.need) / 50
+				f[9] = float64(len(cands)) / float64(k)
+				f[10] = float64(avail[src]-reserve-t.need) / 50
+				f[11] = b2f(len(cands) == 0 && heurLeft > 0)
+				f[18] = obs.T / b.maxH()
 				cands = append(cands, Candidate{Port: t.id, Src: src, Need: t.need, Score: t.score, Features: f})
 				break
 			}
 		}
 		noop := make([]float64, NumFeatures)
-		noop[NumFeatures-1] = 1
+		noop[0], noop[NumFeatures-1] = 1, 1
+		noop[11] = b2f(len(cands) == 0 || heurLeft <= 0)
+		noop[8], noop[18] = myOre/vic, obs.T/b.maxH()
 		cands = append(cands, Candidate{Port: -1, Src: -1, Features: noop})
-		i := b.Chooser(obs, cands)
+		if len(cands) == 1 {
+			return // nothing feasible: no decision to make
+		}
+		var i int
+		if b.Learner != nil {
+			fs := make([][]float64, len(cands))
+			for j, c := range cands {
+				fs[j] = c.Features
+			}
+			i = b.Learner.Pick(HeadAttack, fs)
+		} else {
+			i = b.Chooser(obs, cands)
+		}
+		heurLeft--
 		if i < 0 || i >= len(cands)-1 {
 			return
 		}
@@ -358,19 +405,7 @@ func LinearChooser(w []float64) Chooser {
 
 func (b *Policy) buildRig(obs *engine.Observation, o *engine.Orders, mine map[int]engine.PortView, ids []int,
 	avail map[int]int, reserve int, byDist func(int) []int) {
-	reactors, yards := 0, 0
-	for _, p := range mine {
-		switch p.Kind {
-		case engine.Reactor:
-			reactors++
-		case engine.Shipyard:
-			yards++
-		}
-	}
-	prefer := engine.Shipyard
-	if (obs.Cap-obs.TotalCrew > 60 || yards <= 2) && reactors > 1 {
-		prefer = engine.Reactor
-	}
+	prefer := b.preferRigKind(mine)
 	var cands []int
 	for _, id := range ids {
 		p := mine[id]
@@ -395,41 +430,10 @@ func (b *Policy) buildRig(obs *engine.Observation, o *engine.Orders, mine map[in
 		}
 		return
 	}
-	site := b.rigSite
-	if p, ok := mine[site]; !ok || p.Kind == engine.Rig {
-		site = -1
-		best := -1
-		for _, pass := range []bool{true, false} {
-			for _, id := range ids {
-				p := mine[id]
-				if p.Kind == engine.Rig || hasSpec(p, engine.SpCommodore) || (pass && p.Kind != prefer) {
-					continue
-				}
-				if site == -1 || avail[id] > best {
-					site, best = id, avail[id]
-				}
-			}
-			if site != -1 {
-				break
-			}
-		}
-		b.rigSite = site
-	}
+	site := b.rigSiteFor(mine, ids, avail)
+	b.rigSite = site
 	if site == -1 {
 		return
 	}
-	need := obs.RigCost + reserve - avail[site]
-	for _, src := range byDist(site) {
-		if need <= 0 {
-			break
-		}
-		spare := avail[src] - 2*reserve
-		if src == site || spare <= 0 {
-			continue
-		}
-		send := min(spare, need)
-		o.Launch(src, site, send, nil, false)
-		avail[src] -= send
-		need -= send
-	}
+	b.stockpile(obs, o, site, avail, reserve, byDist)
 }

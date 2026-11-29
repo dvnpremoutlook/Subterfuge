@@ -70,6 +70,7 @@ type Record struct {
 	Breaches    []Breach           `json:"breaches"`
 	Turns       []Turn             `json:"turns,omitempty"`
 	Reflections map[string]string  `json:"reflections,omitempty"` // agent -> lesson it wrote
+	Identities  map[string]string  `json:"identities,omitempty"`  // self-made agent -> rewritten identity
 	Config      *engine.Config     `json:"config,omitempty"`
 	Extra       map[string]float64 `json:"extra,omitempty"`
 }

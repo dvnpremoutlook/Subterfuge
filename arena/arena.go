@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"math/rand"
 	"sort"
+	"strconv"
 	"strings"
 
 	"tidebound/bots"
 	"tidebound/diplomat"
 	"tidebound/engine"
 	"tidebound/history"
+	"tidebound/learner"
 	"tidebound/policy"
 	"tidebound/rl"
 )
@@ -39,6 +41,29 @@ type Options struct {
 	// LoraLoaded says the model server has an adapter loaded: "@base" seats
 	// then play with it switched off, every other llm-* seat with it on.
 	LoraLoaded bool
+
+	// Trainer is the tactics network agent-N seats play with: each game
+	// plays a snapshot (sampling, so it explores) and Learn updates it.
+	// nil = a fresh, untrained network.
+	Trainer *learner.Trainer
+}
+
+// Agents is how many self-made agents (agent-1 … agent-N) exist.
+const Agents = 10
+
+// AgentNames lists agent-1 … agent-10.
+func AgentNames() []string {
+	var out []string
+	for i := 1; i <= Agents; i++ {
+		out = append(out, fmt.Sprintf("agent-%d", i))
+	}
+	return out
+}
+
+// IsAgent reports whether name is a self-made agent seat (agent-N).
+func IsAgent(name string) bool {
+	n, err := strconv.Atoi(strings.TrimPrefix(name, "agent-"))
+	return strings.HasPrefix(name, "agent-") && err == nil && n >= 1 && n <= Agents
 }
 
 // Roster builds seats by name.
@@ -69,6 +94,7 @@ func (m *mix) Setup(p int, rng *rand.Rand, cfg *engine.Config) {
 func (r *Roster) Names() []string {
 	out := bots.Names()
 	out = append(out, "tuned", "tuned-mix", "ranked")
+	out = append(out, AgentNames()...)
 	for _, p := range diplomat.PersonaNames() {
 		out = append(out, "dip-"+p, "llm-"+p)
 	}
@@ -86,7 +112,7 @@ func SplitVersion(name string) (base, version string) {
 // Kind classifies a seat name: "bot", "scripted" or "llm".
 func Kind(name string) string {
 	switch {
-	case strings.HasPrefix(name, "llm-"):
+	case strings.HasPrefix(name, "llm-"), IsAgent(name):
 		return "llm"
 	case strings.HasPrefix(name, "dip-"):
 		return "scripted"
@@ -125,6 +151,9 @@ func (r *Roster) Bot(name string) (engine.Bot, error) {
 		p.Chooser = policy.LinearChooser(o.Ranker)
 		return p, nil
 	}
+	if IsAgent(name) {
+		return r.agent(name), nil
+	}
 	base, version := SplitVersion(name)
 	kind, persona, ok := strings.Cut(base, "-")
 	if version != "" && kind != "llm" {
@@ -162,6 +191,25 @@ func (r *Roster) Bot(name string) (engine.Bot, error) {
 	return a, nil
 }
 
+// agent builds a self-made LLM agent whose tactics are the learned network
+// (the network is attached per game in Setup).
+func (r *Roster) agent(name string) *diplomat.Agent {
+	o := r.Opt
+	mem := o.Memory
+	if mem == nil && o.Store != nil {
+		mem = o.Store
+	}
+	mk := o.LLM
+	if mk == nil {
+		mk = diplomat.NewLLM
+	}
+	p := policy.New(policy.DefaultGenome())
+	a := diplomat.NewAgent(name, "", mk("agent"), p, nil, mem)
+	a.SelfMade = true
+	a.Fallback = diplomat.NewScripted("strategist", 0) // only when the LLM fails
+	return a
+}
+
 // Setup builds a game between the named seats without running it.
 func (r *Roster) Setup(names []string, seed int64, cfg *engine.Config) (*engine.Game, []engine.Bot, error) {
 	var seats []engine.Bot
@@ -173,6 +221,23 @@ func (r *Roster) Setup(names []string, seed int64, cfg *engine.Config) (*engine.
 		seats = append(seats, b)
 	}
 	g := engine.New(seats, seed, cfg, names)
+	var net *learner.Net
+	for i, b := range seats { // agent seats share one snapshot of the tactics network
+		a, ok := b.(*diplomat.Agent)
+		if !ok || !a.SelfMade {
+			continue
+		}
+		if p, ok := a.Tactics.(*policy.Policy); ok {
+			if net == nil {
+				if r.Opt.Trainer != nil {
+					net = r.Opt.Trainer.Snapshot()
+				} else {
+					net = learner.New(1)
+				}
+			}
+			p.Learner = &learner.Sampler{Net: net, Rng: rand.New(rand.NewSource(seed*7919 + int64(i)))}
+		}
+	}
 	for _, b := range seats { // RL brains copy the live game for playouts
 		if a, ok := b.(*diplomat.Agent); ok {
 			if at, ok := a.Brain.(interface{ AttachGame(*engine.Game) }); ok {
@@ -197,6 +262,32 @@ func (r *Roster) StandIn(seatName string) engine.Bot {
 		return bots.NewPassive()
 	}
 	return b
+}
+
+// Learn trains the tactics network on a finished game: every agent seat's
+// decisions, rewarded by its final score. It returns the update's metrics
+// and the network after it, or nils when there is no trainer or agent seat.
+func (r *Roster) Learn(g *engine.Game, seats []engine.Bot) (*learner.Metrics, *learner.Net) {
+	if r.Opt.Trainer == nil || g.Result == nil {
+		return nil, nil
+	}
+	var ss []learner.Seat
+	for i, b := range seats {
+		a, ok := b.(*diplomat.Agent)
+		if !ok || !a.SelfMade {
+			continue
+		}
+		if p, ok := a.Tactics.(*policy.Policy); ok {
+			if sm, ok := p.Learner.(*learner.Sampler); ok {
+				ss = append(ss, learner.Seat{Steps: sm.Steps, Reward: policy.Score(g.Result, i, g.Cfg.VictoryOre)})
+			}
+		}
+	}
+	if len(ss) == 0 {
+		return nil, nil
+	}
+	m, n := r.Opt.Trainer.Learn(ss)
+	return &m, n
 }
 
 // Seats describes the seats of a game for records.
@@ -246,6 +337,15 @@ func (r *Roster) Record(g *engine.Game, seats []engine.Bot) *history.Record {
 		}
 		if lesson != "" {
 			rec.Reflections[a.ID] = lesson
+		}
+		if sa, ok := a.Brain.(diplomat.SelfAuthor); ok && a.SelfMade && r.Opt.Reflect {
+			s, err := sa.Rewrite(a.ID, a.Summary(g)+"\nLesson: "+lesson, a.Identity)
+			if err == nil && s != "" {
+				if rec.Identities == nil {
+					rec.Identities = map[string]string{}
+				}
+				rec.Identities[a.ID] = s
+			}
 		}
 	}
 	return rec

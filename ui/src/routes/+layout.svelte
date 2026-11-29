@@ -10,8 +10,7 @@
 		['/agents', 'Agents'],
 		['/runs', 'Runs'],
 		['/usage', 'Usage'],
-		['/rl', 'RL'],
-		['/archive', 'Archive']
+		['/learning', 'Learning']
 	];
 	const active = (href: string) => (href === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(href));
 </script>

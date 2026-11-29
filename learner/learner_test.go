@@ -1,0 +1,150 @@
+package learner
+
+import (
+	"math"
+	"math/rand"
+	"testing"
+
+	"tidebound/bots"
+	"tidebound/engine"
+	"tidebound/policy"
+)
+
+// option builds an attack-head feature vector with the given set features.
+func option(set map[string]float64) []float64 {
+	f := make([]float64, policy.NumFeatures)
+	for j, n := range policy.FeatureNames {
+		f[j] = set[n]
+	}
+	f[0] = 1
+	return f
+}
+
+func TestFreshNetFollowsHeuristic(t *testing.T) {
+	n := New(1)
+	opts := [][]float64{option(map[string]float64{"heuristic": 1}), option(nil), option(nil), option(map[string]float64{"noop": 1})}
+	p, _ := n.Heads[policy.HeadAttack].probs(opts)
+	if p[0] < 0.75 {
+		t.Fatalf("heuristic option has p=%.2f, want most of the mass", p[0])
+	}
+}
+
+// TestGradient checks the analytic gradient of log p(chosen) against finite differences.
+func TestGradient(t *testing.T) {
+	n := New(3)
+	rng := rand.New(rand.NewSource(4))
+	hn := n.Heads[policy.HeadRig]
+	for i := range hn.Out {
+		hn.Out[i] = rng.NormFloat64()
+	}
+	var opts [][]float64
+	for k := 0; k < 4; k++ {
+		x := make([]float64, hn.In)
+		for j := range x {
+			x[j] = rng.Float64()
+		}
+		opts = append(opts, x)
+	}
+	chosen := 2
+	logp := func() float64 {
+		p, _ := hn.probs(opts)
+		return math.Log(p[chosen])
+	}
+	g := zeroLike(n)
+	p, hid := hn.probs(opts)
+	for j, x := range opts {
+		c := -p[j]
+		if j == chosen {
+			c++
+		}
+		g[policy.HeadRig].add(hn, x, hid[j], c)
+	}
+	check := func(name string, ptr *float64, want float64) {
+		const h = 1e-6
+		old := *ptr
+		*ptr = old + h
+		up := logp()
+		*ptr = old - h
+		dn := logp()
+		*ptr = old
+		if got := (up - dn) / (2 * h); math.Abs(got-want) > 1e-5 {
+			t.Errorf("%s: numeric %.6f analytic %.6f", name, got, want)
+		}
+	}
+	check("lin[3]", &hn.Lin[3], g[policy.HeadRig].lin[3])
+	check("w[5][2]", &hn.W[5][2], g[policy.HeadRig].w[5][2])
+	check("b[7]", &hn.B[7], g[policy.HeadRig].b[7])
+	check("out[1]", &hn.Out[1], g[policy.HeadRig].out[1])
+}
+
+// TestLearnsRewardedChoice: seats that pick option 1 win; the network should
+// learn to prefer it.
+func TestLearnsRewardedChoice(t *testing.T) {
+	tr := NewTrainer(nil, Config{LR: 0.02})
+	rng := rand.New(rand.NewSource(5))
+	opts := [][]float64{option(map[string]float64{"heuristic": 1}), option(map[string]float64{"rig": 1}),
+		option(map[string]float64{"noop": 1})}
+	share := func() float64 {
+		p, _ := tr.Snapshot().Heads[policy.HeadAttack].probs(opts)
+		return p[1]
+	}
+	before := share()
+	for game := 0; game < 300; game++ {
+		net := tr.Snapshot()
+		var seats []Seat
+		for s := 0; s < 6; s++ {
+			sm := &Sampler{Net: net, Rng: rng}
+			hits := 0
+			for k := 0; k < 5; k++ {
+				if sm.Pick(policy.HeadAttack, opts) == 1 {
+					hits++
+				}
+			}
+			seats = append(seats, Seat{Steps: sm.Steps, Reward: float64(hits)/5 + 0.1*rng.Float64()})
+		}
+		tr.Learn(seats)
+	}
+	if after := share(); after < before+0.3 {
+		t.Fatalf("rewarded option share %.2f -> %.2f, want a clear rise", before, after)
+	}
+}
+
+func TestPolicyPlaysWithLearner(t *testing.T) {
+	net := New(1)
+	var samplers []*Sampler
+	var seats []engine.Bot
+	for i := 0; i < 4; i++ {
+		s := &Sampler{Net: net, Rng: rand.New(rand.NewSource(int64(i)))}
+		p := policy.New(policy.DefaultGenome())
+		p.Learner = s
+		samplers = append(samplers, s)
+		seats = append(seats, p)
+	}
+	seats = append(seats, bots.Factories["greedy"]())
+	g := engine.New(seats, 7, engine.DefaultConfig(), nil)
+	g.Run()
+	heads := map[policy.Head]int{}
+	for _, s := range samplers {
+		for _, st := range s.Steps {
+			heads[st.Head]++
+			if want := policy.FeatureCount(st.Head); len(st.Options[0]) != want {
+				t.Fatalf("head %d: %d features, want %d", st.Head, len(st.Options[0]), want)
+			}
+		}
+	}
+	for h := policy.Head(0); h < policy.NumHeads; h++ {
+		if heads[h] == 0 {
+			t.Errorf("no %s decisions recorded", policy.HeadNames[h])
+		}
+	}
+	tr := NewTrainer(net, Config{})
+	var ss []Seat
+	for i, s := range samplers {
+		ss = append(ss, Seat{Steps: s.Steps, Reward: policy.Score(g.Result, i, g.Cfg.VictoryOre)})
+	}
+	m, _ := tr.Learn(ss)
+	if m.Version != 1 || m.Seats != 4 {
+		t.Fatalf("metrics %+v", m)
+	}
+	t.Logf("steps %v heuristic %v entropy %v", m.Steps, m.Heuristic, m.Entropy)
+}

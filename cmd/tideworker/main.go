@@ -5,6 +5,8 @@
 //	go run ./cmd/tideworker -parallel 4 -llm-url http://127.0.0.1:11434/v1 -llm-model gpt-oss:20b
 //
 // Jobs are rows in the jobs table (the UI's "New run" form inserts them).
+// After every game, the agents' shared tactics network learns from it and
+// the new version is saved (table nets); -learn=false plays without training.
 // Several workers can share one database; each job is claimed by one worker.
 // LLM endpoints are worker settings, not job settings.
 package main
@@ -26,6 +28,7 @@ import (
 	"tidebound/diplomat"
 	"tidebound/engine"
 	"tidebound/history"
+	"tidebound/learner"
 	"tidebound/pgstore"
 )
 
@@ -39,6 +42,8 @@ func main() {
 	llmURL := flag.String("llm-url", "", "OpenAI-compatible base URL for llm-* seats")
 	llmModel := flag.String("llm-model", "", "model for llm-* seats")
 	llmEffort := flag.String("llm-effort", "", "reasoning effort low|medium|high")
+	learn := flag.Bool("learn", true, "train the agents' tactics network after every game")
+	lr := flag.Float64("lr", 0, "tactics network learning rate (default 1e-3)")
 	flag.Parse()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -50,6 +55,16 @@ func main() {
 	defer s.Close()
 	if err := s.ResetStale(ctx, *name); err != nil {
 		log.Fatal(err)
+	}
+	var trainer *learner.Trainer
+	if *learn {
+		n, err := s.LatestNet(ctx)
+		if err != nil {
+			log.Fatal(err)
+		}
+		trainer = learner.NewTrainer(n, learner.Config{LR: *lr})
+		v := trainer.Snapshot()
+		log.Printf("tactics network v%d (%d games trained)", v.Version, v.Games)
 	}
 	mkLLM := func(persona string) *diplomat.LLM {
 		l := diplomat.NewLLM(persona)
@@ -81,7 +96,7 @@ func main() {
 			continue
 		}
 		log.Printf("job %d %q: %d games of %s", j.ID, j.Label, j.Params.Games, strings.Join(j.Params.Seats, ","))
-		err = run(ctx, s, j, *parallel, mkLLM)
+		err = run(ctx, s, j, *parallel, mkLLM, trainer)
 		if errors.Is(err, context.Canceled) {
 			// shutting down: leave the job running; ResetStale requeues it next start
 			log.Printf("job %d interrupted", j.ID)
@@ -94,7 +109,8 @@ func main() {
 	}
 }
 
-func run(ctx context.Context, s *pgstore.Store, j *pgstore.Job, parallel int, mkLLM func(string) *diplomat.LLM) error {
+func run(ctx context.Context, s *pgstore.Store, j *pgstore.Job, parallel int, mkLLM func(string) *diplomat.LLM,
+	trainer *learner.Trainer) error {
 	p := j.Params
 	if len(p.Seats) < 2 || len(p.Seats) > 10 {
 		return fmt.Errorf("need 2-10 seats, got %d", len(p.Seats))
@@ -102,7 +118,8 @@ func run(ctx context.Context, s *pgstore.Store, j *pgstore.Job, parallel int, mk
 	if p.Games <= 0 {
 		p.Games = 1
 	}
-	opt := arena.Options{LLM: mkLLM, Reflect: p.Reflect, RL: p.RL, RLVersion: p.RLVersion, LoraLoaded: p.Lora}
+	opt := arena.Options{LLM: mkLLM, Reflect: p.Reflect, RL: p.RL, RLVersion: p.RLVersion, LoraLoaded: p.Lora,
+		Trainer: trainer}
 	if p.Variety != nil {
 		opt.Variety = *p.Variety
 	}

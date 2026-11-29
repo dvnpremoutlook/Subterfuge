@@ -147,9 +147,13 @@ func (s *Store) LoadArchive(ctx context.Context, name string) (*policy.Archive, 
 // Memory is a snapshot of reputations and lessons, taken at the start of a
 // game (agents judge each other by history up to that point).
 type Memory struct {
-	profiles map[string]history.Profile
-	lessons  map[string][]string
+	profiles   map[string]history.Profile
+	lessons    map[string][]string
+	identities map[string]string
 }
+
+// Identity implements diplomat.IdentitySource: the agent's latest self-description.
+func (m *Memory) Identity(agent string) string { return m.identities[agent] }
 
 // Profile implements diplomat.ProfileSource.
 func (m *Memory) Profile(agent string) history.Profile {
@@ -198,7 +202,23 @@ func (s *Store) Memory(ctx context.Context) (*Memory, error) {
 	if err != nil {
 		return nil, err
 	}
-	m := &Memory{profiles: prof, lessons: map[string][]string{}}
+	m := &Memory{profiles: prof, lessons: map[string][]string{}, identities: map[string]string{}}
+	ids, err := s.Pool.Query(ctx, `SELECT DISTINCT ON (agent) agent, text FROM identities ORDER BY agent, game_id DESC`)
+	if err != nil {
+		return nil, err
+	}
+	for ids.Next() {
+		var a, t string
+		if err := ids.Scan(&a, &t); err != nil {
+			ids.Close()
+			return nil, err
+		}
+		m.identities[a] = t
+	}
+	ids.Close()
+	if err := ids.Err(); err != nil {
+		return nil, err
+	}
 	rows, err := s.Pool.Query(ctx, `SELECT agent, text FROM (
 		SELECT r.agent, r.text, row_number() OVER (PARTITION BY r.agent ORDER BY r.game_id DESC) AS n
 		FROM reflections r JOIN games g ON g.id = r.game_id WHERE g.status = 'done') x
