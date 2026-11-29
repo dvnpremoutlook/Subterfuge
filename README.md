@@ -176,9 +176,20 @@ games from before order logs, the page falls back to the stored frames, which
 new runs now keep only every 6 h. `bun run dev` and `bun run build` build
 `ui/static/tidebound.wasm` first (`bun run wasm` on its own), which needs Go.
 
-Icons for the viewer (specialists, ports, ships) are briefed in
-[`docs/ART.md`](docs/ART.md), written to paste into a Claude chat; check them
-at real size with `ui/static/art/preview.html`.
+**The game viewer** draws every 0.1 h tick with: specialist icons on ports
+(a gold ring on each Commodore's port), territory shading, event effects
+(captures, battles, rigs, hires, income, betrayals), pact lines and chat
+bubbles between players' capitals, zoom/pan and "follow" a player, and
+**see as** a player: their fog of war and sonar, exactly as the engine gives
+it to that agent. Under the map, an ore-race timeline with markers for
+captures, pacts, betrayals and eliminations (click to jump); beside it, a
+**Relations** tab with each agent's trust, fear and hostility toward the
+others as of the current moment.
+
+Icons are briefed in [`docs/ART.md`](docs/ART.md) (specialists, ports,
+ships) and [`docs/ART-2.md`](docs/ART-2.md) (events, controls, relations),
+written to paste into a Claude chat; check them at real size with
+`ui/static/art/preview.html`. Icons not drawn yet simply don't show.
 
 `tidesim -db $TIDE_DB` records ad-hoc batches into the same database.
 A game with hourly frames takes about 3 MB of database space. Deleting a

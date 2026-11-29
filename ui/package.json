@@ -5,9 +5,9 @@
 	"type": "module",
 	"scripts": {
 		"wasm": "sh scripts/build-wasm.sh",
-		"predev": "sh scripts/build-wasm.sh",
+		"predev": "sh scripts/build-wasm.sh && sh scripts/art-manifest.sh",
 		"dev": "vite dev",
-		"prebuild": "sh scripts/build-wasm.sh",
+		"prebuild": "sh scripts/build-wasm.sh && sh scripts/art-manifest.sh",
 		"build": "vite build",
 		"preview": "vite preview",
 		"prepare": "svelte-kit sync || echo ''",

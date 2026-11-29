@@ -18,7 +18,8 @@ import (
 //	ports:   [owner, crew, shield, kind (0 shipyard, 1 reactor, 2 rig), shield_on 0|1] per port id
 //	ships:   [id, owner, x, y, crew, target_port, target_ship, gift 0|1, eta_h, specialist count]
 //	players: [ore, ports, ore_rate, alive 0|1] per seat
-//	specs:   {"port id": [[kind, owner, captive 0|1], ...]} for ports holding specialists
+//	specs:   {"port id": [[kind, owner, captive 0|1], ...]} for ports holding specialists,
+//	         and {"s<ship id>": [...]} for ships carrying them
 type Frame struct {
 	T       float64             `json:"t"`
 	Ports   [][5]float64        `json:"ports"`
@@ -63,6 +64,15 @@ func Compact(o *engine.Observation) Frame {
 		}
 	}
 	for _, s := range o.Ships {
+		if len(s.Specs) > 0 {
+			if f.Specs == nil {
+				f.Specs = map[string][][3]any{}
+			}
+			k := "s" + strconv.Itoa(s.ID)
+			for _, sp := range s.Specs {
+				f.Specs[k] = append(f.Specs[k], [3]any{sp.Kind, sp.Owner, b(sp.Captive)})
+			}
+		}
 		f.Ships = append(f.Ships, [10]float64{float64(s.ID), float64(s.Owner), r1(s.X), r1(s.Y), float64(s.Crew),
 			float64(s.TargetPort), float64(s.TargetShip), b(s.Gift), r1(s.ETA), float64(len(s.Specs))})
 	}

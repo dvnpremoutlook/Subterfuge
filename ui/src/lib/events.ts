@@ -46,3 +46,45 @@ export function eventText(e: GameEvent, name: (seat: number) => string): string 
 	}
 	return esc(e.type);
 }
+
+/** Icon (static/art) for an event type, or null. Missing files simply don't show. */
+export function eventIcon(e: { type: string; data: Record<string, unknown> }): string | null {
+	switch (e.type) {
+		case 'hire':
+			return `specialists/${e.data.kind}`;
+		case 'capture':
+			return 'events/capture';
+		case 'combat':
+			return 'events/battle';
+		case 'ship_combat':
+			return 'events/sea_battle';
+		case 'build_rig':
+			return 'ports/rig';
+		case 'rig_lost':
+			return 'events/rig_lost';
+		case 'escape':
+			return 'events/escape';
+		case 'gift':
+		case 'gift_taken':
+			return 'ships/gift';
+		case 'back':
+			return 'events/backing';
+		case 'eliminated':
+			return 'events/eliminated';
+		case 'game_over':
+			return 'events/win';
+		case 'pact':
+			return 'ui/pact';
+		case 'pact_broken':
+			return 'ui/pact_broken';
+		case 'pact_withdraw':
+			return 'events/withdraw';
+	}
+	return null;
+}
+
+/** The seat an event belongs to, for its icon colour. */
+export function eventSeat(e: { type: string; data: Record<string, unknown> }): number {
+	const d = e.data as Record<string, number>;
+	return Number(d.player ?? d.to ?? d.attacker ?? d.by ?? d.a ?? d.winner ?? d.from ?? -1);
+}

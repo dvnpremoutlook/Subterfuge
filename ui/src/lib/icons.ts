@@ -5,13 +5,24 @@ import { browser } from '$app/environment';
 const text = new Map<string, Promise<string>>();
 const images = new Map<string, HTMLImageElement>();
 
+// static/art/manifest.json lists the icons that exist (scripts/art-manifest.sh),
+// so optional art that hasn't been drawn yet is never requested.
+let manifest: Promise<Set<string> | null> | null = null;
+function available(path: string): Promise<boolean> {
+	manifest ??= fetch('/art/manifest.json')
+		.then((r) => (r.ok ? r.json() : null))
+		.then((l: string[] | null) => (l ? new Set(l) : null))
+		.catch(() => null);
+	return manifest.then((m) => !m || m.has(path));
+}
+
 /** The SVG source of an icon, e.g. "specialists/gunner" ("" if missing). */
 export function iconSvg(path: string): Promise<string> {
 	let p = text.get(path);
 	if (!p) {
 		p = browser
-			? fetch(`/art/${path}.svg`)
-					.then((r) => (r.ok ? r.text() : ''))
+			? available(path).then((ok) => (ok ? fetch(`/art/${path}.svg`) : null))
+					.then((r) => (r?.ok ? r.text() : ''))
 					.then((s) => (s.includes('<svg') ? s : ''))
 					.catch(() => '')
 			: Promise.resolve('');
