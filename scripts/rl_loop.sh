@@ -26,13 +26,17 @@ EFFORT=${EFFORT:-low}
 IMAGE=${IMAGE:-ghcr.io/ggml-org/llama.cpp:server-cuda}
 MODEL=${MODEL:-ggml-org/gpt-oss-20b-GGUF}
 ADAPTERS=${ADAPTERS:-$PWD/adapters}
+# Model download cache shared with the container. Both llama.cpp's own cache
+# and the Hugging Face cache point here, whichever this llama-server uses for
+# -hf, so the 12 GB model is downloaded once, not on every start.
+CACHE=${CACHE:-$HOME/.cache/llama.cpp}
 PYTHON=${PYTHON:-python3}         # a Python with torch + unsloth + peft (+ psycopg)
 export CONVERT_PYTHON=${CONVERT_PYTHON:-python3}  # a separate Python with llama.cpp's requirements, for GGUF export
 LLAMA_CPP=${LLAMA_CPP:-$HOME/llama.cpp}
 TRAIN_ARGS=${TRAIN_ARGS:-}        # extra grpo_train.py flags
 : "${TIDE_DB:?export TIDE_DB first}"
 
-mkdir -p "$ADAPTERS"
+mkdir -p "$ADAPTERS" "$CACHE"
 psqlq() { psql "$TIDE_DB" -qtAX -c "$1"; }
 
 start_server() {
@@ -40,7 +44,7 @@ start_server() {
   [ "$v" -gt 0 ] && lora=(--lora "/adapters/v$v.gguf")
   docker rm -f tide-llm >/dev/null 2>&1 || true
   docker run -d --name tide-llm --gpus all -p "127.0.0.1:$PORT:8080" \
-    -v "$HOME/.cache/llama.cpp:/root/.cache/llama.cpp" -v "$ADAPTERS:/adapters:ro" \
+    -v "$CACHE:/cache" -e LLAMA_CACHE=/cache -e HF_HOME=/cache/hf -v "$ADAPTERS:/adapters:ro" \
     "$IMAGE" -hf "$MODEL" --jinja -ngl 99 -fa on -c "$CTX" -np "$SLOTS" --host 0.0.0.0 --port 8080 \
     --chat-template-kwargs "{\"reasoning_effort\":\"$EFFORT\"}" "${lora[@]}" >/dev/null
   echo "waiting for llama-server (v$v)..."
