@@ -54,6 +54,7 @@ type Rep struct {
 type Offer struct {
 	ID        int     `json:"id"`
 	A         int     `json:"from"`
+	FromName  string  `json:"from_name"`
 	Hours     float64 `json:"hours"`
 	ExpiresAt float64 `json:"expires_at_h"`
 }
@@ -62,6 +63,7 @@ type Offer struct {
 type MyPact struct {
 	ID     int     `json:"id"`
 	With   int     `json:"with"`
+	Name   string  `json:"with_name"`
 	EndsAt float64 `json:"ends_at_h"`
 	Notice bool    `json:"notice_given,omitempty"`
 }
@@ -104,6 +106,8 @@ type Situation struct {
 	Threats     []Threat      `json:"threats"`
 	NewMessages []string      `json:"new_messages"` // "h52 P3 → you: …", oldest first
 	TextLeft    int           `json:"texts_left_today"`
+	PactRoom    int           `json:"pacts_you_can_still_join"` // -1 = no limit
+	MaxPacts    int           `json:"max_pacts"`
 	Proposals   []Offer       `json:"offers_to_me"`
 	Pacts       []MyPact      `json:"my_pacts"` // active only
 	Binding     bool          `json:"pacts_are_binding"`
@@ -223,7 +227,8 @@ type ProfileSource interface {
 func buildSituation(obs *engine.Observation, cfg *engine.Config, a *Agent, newMsgs []engine.Message) *Situation {
 	me := obs.Me
 	s := &Situation{T: obs.T, MaxH: cfg.MaxHours, VictoryOre: cfg.VictoryOre, Me: me, Persona: a.Persona,
-		TotalCrew: obs.TotalCrew, Cap: obs.Cap, NewMessages: chatLines(newMsgs, me), inbox: newMsgs, TextLeft: obs.TextLeft,
+		TotalCrew: obs.TotalCrew, Cap: obs.Cap, NewMessages: chatLines(newMsgs, me, obs), inbox: newMsgs, TextLeft: obs.TextLeft,
+		PactRoom: obs.PactRoom, MaxPacts: cfg.MaxPacts,
 		Binding: cfg.BindingPacts,
 		NoticeH: cfg.PactNoticeH, MaxPactH: cfg.MaxPactH, Stance: a.stance, Stances: a.stances(),
 		Notes: a.notes, obs: obs, cfg: cfg}
@@ -263,10 +268,10 @@ func buildSituation(obs *engine.Observation, cfg *engine.Config, a *Agent, newMs
 		k := &obs.Pacts[i]
 		if k.Status == engine.PactActive {
 			partner[k.Other(me)] = k
-			s.Pacts = append(s.Pacts, MyPact{ID: k.ID, With: k.Other(me), EndsAt: round1(k.EndsAt), Notice: k.Withdrawn != engine.None})
+			s.Pacts = append(s.Pacts, MyPact{ID: k.ID, With: k.Other(me), Name: nameOf(obs, k.Other(me)), EndsAt: round1(k.EndsAt), Notice: k.Withdrawn != engine.None})
 		}
 		if k.Status == engine.PactProposed && k.B == me && obs.T <= k.ProposedAt+cfg.ProposalTTLH {
-			s.Proposals = append(s.Proposals, Offer{ID: k.ID, A: k.A, Hours: k.Hours, ExpiresAt: round1(k.ProposedAt + cfg.ProposalTTLH)})
+			s.Proposals = append(s.Proposals, Offer{ID: k.ID, A: k.A, FromName: nameOf(obs, k.A), Hours: k.Hours, ExpiresAt: round1(k.ProposedAt + cfg.ProposalTTLH)})
 		}
 	}
 	if s.Pacts == nil {
@@ -348,17 +353,28 @@ func buildSituation(obs *engine.Observation, cfg *engine.Config, a *Agent, newMs
 func round1(v float64) float64 { return math.Round(v*10) / 10 }
 func round2(v float64) float64 { return math.Round(v*100) / 100 }
 
-// chatLines renders messages compactly, e.g. "h52 P3 → you: [propose #7] deal?".
-func chatLines(ms []engine.Message, me int) []string {
+// nameOf is a player's name, or "P<id>" when unknown.
+func nameOf(obs *engine.Observation, p int) string {
+	for _, pl := range obs.Players {
+		if pl.ID == p && pl.Name != "" {
+			return pl.Name
+		}
+	}
+	return fmt.Sprintf("P%d", p)
+}
+
+// chatLines renders messages compactly by name, e.g.
+// "h52 agent-4 → you: [propose #7] deal?".
+func chatLines(ms []engine.Message, me int, obs *engine.Observation) []string {
 	var out []string
 	for _, m := range ms {
 		to := "all"
 		if m.To == me {
 			to = "you"
 		} else if m.To >= 0 {
-			to = fmt.Sprintf("P%d", m.To)
+			to = nameOf(obs, m.To)
 		}
-		line := fmt.Sprintf("h%.0f P%d → %s: ", m.T, m.From, to)
+		line := fmt.Sprintf("h%.0f %s → %s: ", m.T, nameOf(obs, m.From), to)
 		if m.Kind != engine.MsgText {
 			line += fmt.Sprintf("[%s #%d] ", m.Kind, m.Pact)
 		}

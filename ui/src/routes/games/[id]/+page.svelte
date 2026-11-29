@@ -1,11 +1,12 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
 	import MapView from '$lib/components/MapView.svelte';
 	import SeatChip from '$lib/components/SeatChip.svelte';
 	import StatusBadge from '$lib/components/StatusBadge.svelte';
 	import { eventText } from '$lib/events';
 	import { clock, compact, duration } from '$lib/format';
 	import { seatColor } from '$lib/seats';
+	import { Replay } from '$lib/replay';
 	import type { Feed, Frame, GameEvent, MapInfo, Message, Pact, TurnMeta } from '$lib/types';
 
 	let { data } = $props();
@@ -29,19 +30,73 @@
 	let tab = $state<'chat' | 'pacts' | 'events' | 'decisions'>('chat');
 	let loading = $state(true);
 
+	// Exact replay: the engine (WebAssembly) re-plays the game from its order
+	// log every 0.1 h. Games recorded before order logs, or whose replay does
+	// not match the recorded result, use the stored frames instead.
+	let replay = null as Replay | null; // not reactive: rv tracks its progress
+	let rv = $state(0); // bumped when the replay computes more ticks
+	let hour = $state(0); // replay time
+	let replayFailed = $state<string | null>(null);
+	let lastChunk = -1;
+	const exact = $derived(rv >= 0 && replay !== null && !replayFailed);
+	const tickH = $derived(Number((g.config as { tick_h?: number } | null)?.tick_h ?? 0.1));
+	const replayT = $derived(rv >= 0 && replay ? replay.t : 0);
+	const replayEnd = $derived(rv >= 0 && replay ? replay.done : false);
+
 	const status = $derived(live?.status ?? g.status);
-	const frame = $derived(frames[idx] ?? null);
+	const frame = $derived(exact && rv >= 0 ? replay!.frameAt(hour, tickH, map.w, map.h) : (frames[idx] ?? null));
 	const now = $derived(spoilers ? Infinity : (frame?.t ?? 0));
+	const atLatest = $derived(exact ? hour >= replayT - 1e-6 : idx >= frames.length - 1);
+
+	function startReplay(orders: unknown[], until: number) {
+		const r = new Replay({ seed: String(g.seed), config: g.config, names: map.names, orders, until });
+		r.onupdate = () => {
+			if (r.error && !replayFailed) failReplay(`The replay engine failed (${r.error}).`);
+			if (r.done && r.result) verify(r);
+			if (follow && status === 'running') hour = r.t;
+			rv++;
+		};
+		replay = r;
+	}
+
+	// A finished replay must reproduce the recorded result, or it isn't trusted.
+	function verify(r: Replay) {
+		const res = r.result!;
+		const winner = live?.winner ?? g.winner;
+		const reason = live?.reason ?? g.reason;
+		const oreOk = g.status !== 'done' || data.seats.every((s) => s.ore == null || Math.abs((res.ore[s.seat] ?? 0) - s.ore) < 0.05);
+		if ((winner ?? -1) !== res.winner || reason !== res.reason || !oreOk)
+			failReplay('The exact replay does not match this game (it was probably recorded by an older engine), so this shows the stored frames.');
+	}
+
+	function failReplay(why: string) {
+		replayFailed = why;
+		replay?.destroy();
+		replay = null;
+		frames = [];
+		idx = 0;
+		pull();
+	}
+
+	onDestroy(() => replay?.destroy());
 
 	async function pull() {
+		const wantExact = !replayFailed && (replay !== null || g.order_chunks > 0);
 		const fh = frames.length ? frames[frames.length - 1].t : -1;
 		const ev = events.length ? events[events.length - 1].seq : -1;
 		const msg = messages.length ? messages[messages.length - 1].id : 0;
 		const tx = turns.length ? turns[turns.length - 1].idx : -1;
-		const r = await fetch(`/api/games/${g.id}/feed?fh=${fh}&ev=${ev}&msg=${msg}&tx=${tx}`);
+		const r = await fetch(`/api/games/${g.id}/feed?fh=${fh}&ev=${ev}&msg=${msg}&tx=${tx}&oc=${lastChunk}${wantExact ? '&nf=1' : ''}`);
 		if (!r.ok) return;
 		const f: Feed = await r.json();
 		const atEnd = idx >= frames.length - 1;
+		if (!replayFailed) {
+			const until = f.game.status === 'running' ? f.game.hour : 1e9;
+			const orders = f.orders.flatMap((c) => c.data);
+			if (f.orders.length) lastChunk = f.orders[f.orders.length - 1].chunk;
+			if (!replay && orders.length) startReplay(orders, until);
+			else if (replay && (orders.length || f.game.status !== 'running' || until > replay.t)) replay.append(orders, until);
+		}
 		if (f.frames.length) frames = [...frames, ...f.frames];
 		if (f.events.length) events = [...events, ...f.events];
 		if (f.messages.length) messages = [...messages, ...f.messages];
@@ -63,6 +118,11 @@
 			pacts = [];
 			turns = [];
 			idx = 0;
+			hour = 0;
+			replay?.destroy();
+			replay = null;
+			replayFailed = null;
+			lastChunk = -1;
 			loading = true;
 			pull();
 		});
@@ -76,6 +136,20 @@
 
 	$effect(() => {
 		if (!playing) return;
+		if (exact) {
+			// smooth playback: advance game time every animation frame
+			let last = performance.now(),
+				raf = 0;
+			const tick = (now: number) => {
+				const dt = (now - last) / 1000;
+				last = now;
+				hour = Math.min(hour + speed * dt, replayT);
+				if (hour >= replayT && replayEnd) playing = false;
+				else raf = requestAnimationFrame(tick);
+			};
+			raf = requestAnimationFrame(tick);
+			return () => cancelAnimationFrame(raf);
+		}
 		const id = setInterval(() => {
 			if (idx < frames.length - 1) idx++;
 			else if (status !== 'running') playing = false;
@@ -122,8 +196,13 @@
 		if (e.key === ' ') {
 			e.preventDefault();
 			playing = !playing;
-		} else if (e.key === 'ArrowRight') idx = Math.min(frames.length - 1, idx + (e.shiftKey ? 24 : 1));
-		else if (e.key === 'ArrowLeft') idx = Math.max(0, idx - (e.shiftKey ? 24 : 1));
+		} else if (e.key === 'ArrowRight') {
+			if (exact) hour = Math.min(replayT, hour + (e.shiftKey ? 24 : 1));
+			else idx = Math.min(frames.length - 1, idx + (e.shiftKey ? 24 : 1));
+		} else if (e.key === 'ArrowLeft') {
+			if (exact) hour = Math.max(0, hour - (e.shiftKey ? 24 : 1));
+			else idx = Math.max(0, idx - (e.shiftKey ? 24 : 1));
+		}
 	}
 </script>
 
@@ -151,24 +230,37 @@
 <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
 	<section class="min-w-0">
 		<div class="card p-3">
-			{#if loading}
+			{#if loading || (exact && !frame)}
 				<div class="grid aspect-square place-items-center text-sm text-muted">Loading replay…</div>
 			{:else}
 				<MapView {map} {frame} {names} />
 			{/if}
 			<div class="mt-3 flex flex-wrap items-center gap-3">
-				<button class="btn w-20 justify-center" onclick={() => (playing = !playing)} disabled={frames.length < 2}>
+				<button class="btn w-20 justify-center" onclick={() => (playing = !playing)} disabled={exact ? replayT <= 0 : frames.length < 2}>
 					{playing ? '❚❚ Pause' : '▶ Play'}
 				</button>
-				<input
-					type="range"
-					class="min-w-40 flex-1 accent-accent"
-					min="0"
-					max={Math.max(0, frames.length - 1)}
-					bind:value={idx}
-					oninput={() => (follow = idx >= frames.length - 1)}
-					aria-label="Game time"
-				/>
+				{#if exact}
+					<input
+						type="range"
+						class="min-w-40 flex-1 accent-accent"
+						min="0"
+						max={Math.max(0, replayT)}
+						step={tickH}
+						bind:value={hour}
+						oninput={() => (follow = hour >= replayT - 1e-6)}
+						aria-label="Game time"
+					/>
+				{:else}
+					<input
+						type="range"
+						class="min-w-40 flex-1 accent-accent"
+						min="0"
+						max={Math.max(0, frames.length - 1)}
+						bind:value={idx}
+						oninput={() => (follow = idx >= frames.length - 1)}
+						aria-label="Game time"
+					/>
+				{/if}
 				<span class="w-24 text-right font-mono text-sm">{clock(frame?.t ?? 0)}</span>
 				<select class="input w-auto" bind:value={speed} aria-label="Playback speed">
 					<option value={2}>2 h/s</option><option value={4}>4 h/s</option><option value={12}>12 h/s</option><option value={48}>48 h/s</option>
@@ -177,7 +269,14 @@
 					<label class="flex items-center gap-1.5 text-sm text-muted"><input type="checkbox" bind:checked={follow} class="accent-accent" /> Follow live</label>
 				{/if}
 			</div>
-			<p class="mt-2 text-xs text-faint">Space plays/pauses · ←/→ step one frame (Shift: a day) · hover ports and ships for details</p>
+			<p class="mt-2 text-xs text-faint">
+				{#if exact}
+					Exact replay{replayEnd ? '' : ` · computing h${Math.floor(replayT)}…`} · Space plays/pauses · ←/→ step an hour (Shift: a day) · hover ports and ships for details
+				{:else}
+					Space plays/pauses · ←/→ step one frame (Shift: a day) · hover ports and ships for details
+				{/if}
+			</p>
+			{#if replayFailed}<p class="mt-1 text-xs text-warn">{replayFailed}</p>{/if}
 		</div>
 
 		<div class="card mt-4 overflow-x-auto">
@@ -186,7 +285,7 @@
 				<tbody>
 					{#each standings as s}
 						<tr class="border-b border-line/60 last:border-0 {s.cur && !s.cur[3] ? 'opacity-50' : ''}">
-							<td class="td"><SeatChip seat={s.seat} name={s.agent} winner={s.seat === (live?.winner ?? g.winner) && idx === frames.length - 1} href="/agents/{encodeURIComponent(s.agent)}" /></td>
+							<td class="td"><SeatChip seat={s.seat} name={s.agent} winner={s.seat === (live?.winner ?? g.winner) && atLatest && status !== 'running'} href="/agents/{encodeURIComponent(s.agent)}" /></td>
 							<td class="td text-muted">{s.kind}{s.cur && !s.cur[3] ? ' · out' : ''}</td>
 							<td class="td">
 								<div class="flex items-center gap-2">

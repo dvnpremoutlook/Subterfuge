@@ -46,6 +46,7 @@ type Config struct {
 	ProposalTTLH    float64 `json:"proposal_ttl_h"`    // R-PACT-1
 	PactNoticeH     float64 `json:"pact_notice_h"`     // R-PACT-3
 	BindingPacts    bool    `json:"binding_pacts"`     // R-PACT-4
+	MaxPacts        int     `json:"max_pacts"`         // R-PACT-5 (0 = no limit)
 
 	// Not in any published rulebook: calibration guesses.
 	Wrap             bool    `json:"wrap"`               // R-MAP-1
@@ -73,7 +74,7 @@ func DefaultConfig() *Config {
 		StartPorts:   5, StartGarrisons: 4, StartCrew: 40,
 		RigLossFraction: 0.20, RigPayoutH: 24,
 		VictoryOre: 200, FirstHireH: 4, HirePeriodH: 18, HireOffers: 3,
-		MaxMessageChars: 320, MessageBudget: 10, MessageWindowH: 24, MaxPactH: 168, ProposalTTLH: 24, PactNoticeH: 6,
+		MaxMessageChars: 320, MessageBudget: 10, MessageWindowH: 24, MaxPactH: 168, ProposalTTLH: 24, PactNoticeH: 6, MaxPacts: 2,
 
 		Wrap: true, AreaPerPlayer: 1600, ShipSpeed: 2, SonarRadius: 25,
 		DormantPerPlayer: 6,

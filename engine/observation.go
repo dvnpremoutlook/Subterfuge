@@ -72,6 +72,7 @@ type Observation struct {
 	Result    *Result         `json:"result,omitempty"`
 	Messages  []Message       `json:"messages,omitempty"` // R-MSG-1, newest last
 	TextLeft  int             `json:"text_budget_left"`   // R-MSG-3
+	PactRoom  int             `json:"pact_room"`          // R-PACT-5: more pacts p may join (-1 = no limit)
 	Pacts     []Pact          `json:"pacts,omitempty"`    // R-PACT-1
 	g         *Game
 }
@@ -188,6 +189,7 @@ func (g *Game) Observe(p int) *Observation {
 		ob.Pending = g.PendingFor(p)
 		ob.NextHire = g.Players[p].NextHire
 		ob.TextLeft = g.TextBudgetLeft(p)
+		ob.PactRoom = g.PactRoom(p)
 	}
 	ob.Messages = g.messagesFor(p, ObsMessages)
 	ob.Pacts = g.pactsFor(p)

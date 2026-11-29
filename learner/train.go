@@ -9,14 +9,14 @@ import (
 
 // Config tunes training.
 type Config struct {
-	LR       float64 // Adam learning rate (default 1e-3)
+	LR       float64 // Adam learning rate (default 3e-3)
 	Entropy  float64 // entropy bonus (default 0.01)
 	ClipNorm float64 // gradient norm clip (default 1)
 }
 
 func (c Config) withDefaults() Config {
 	if c.LR <= 0 {
-		c.LR = 1e-3
+		c.LR = 3e-3
 	}
 	if c.Entropy <= 0 {
 		c.Entropy = 0.01

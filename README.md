@@ -56,6 +56,7 @@ hourly snapshots and events as JSON, for analysis outside the database.
 | `pgstore/` | Postgres schema (migrations), game recorder, job queue, reputations view |
 | `cmd/tideworker` | Runs queued jobs and streams games into Postgres |
 | `ui/` | SvelteKit + Tailwind web UI (Bun) that reads Postgres |
+| `frames/` + `cmd/tidewasm` | Frame format the UI draws; the engine compiled to WebAssembly for exact replays |
 | `learner/` | The agents' tactics network (subs, hires, rigs) and its trainer |
 | `rl/` + `python/rl/` + `scripts/rl_loop.sh` | Parked: GRPO LoRA training of the LLM itself (see the end of *The ten agents*) |
 
@@ -164,6 +165,21 @@ go run ./cmd/tideworker -parallel 2 -llm-url http://127.0.0.1:8081/v1 -llm-model
 cd ui && bun install && bun run dev
 ```
 
+**Exact replays.** Every recorded game also stores its order log (table
+`orders`): each order every seat gave, about 70 KB per game. The engine is
+deterministic, so the game page re-plays the log in the browser with the real
+engine compiled to WebAssembly, in a Web Worker: every 0.1 h tick, smooth ship
+movement, instant scrubbing once computed (a full 504 h game takes about 8 s,
+faster than the fastest playback speed). The replay must reproduce the
+recorded result; if it doesn't (a game recorded by an older engine), and for
+games from before order logs, the page falls back to the stored frames, which
+new runs now keep only every 6 h. `bun run dev` and `bun run build` build
+`ui/static/tidebound.wasm` first (`bun run wasm` on its own), which needs Go.
+
+Icons for the viewer (specialists, ports, ships) are briefed in
+[`docs/ART.md`](docs/ART.md), written to paste into a Claude chat; check them
+at real size with `ui/static/art/preview.html`.
+
 `tidesim -db $TIDE_DB` records ad-hoc batches into the same database.
 A game with hourly frames takes about 3 MB of database space. Deleting a
 game row cascades to its frames, events and transcripts. The Postgres tests
@@ -198,13 +214,17 @@ everything else:
   The network reads them as features of every option.
 - **Betrayal:** the LLM decides who may be betrayed; the network decides when
   and where to strike. Partners are never attacked without `betray`.
+- **At most two pacts** each (rule R-PACT-5, `max_pacts`): with ten players,
+  everyone at peace with everyone is a dead end, so agents must choose allies
+  and everyone else is a target. The prompt spells out that a pact is only a
+  non-aggression promise; it gives no ore.
 - **Tactics network** (`learner/`): one small network per decision (attack,
   rig, hire) scores every option and samples one. It starts out imitating the
   hand-written policy, which already beats it slightly because it never skips
   an attack at random. After each game, every agent's choices are pushed
   toward or away from what it did, by how its final score compared with the
   table's average (self-play policy gradient). It trains on the CPU in
-  milliseconds; each version is saved in the `nets` table, and a restarted
+  milliseconds (learning rate 3e-3, `tideworker -lr`); each version is saved in the `nets` table, and a restarted
   worker continues from the latest. `tideworker -learn=false` plays without
   training.
 - **Identity:** agents have no assigned personality. Each starts as "nobody

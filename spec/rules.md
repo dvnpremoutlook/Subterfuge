@@ -203,6 +203,11 @@ configured value, not the literal number.
   partner's ship are rejected; a ship that arrives at a partner's port, or
   catches a partner's ship it was chasing, turns back to its owner's nearest
   port without fighting; and partners' ships meeting head-on pass each other.
+- **R-PACT-5** A player may be in at most `max_pacts` (2) active pacts at once
+  (0 = no limit); a pact under notice still counts until it ends. Accepting a
+  proposal is rejected while either party is at the limit, and the proposal
+  stays open until it expires, so it can still be accepted once a pact ends.
+  Proposing is always allowed.
 
 ## Victory
 
