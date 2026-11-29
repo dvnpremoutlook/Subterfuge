@@ -48,5 +48,10 @@ func (s *Store) Play(ctx context.Context, r *arena.Roster, names []string, seed 
 		rec.Fail(context.Background(), err)
 		return g, hr, err
 	}
+	if m, net := rr.Learn(g, seats); m != nil {
+		if err := s.SaveNet(ctx, net, rec.GameID, m); err != nil {
+			return g, hr, err
+		}
+	}
 	return g, hr, nil
 }

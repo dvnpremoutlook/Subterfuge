@@ -24,6 +24,26 @@
 	<a href="/games?agent={encodeURIComponent(data.agent)}" class="ml-auto text-sm text-accent hover:underline">All games →</a>
 </div>
 
+{#if data.identities.length}
+	<section class="card mb-4 p-4">
+		<h2 class="label">Who {data.agent} says it is</h2>
+		<p class="mt-1 text-sm text-ink">{data.identities[0].text}</p>
+		<p class="mt-1 text-xs text-faint">Written by itself after game <a class="text-accent hover:underline" href="/games/{data.identities[0].game_id}">#{data.identities[0].game_id}</a>.</p>
+		{#if data.identities.length > 1}
+			<details class="mt-2 text-sm">
+				<summary class="cursor-pointer text-xs text-muted">Earlier versions ({data.identities.length - 1})</summary>
+				<ul class="mt-2 space-y-2">
+					{#each data.identities.slice(1) as id}
+						<li class="text-muted"><a class="text-accent hover:underline" href="/games/{id.game_id}">#{id.game_id}</a> {id.text}</li>
+					{/each}
+				</ul>
+			</details>
+		{/if}
+	</section>
+{:else if data.agent.startsWith('agent-')}
+	<p class="mb-4 text-sm text-muted">No identity yet: {data.agent} writes one about itself after its first game.</p>
+{/if}
+
 <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
 	{#each tiles as t}
 		<div class="card p-4">

@@ -30,7 +30,16 @@ type PlayerInfo struct {
 	PactEndsAt  float64 `json:"pact_ends_at,omitempty"`
 	Incoming    int     `json:"incoming_crew"` // their visible crew sailing at my ports
 	BrokeWithMe int     `json:"broke_pacts_with_me"`
-	Profile     *Rep    `json:"rep,omitempty"` // reputation across past games
+	Profile     *Rep    `json:"rep,omitempty"`     // reputation across past games
+	View        *View   `json:"my_view,omitempty"` // my current relation to them (self-made agents)
+}
+
+// View is the relation state a self-made agent keeps per player.
+type View struct {
+	Trust     float64 `json:"trust"`
+	Fear      float64 `json:"fear"`
+	Hostility float64 `json:"hostility"`
+	Betray    bool    `json:"betray,omitempty"`
 }
 
 // Rep is the part of a reputation worth showing a model each turn.
@@ -100,8 +109,10 @@ type Situation struct {
 	Binding     bool          `json:"pacts_are_binding"`
 	NoticeH     float64       `json:"withdraw_notice_h"`
 	MaxPactH    float64       `json:"max_pact_h"`
-	Stance      string        `json:"current_stance"`
-	Stances     []string      `json:"stances"`
+	Stance      string        `json:"current_stance,omitempty"`
+	Stances     []string      `json:"stances,omitempty"`
+	SelfMade    bool          `json:"-"`
+	NPlayers    int           `json:"-"` // number of players
 	Notes       string        `json:"my_notes"`
 	Lessons     []string      `json:"lessons_from_past_games"`
 	Betraying   []int         `json:"currently_betraying"`
@@ -136,6 +147,9 @@ type Decision struct {
 	// Betray lists partners whose ports the policy may attack again even
 	// though a pact is active (without notice; the engine records a breach).
 	Betray []int `json:"betray,omitempty"`
+	// Relations updates my view of players (self-made agents); omitted
+	// fields keep their value.
+	Relations []RelationUpdate `json:"relations,omitempty"`
 	// Targets replaces target preferences (weight >1 attack more, <1 less, 0 never).
 	Targets []TargetPref `json:"targets,omitempty"`
 	Stance  string       `json:"stance,omitempty"`
@@ -163,6 +177,15 @@ type PactReply struct {
 	Text string `json:"text,omitempty"`
 }
 
+// RelationUpdate changes my view of one player.
+type RelationUpdate struct {
+	Player    int      `json:"player"`
+	Trust     *float64 `json:"trust,omitempty"`
+	Fear      *float64 `json:"fear,omitempty"`
+	Hostility *float64 `json:"hostility,omitempty"`
+	Betray    *bool    `json:"betray,omitempty"`
+}
+
 // TargetPref weights a player as a target.
 type TargetPref struct {
 	Player int     `json:"player"`
@@ -186,6 +209,11 @@ type Reflector interface {
 	Reflect(summary string) (string, error)
 }
 
+// SelfAuthor rewrites a self-made agent's identity after a game.
+type SelfAuthor interface {
+	Rewrite(name, summary, identity string) (string, error)
+}
+
 // ProfileSource provides reputations and lessons (a *history.Store).
 type ProfileSource interface {
 	Profile(agent string) history.Profile
@@ -201,6 +229,11 @@ func buildSituation(obs *engine.Observation, cfg *engine.Config, a *Agent, newMs
 		Notes: a.notes, obs: obs, cfg: cfg}
 	if s.NewMessages == nil {
 		s.NewMessages = []string{}
+	}
+	s.NPlayers = len(obs.Players)
+	if a.SelfMade {
+		s.SelfMade, s.Stance, s.Stances = true, "", nil
+		s.Persona = a.Identity
 	}
 	for b := range a.betraying {
 		s.Betraying = append(s.Betraying, b)
@@ -293,6 +326,10 @@ func buildSituation(obs *engine.Observation, cfg *engine.Config, a *Agent, newMs
 				info.Incoming += t.Crew
 			}
 		}
+		if r := a.rel[pl.ID]; r != nil && a.SelfMade {
+			info.View = &View{Trust: round2(r.Trust), Fear: round2(r.Fear), Hostility: round2(r.Hostility),
+				Betray: a.betraying[pl.ID]}
+		}
 		if a.Memory != nil {
 			p := a.Memory.Profile(pl.Name)
 			info.Profile = &Rep{Games: p.Games, WinRate: p.WinRate, BetrayRate: p.BetrayRate, BreaksAtH: p.MeanBreachH}
@@ -309,6 +346,7 @@ func buildSituation(obs *engine.Observation, cfg *engine.Config, a *Agent, newMs
 }
 
 func round1(v float64) float64 { return math.Round(v*10) / 10 }
+func round2(v float64) float64 { return math.Round(v*100) / 100 }
 
 // chatLines renders messages compactly, e.g. "h52 P3 → you: [propose #7] deal?".
 func chatLines(ms []engine.Message, me int) []string {

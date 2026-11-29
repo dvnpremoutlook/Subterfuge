@@ -28,6 +28,11 @@ type Agent struct {
 	MaxUnread  int     // unread messages kept for the next turn (oldest dropped)
 	CooldownH  float64 // do not re-propose to the same player sooner than this
 	Variety    float64 // chance to start on a random archive elite instead of the stance's best
+	// SelfMade agents have no assigned persona: they keep a self-description
+	// (Identity) that they rewrite after every game, and steer the tactics
+	// through relations (trust, fear, hostility, betray) instead of targets.
+	SelfMade bool
+	Identity string
 
 	Turns         []history.Turn
 	Errors        int // brain turns that failed
@@ -45,6 +50,12 @@ type Agent struct {
 	betraying map[int]bool
 	proposed  map[int]float64
 	accepted  map[int]bool // partners from pacts accepted this check-in
+	rel       map[int]*policy.Relation
+}
+
+// IdentitySource provides self-written identities (the Postgres memory).
+type IdentitySource interface {
+	Identity(agent string) string
 }
 
 // NewAgent wires an agent. tactics may be nil (a policy with the archive's
@@ -59,6 +70,10 @@ func (a *Agent) stances() []string { return policy.Stances }
 func (a *Agent) Setup(p int, rng *rand.Rand, cfg *engine.Config) {
 	a.me, a.cfg, a.rng = p, cfg, rng
 	a.targets, a.betraying, a.proposed = map[int]float64{}, map[int]bool{}, map[int]float64{}
+	a.rel = nil
+	if is, ok := a.Memory.(IdentitySource); ok && a.SelfMade {
+		a.Identity = is.Identity(a.ID)
+	}
 	a.lastTalk = math.Inf(-1)
 	if a.stance == "" {
 		a.stance = "balanced"
@@ -98,6 +113,9 @@ func (a *Agent) Act(obs *engine.Observation, o *engine.Orders) {
 		a.unread = a.unread[n:]
 	}
 	a.accepted = map[int]bool{}
+	if a.rel == nil {
+		a.initRelations(obs)
+	}
 	if a.Brain != nil && a.due(obs, direct) {
 		s := buildSituation(obs, a.cfg, a, a.unread)
 		a.unread = nil
@@ -183,8 +201,34 @@ func (a *Agent) intents(obs *engine.Observation) policy.Intents {
 	for p, w := range a.targets {
 		in.Targets[p] = w
 	}
+	in.Relations = map[int]policy.Relation{}
+	for p, r := range a.rel {
+		v := *r
+		v.Partner = a.ActivePactWith(obs, p) != nil || a.accepted[p]
+		v.Betray = a.betraying[p]
+		in.Relations[p] = v
+	}
 	return in
 }
+
+// initRelations starts each relation from reputation: trust is how often a
+// player has kept its word, fear how often it has betrayed.
+func (a *Agent) initRelations(obs *engine.Observation) {
+	a.rel = map[int]*policy.Relation{}
+	for _, pl := range obs.Players {
+		if pl.ID == a.me {
+			continue
+		}
+		br := 0.5
+		if a.Memory != nil {
+			br = a.Memory.Profile(pl.Name).BetrayRate
+		}
+		a.rel[pl.ID] = &policy.Relation{Trust: 1 - br, Fear: br}
+	}
+}
+
+// Relation returns my current view of player p (nil before the first check-in).
+func (a *Agent) Relation(p int) *policy.Relation { return a.rel[p] }
 
 // ActivePactWith finds my active pact with p in the observation.
 func (a *Agent) ActivePactWith(obs *engine.Observation, p int) *engine.Pact {
@@ -234,7 +278,33 @@ func (a *Agent) apply(obs *engine.Observation, o *engine.Orders, d *Decision) {
 	if d.Targets != nil {
 		a.targets = map[int]float64{}
 		for _, t := range d.Targets {
-			a.targets[t.Player] = math.Max(0, math.Min(5, t.Weight))
+			w := math.Max(0, math.Min(5, t.Weight))
+			a.targets[t.Player] = w
+			if r := a.rel[t.Player]; r != nil { // scripted brains steer by targets
+				r.Hostility = clamp01((w - 1) / 2)
+			}
+		}
+	}
+	for _, u := range d.Relations {
+		r := a.rel[u.Player]
+		if r == nil {
+			continue
+		}
+		if u.Trust != nil {
+			r.Trust = clamp01(*u.Trust)
+		}
+		if u.Fear != nil {
+			r.Fear = clamp01(*u.Fear)
+		}
+		if u.Hostility != nil {
+			r.Hostility = clamp01(*u.Hostility)
+		}
+		if u.Betray != nil {
+			if *u.Betray && a.ActivePactWith(obs, u.Player) != nil {
+				a.betraying[u.Player] = true
+			} else if !*u.Betray {
+				delete(a.betraying, u.Player)
+			}
 		}
 	}
 	if d.Stance != "" && d.Stance != a.stance {
@@ -297,7 +367,11 @@ func (a *Agent) Summary(g *engine.Game) string {
 	if r.Winner == a.me {
 		outcome = "WON"
 	}
-	fmt.Fprintf(&b, "You were %s as %s and %s at hour %.0f (%s). Winner: %s.\n", name(a.me), a.Persona,
+	as := a.Persona
+	if a.SelfMade {
+		as = "yourself"
+	}
+	fmt.Fprintf(&b, "You were %s as %s and %s at hour %.0f (%s). Winner: %s.\n", name(a.me), as,
 		outcome, r.Hours, r.Reason, name(r.Winner))
 	order := make([]int, len(g.Players))
 	for i := range order {
@@ -316,6 +390,14 @@ func (a *Agent) Summary(g *engine.Game) string {
 			line += " by " + name(k.BrokenBy)
 		}
 		b.WriteString(line + "\n")
+	}
+	if a.SelfMade && a.rel != nil {
+		b.WriteString("Your view of each player at the end:\n")
+		for p := range g.Players {
+			if r := a.rel[p]; r != nil {
+				fmt.Fprintf(&b, "  %s: trust %.1f, fear %.1f, hostility %.1f\n", name(p), r.Trust, r.Fear, r.Hostility)
+			}
+		}
 	}
 	return b.String()
 }
@@ -354,3 +436,5 @@ func (a *Agent) Lesson(g *engine.Game) string {
 	}
 	return strings.Join(parts, "; ")
 }
+
+func clamp01(v float64) float64 { return math.Max(0, math.Min(1, v)) }

@@ -6,15 +6,10 @@ export const DORMANT = '#4a5a6a';
 export const seatColor = (seat: number) => (seat < 0 ? DORMANT : SEAT_COLORS[seat % SEAT_COLORS.length]);
 export const seatDashed = (seat: number) => seat >= SEAT_COLORS.length;
 
-// Seats the UI offers: diplomats only (scripted dip-* and LLM llm-*). The
-// policy-only bots (greedy, random, tuned, ...) still exist in the Go roster
-// for tests and tuning, but runs queued here always talk.
-export const PERSONAS = ['loyal', 'opportunist', 'paranoid', 'strategist'];
-export const SEAT_NAMES = [...PERSONAS.map((p) => `dip-${p}`), ...PERSONAS.map((p) => `llm-${p}`)];
+// The ten self-made agents. Every run seats all of them: the LLM talks and
+// keeps each agent's view of the others, the shared tactics network plays.
+export const AGENTS = Array.from({ length: 10 }, (_, i) => `agent-${i + 1}`);
 
-/** Accepts SEAT_NAMES plus versioned LLM seats: llm-<persona>@base or @v<N>. */
-export const isSeatName = (n: string) =>
-	SEAT_NAMES.includes(n) || new RegExp(`^llm-(${PERSONAS.join('|')})@(base|v\\d+)$`).test(n);
-
+// Older runs may hold scripted (dip-*) or persona LLM (llm-*) seats.
 export const kindOf = (agent: string) =>
-	agent.startsWith('llm-') ? 'llm' : agent.startsWith('dip-') ? 'scripted' : 'bot';
+	agent.startsWith('agent-') ? 'agent' : agent.startsWith('llm-') ? 'llm' : agent.startsWith('dip-') ? 'scripted' : 'bot';

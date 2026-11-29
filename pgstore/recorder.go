@@ -261,6 +261,10 @@ func (r *Recorder) Finish(ctx context.Context, rec *history.Record) error {
 			batch.Queue(`INSERT INTO reflections (game_id, agent, text) VALUES ($1,$2,$3)
 				ON CONFLICT (game_id, agent) DO UPDATE SET text = EXCLUDED.text`, r.GameID, a, txt)
 		}
+		for a, txt := range rec.Identities {
+			batch.Queue(`INSERT INTO identities (game_id, agent, text) VALUES ($1,$2,$3)
+				ON CONFLICT (game_id, agent) DO UPDATE SET text = EXCLUDED.text`, r.GameID, a, txt)
+		}
 	}
 	batch.Queue(`UPDATE games SET status = 'done', finished_at = now(), hour = $2, winner = $3, reason = $4, result = $5
 		WHERE id = $1`, r.GameID, g.T, winner, g.Result.Reason, res)

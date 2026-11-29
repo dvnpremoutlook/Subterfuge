@@ -56,7 +56,8 @@ hourly snapshots and events as JSON, for analysis outside the database.
 | `pgstore/` | Postgres schema (migrations), game recorder, job queue, reputations view |
 | `cmd/tideworker` | Runs queued jobs and streams games into Postgres |
 | `ui/` | SvelteKit + Tailwind web UI (Bun) that reads Postgres |
-| `rl/` + `python/rl/` + `scripts/rl_loop.sh` | Live RL for the LLM: candidate groups scored by playouts, GRPO LoRA trainer, serve/train loop |
+| `learner/` | The agents' tactics network (subs, hires, rigs) and its trainer |
+| `rl/` + `python/rl/` + `scripts/rl_loop.sh` | Parked: GRPO LoRA training of the LLM itself (see the end of *The ten agents*) |
 
 ## The game in brief
 
@@ -146,19 +147,18 @@ createdb tidebound
 export TIDE_DB=postgres://tide@127.0.0.1:5432/tidebound
 ```
 
-2. Tune a policy archive into the database (optional):
+2. Serve the model (any OpenAI-compatible server; llama-server shown) and
+   start a worker. LLM settings belong to the worker:
 
 ```bash
-go run ./cmd/tidetune -db $TIDE_DB -name main -iters 2000 -games 24
+docker run -d --name tide-llm --gpus all -p 127.0.0.1:8081:8080 -v ~/.cache/llama.cpp:/cache -e LLAMA_CACHE=/cache ghcr.io/ggml-org/llama.cpp:server-cuda -hf ggml-org/gpt-oss-20b-GGUF --jinja -ngl 99 -fa on -c 32768 -np 4 --host 0.0.0.0 --port 8080
 ```
-
-3. Start one or more workers. LLM settings belong to the worker:
 
 ```bash
-go run ./cmd/tideworker -parallel 2 -llm-url http://127.0.0.1:11434/v1 -llm-model gpt-oss:20b
+go run ./cmd/tideworker -parallel 2 -llm-url http://127.0.0.1:8081/v1 -llm-model gpt-oss
 ```
 
-4. Start the UI. Queue runs on its Runs page and watch them live:
+3. Start the UI. Start runs on its Runs page (just a number of games) and watch them live:
 
 ```bash
 cd ui && bun install && bun run dev
@@ -174,71 +174,58 @@ databases:
 TIDE_TEST_DB=postgres://tide@127.0.0.1:5432/postgres go test ./pgstore
 ```
 
-## Live RL for the LLM diplomat
+## The ten agents
 
-The LLM learns from play with GRPO (group-relative policy optimisation):
+Every game seats the same ten agents, `agent-1` to `agent-10`. Each is one
+LLM (gpt-oss, used as-is) for diplomacy plus one shared tactics network for
+everything else:
 
-1. **Sample:** at every decision, a learner seat (`llm-<persona>@v<N>`) asks
-   the model for a group of candidate decisions (default 4), in parallel.
-2. **Score:** each candidate is played out several times (default 4): the
-   live game is copied (`engine.Game.Clone`), the candidate is applied, and
-   the copy runs to the end with fast scripted stand-ins for every seat. Its
-   reward is the learner's final score (1 for a win, otherwise up to 0.5 for
-   ore and survival). All candidates share the same playout seeds, so their
-   differences come from the decisions. An unusable answer scores −0.1.
-3. **Play and record:** the best candidate is played; the whole group goes to
-   `rl_groups`.
-4. **Train:** `python/rl/grpo_train.py` turns each group's rewards into
-   advantages (reward minus the group mean, in group standard deviations) and
-   updates a LoRA adapter on gpt-oss-20b with Unsloth, with a small KL penalty
-   toward the base model. It exports `adapters/v<N+1>.gguf` for llama-server.
-5. **Repeat** with the new adapter. From v1 on, an `llm-<persona>@base` seat
-   plays the untrained model in the same games (the adapter switched off per
-   request), so the RL page compares each version against its own baseline.
-
-The serving model and the training model don't both fit in 16 GB, so
-`scripts/rl_loop.sh` alternates: it starts llama-server (Docker) with the
-latest adapter, queues an RL job and waits for it, then stops the server and
-trains the next version.
-
-One-time setup on the GPU machine:
-
-```bash
-python3 -m venv ~/rl-venv && ~/rl-venv/bin/pip install -r python/rl/requirements.txt
+```
+ LLM (talks, judges)                               tactics network (learns)
+ ───────────────────                               ────────────────────────
+ chats with the other nine                          at every check-in decides:
+ proposes / accepts / withdraws pacts               • where to send subs, or to hold
+ keeps a view of each player: ─── relations ──►     • which offered specialist to hire
+   trust · fear · hostility · betray                • when and where to build a rig
+                                                    updated after every game
 ```
 
-The GGUF converter gets its own environment, because llama.cpp's
-requirements pin older `transformers` than Unsloth:
+- **Relations** are the LLM's half of the bargain. On each turn it may update,
+  per player, `trust` (will they keep their word), `fear` (how likely they
+  strike soon), `hostility` (how much it wants them hurt) and `betray` (for a
+  pact partner: the fleet may attack them when it pays, which breaks the pact).
+  Relations start from reputation: trust = 1 − betray rate, fear = betray rate.
+  The network reads them as features of every option.
+- **Betrayal:** the LLM decides who may be betrayed; the network decides when
+  and where to strike. Partners are never attacked without `betray`.
+- **Tactics network** (`learner/`): one small network per decision (attack,
+  rig, hire) scores every option and samples one. It starts out imitating the
+  hand-written policy, which already beats it slightly because it never skips
+  an attack at random. After each game, every agent's choices are pushed
+  toward or away from what it did, by how its final score compared with the
+  table's average (self-play policy gradient). It trains on the CPU in
+  milliseconds; each version is saved in the `nets` table, and a restarted
+  worker continues from the latest. `tideworker -learn=false` plays without
+  training.
+- **Identity:** agents have no assigned personality. Each starts as "nobody
+  yet" and, after every game, rewrites a first-person description of who it
+  is (temperament, how it treats allies and rivals, what it knows about
+  specific agents) from what happened. The next game's prompt includes it, so
+  personas emerge from experience. The latest version and its history are on
+  each agent's page; the full text is in the `identities` table.
+- **Memory** across games: reputations (`agent_profiles`), the last five
+  lessons, and the identity. Within a game: chat, pacts and relations.
 
-```bash
-git clone https://github.com/ggml-org/llama.cpp ~/llama.cpp
-```
+The **Learning** page shows the network's version, how far it has moved from
+the hand-written tactics, how undecided it still is, and recent wins per agent.
 
-```bash
-python3 -m venv ~/gguf-venv && ~/gguf-venv/bin/pip install -r ~/llama.cpp/requirements.txt
-```
+### Parked: training the LLM itself
 
-Run it: a worker (one game at a time, since each decision already uses all
-the server's slots) and the loop, both with `TIDE_DB` set:
-
-```bash
-go run ./cmd/tideworker -parallel 1 -llm-url http://127.0.0.1:8081/v1 -llm-model gpt-oss
-```
-
-```bash
-PYTHON=~/rl-venv/bin/python CONVERT_PYTHON=~/gguf-venv/bin/python ITERS=5 GAMES=12 scripts/rl_loop.sh
-```
-
-Check the data before the first training run (no GPU needed):
-
-```bash
-~/rl-venv/bin/python python/rl/grpo_train.py --dry-run
-```
-
-Watch progress on the **RL** page: groups collected per version, how many
-carry a learning signal, and each version's win rate against `@base` in the
-same games. Each decision costs about `group` model calls (4 by default), so a
-collection round takes several times longer than plain LLM play.
+`rl/`, `python/rl/grpo_train.py` and `scripts/rl_loop.sh` fine-tune gpt-oss
+with GRPO on candidate decisions scored by playouts. The first data showed a
+weak signal (most candidates scored the same, since one decision rarely
+changes a game's end), and the ten agents do not need it, so it is not wired
+into the UI. The code and its tests are kept.
 
 ## Agents: diplomacy, tactics and learning
 
@@ -258,7 +245,9 @@ An agent has two halves:
   search. `DefaultGenome` plays exactly like `greedy`, so nothing waits on
   tuning.
 
-The policy can't become a bottleneck on progress or on variety:
+For the persona seats (`dip-*`, `llm-*`, used by the CLI tools and tests;
+the ten agents above replace them in the UI), the policy can't become a
+bottleneck on progress or on variety:
 
 - the diplomat works with the default genome before any tuning;
 - tuning keeps a whole archive of different styles (rushers, miners,
@@ -277,6 +266,7 @@ The policy can't become a bottleneck on progress or on variety:
 | `ranked` | Tuned policy with a learned re-ranker (`-ranker`) |
 | `dip-<persona>` | Scripted diplomat + policy |
 | `llm-<persona>` | LLM diplomat + policy, with the scripted persona as fallback |
+| `agent-1` … `agent-10` | The ten agents: LLM with a self-written identity + the learned tactics network (the UI's only seats) |
 
 ### Workflow
 
@@ -336,8 +326,9 @@ what that player can see: ore, ports, threats, unread messages as one-line
 chat, open offers, active pacts, a short reputation per opponent, its own
 lessons and its private notes. The model may call `forecast_attack`, which runs
 the real engine on a copy of two ports built from the fogged view. It must
-finish by calling `submit_decision`: messages, pact actions, betrayals, target
-weights, stance, gifts and notes.
+finish by calling `submit_decision`: messages, pact actions, gifts, notes, and
+either relations (the ten agents) or betrayals, target weights and a stance
+(persona seats).
 
 Diplomacy reads like a group chat between rivals: a few sentences at a time,
 not essays and not telegrams.
