@@ -12,5 +12,9 @@ export const seatDashed = (seat: number) => seat >= SEAT_COLORS.length;
 export const PERSONAS = ['loyal', 'opportunist', 'paranoid', 'strategist'];
 export const SEAT_NAMES = [...PERSONAS.map((p) => `dip-${p}`), ...PERSONAS.map((p) => `llm-${p}`)];
 
+/** Accepts SEAT_NAMES plus versioned LLM seats: llm-<persona>@base or @v<N>. */
+export const isSeatName = (n: string) =>
+	SEAT_NAMES.includes(n) || new RegExp(`^llm-(${PERSONAS.join('|')})@(base|v\\d+)$`).test(n);
+
 export const kindOf = (agent: string) =>
 	agent.startsWith('llm-') ? 'llm' : agent.startsWith('dip-') ? 'scripted' : 'bot';

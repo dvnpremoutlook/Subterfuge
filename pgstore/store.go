@@ -18,6 +18,7 @@ import (
 
 	"tidebound/history"
 	"tidebound/policy"
+	"tidebound/rl"
 )
 
 //go:embed migrations/*.sql
@@ -228,6 +229,11 @@ type JobParams struct {
 	FrameEveryH float64           `json:"frame_every_h,omitempty"`
 	Variety     *float64          `json:"variety,omitempty"`
 	Reflect     bool              `json:"reflect,omitempty"`
+	// RL makes llm-* seats learners (see arena.Options.RL); RLVersion picks
+	// which version learns; Lora says the model server has an adapter loaded.
+	RL        *rl.Config `json:"rl,omitempty"`
+	RLVersion string     `json:"rl_version,omitempty"`
+	Lora      bool       `json:"lora,omitempty"`
 }
 
 // Job is a claimed job.

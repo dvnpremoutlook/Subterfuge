@@ -56,6 +56,7 @@
 						{#each data.seatNames as n}<option value={n}>{n}</option>{/each}
 					</select>
 					<button type="button" class="btn" disabled={!adding || seats.length >= 10} onclick={() => { seats.push(adding); adding = ''; }}>Add</button>
+					<button type="button" class="btn" title="Add a versioned LLM seat" disabled={seats.length >= 10} onclick={() => { const n = prompt('Versioned seat, e.g. llm-strategist@v1 or llm-strategist@base'); if (n) seats.push(n.trim()); }}>@</button>
 				</div>
 				<div class="mt-2 flex flex-wrap gap-1.5">
 					{#each Object.entries(PRESETS) as [k, v]}
@@ -83,6 +84,17 @@
 				<label class="flex items-center gap-2"><input type="checkbox" name="binding" class="accent-accent" /> Binding pacts</label>
 				<label class="flex items-center gap-2"><input type="checkbox" name="reflect" class="accent-accent" checked={hasLLM} /> LLM writes lessons</label>
 			</div>
+			<fieldset class="rounded-md border border-line p-3">
+				<legend class="px-1 text-xs font-medium text-muted uppercase">Live RL</legend>
+				<label class="flex items-center gap-2 text-sm"><input type="checkbox" name="rl" class="accent-accent" /> LLM seats sample candidates scored by playouts</label>
+				<div class="mt-2 grid grid-cols-3 gap-3">
+					<label><span class="label">Group</span><input name="rl_group" type="number" min="2" max="16" value="4" class="input" /></label>
+					<label><span class="label">Playouts</span><input name="rl_rollouts" type="number" min="1" max="32" value="4" class="input" /></label>
+					<label title="Only seats with this version learn (e.g. v2); blank = every llm seat except @base"><span class="label">Learner</span><input name="rl_version" class="input" placeholder="v0" /></label>
+				</div>
+				<label class="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" name="lora" class="accent-accent" /> The model server has an adapter loaded (@base seats switch it off)</label>
+				<p class="mt-1 text-xs text-faint">Name seats like llm-strategist@v1 or llm-strategist@base. scripts/rl_loop.sh queues these runs for you.</p>
+			</fieldset>
 			<label class="block">
 				<span class="label">Config overrides (key=value per line)</span>
 				<textarea name="set" rows="2" class="input font-mono" placeholder="ship_speed=1.5">{form?.values?.set ?? ''}</textarea>

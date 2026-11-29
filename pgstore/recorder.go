@@ -12,6 +12,7 @@ import (
 	"tidebound/diplomat"
 	"tidebound/engine"
 	"tidebound/history"
+	"tidebound/rl"
 )
 
 // Recorder streams one game into the database while it runs, so the UI can
@@ -175,6 +176,25 @@ func (r *Recorder) Flush(ctx context.Context) error {
 			turns = append(turns, []any{r.GameID, r.turnIdx + len(turns), t.Seat, t.T, t.Brain, jsonOrNil(t.Prompt),
 				t.Response, jsonOrNil(t.Decision), nilIfEmpty(t.Error), t.Fallback,
 				t.PromptTokens, t.CompletionTokens, t.CachedTokens, t.Requests, t.LatencyMs})
+		}
+	}
+	var groups [][]any
+	for _, tr := range r.agents {
+		src, ok := tr.a.Brain.(interface{ TakeGroups() []rl.Group })
+		if !ok {
+			continue
+		}
+		for _, gr := range src.TakeGroups() {
+			cands, _ := json.Marshal(gr.Candidates)
+			groups = append(groups, []any{r.GameID, gr.Seat, gr.T, gr.Agent, gr.Version, string(gr.Prompt),
+				string(cands), gr.Chosen, gr.Mean, gr.Std})
+		}
+	}
+	if len(groups) > 0 {
+		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"rl_groups"},
+			[]string{"game_id", "seat", "t", "agent", "version", "prompt", "candidates", "chosen", "reward_mean", "reward_std"},
+			pgx.CopyFromRows(groups)); err != nil {
+			return err
 		}
 	}
 	if len(turns) > 0 {

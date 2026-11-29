@@ -14,6 +14,7 @@ import (
 	"tidebound/engine"
 	"tidebound/history"
 	"tidebound/policy"
+	"tidebound/rl"
 )
 
 // Options configure a roster.
@@ -28,6 +29,16 @@ type Options struct {
 	Ranker  []float64 // linear re-ranker weights (python/train_reinforce.py) for the "ranked" seat
 	Reflect bool      // ask LLM agents for a lesson after each game
 	Variety float64   // chance an agent starts on a random elite (default 0.3)
+
+	// RL turns LLM seats into learners: each decision samples a group of
+	// candidates, scores them by playouts and records them for training.
+	// Learners are llm-* seats whose version (after "@") equals RLVersion;
+	// with RLVersion empty, every llm-* seat except "@base" learns.
+	RL        *rl.Config
+	RLVersion string
+	// LoraLoaded says the model server has an adapter loaded: "@base" seats
+	// then play with it switched off, every other llm-* seat with it on.
+	LoraLoaded bool
 }
 
 // Roster builds seats by name.
@@ -63,6 +74,13 @@ func (r *Roster) Names() []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// Kind classifies a seat name: "bot", "scripted" or "llm".
+// SplitVersion splits "llm-strategist@v2" into "llm-strategist" and "v2".
+func SplitVersion(name string) (base, version string) {
+	base, version, _ = strings.Cut(name, "@")
+	return base, version
 }
 
 // Kind classifies a seat name: "bot", "scripted" or "llm".
@@ -107,7 +125,11 @@ func (r *Roster) Bot(name string) (engine.Bot, error) {
 		p.Chooser = policy.LinearChooser(o.Ranker)
 		return p, nil
 	}
-	kind, persona, ok := strings.Cut(name, "-")
+	base, version := SplitVersion(name)
+	kind, persona, ok := strings.Cut(base, "-")
+	if version != "" && kind != "llm" {
+		return nil, fmt.Errorf("seat %q: only llm-* seats take a version", name)
+	}
 	if !ok || diplomat.Personas[persona] == "" || (kind != "dip" && kind != "llm") {
 		return nil, fmt.Errorf("unknown seat %q (known: %s)", name, strings.Join(r.Names(), ", "))
 	}
@@ -122,7 +144,18 @@ func (r *Roster) Bot(name string) (engine.Bot, error) {
 		if mk == nil {
 			mk = diplomat.NewLLM
 		}
-		brain, fallback = mk(persona), diplomat.NewScripted(persona, 0)
+		l := mk(persona)
+		if o.LoraLoaded {
+			scale := 1.0
+			if version == "base" {
+				scale = 0
+			}
+			l.LoraScale = &scale
+		}
+		brain, fallback = l, diplomat.NewScripted(persona, 0)
+		if o.RL != nil && version != "base" && (o.RLVersion == "" || o.RLVersion == version) {
+			brain = &rl.Brain{LLM: l, Cfg: *o.RL, Agent: name, Version: version, StandIn: r.StandIn}
+		}
 	}
 	a := diplomat.NewAgent(name, persona, brain, nil, o.Archive, mem)
 	a.Fallback, a.Variety = fallback, o.Variety
@@ -139,7 +172,31 @@ func (r *Roster) Setup(names []string, seed int64, cfg *engine.Config) (*engine.
 		}
 		seats = append(seats, b)
 	}
-	return engine.New(seats, seed, cfg, names), seats, nil
+	g := engine.New(seats, seed, cfg, names)
+	for _, b := range seats { // RL brains copy the live game for playouts
+		if a, ok := b.(*diplomat.Agent); ok {
+			if at, ok := a.Brain.(interface{ AttachGame(*engine.Game) }); ok {
+				at.AttachGame(g)
+			}
+		}
+	}
+	return g, seats, nil
+}
+
+// StandIn builds the fast scripted player that represents a seat in RL
+// playouts: llm-<persona> (any version) becomes dip-<persona>, everything
+// else plays as itself. Stand-ins read no reputations.
+func (r *Roster) StandIn(seatName string) engine.Bot {
+	base, _ := SplitVersion(seatName)
+	if strings.HasPrefix(base, "llm-") {
+		base = "dip-" + strings.TrimPrefix(base, "llm-")
+	}
+	plain := &Roster{Opt: Options{Archive: r.Opt.Archive, Ranker: r.Opt.Ranker, Variety: r.Opt.Variety}}
+	b, err := plain.Bot(base)
+	if err != nil {
+		return bots.NewPassive()
+	}
+	return b
 }
 
 // Seats describes the seats of a game for records.

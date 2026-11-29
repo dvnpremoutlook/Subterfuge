@@ -1,6 +1,6 @@
 import { fail } from '@sveltejs/kit';
 import { sql } from '$lib/server/db';
-import { SEAT_NAMES } from '$lib/seats';
+import { SEAT_NAMES, isSeatName } from '$lib/seats';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async () => {
@@ -28,7 +28,7 @@ export const actions: Actions = {
 		const variety = Number(values.variety || 0.3);
 		const errors: string[] = [];
 		if (seats.length < 2 || seats.length > 10) errors.push('Pick 2 to 10 seats.');
-		const unknown = seats.filter((s) => !SEAT_NAMES.includes(s));
+		const unknown = seats.filter((s) => !isSeatName(s));
 		if (unknown.length) errors.push(`Unknown seats: ${unknown.join(', ')}.`);
 		if (!Number.isInteger(games) || games < 1 || games > 100000) errors.push('Games must be 1 to 100000.');
 		if (!Number.isSafeInteger(seed)) errors.push('Seed must be an integer.');
@@ -43,6 +43,14 @@ export const actions: Actions = {
 			else set[k.trim()] = rest.join('=').trim();
 		}
 		if (values.binding === 'on') set.binding_pacts = 'true';
+		const rl = values.rl === 'on';
+		const group = Number(values.rl_group || 4),
+			rollouts = Number(values.rl_rollouts || 4);
+		if (rl && !(group >= 2 && group <= 16 && rollouts >= 1 && rollouts <= 32)) errors.push('RL: group 2-16, playouts 1-32.');
+		if (rl && !seats.some((s) => s.startsWith('llm-') && !s.endsWith('@base')))
+			errors.push('RL needs at least one llm-* learner seat (not @base).');
+		const rlVersion = (values.rl_version ?? '').trim();
+		if (rlVersion && !/^v\d+$/.test(rlVersion)) errors.push('RL version looks like v3.');
 		if (errors.length) return fail(400, { errors, values });
 		const params = {
 			seats,
@@ -52,7 +60,10 @@ export const actions: Actions = {
 			archive: values.archive || undefined,
 			frame_every_h: frameEvery,
 			variety,
-			reflect: values.reflect === 'on'
+			reflect: values.reflect === 'on',
+			rl: rl ? { group, rollouts } : undefined,
+			rl_version: rl && rlVersion ? rlVersion : undefined,
+			lora: values.lora === 'on' || undefined
 		};
 		await sql`INSERT INTO jobs (label, params) VALUES (${values.label?.trim() ?? ''}, ${sql.json(params)})`;
 		return { created: true };

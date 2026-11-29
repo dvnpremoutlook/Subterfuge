@@ -25,6 +25,7 @@ import (
 	"tidebound/arena"
 	"tidebound/diplomat"
 	"tidebound/engine"
+	"tidebound/history"
 	"tidebound/pgstore"
 )
 
@@ -101,7 +102,7 @@ func run(ctx context.Context, s *pgstore.Store, j *pgstore.Job, parallel int, mk
 	if p.Games <= 0 {
 		p.Games = 1
 	}
-	opt := arena.Options{LLM: mkLLM, Reflect: p.Reflect}
+	opt := arena.Options{LLM: mkLLM, Reflect: p.Reflect, RL: p.RL, RLVersion: p.RLVersion, LoraLoaded: p.Lora}
 	if p.Variety != nil {
 		opt.Variety = *p.Variety
 	}
@@ -130,6 +131,15 @@ func run(ctx context.Context, s *pgstore.Store, j *pgstore.Job, parallel int, mk
 	if _, err := mkcfg(); err != nil {
 		return err
 	}
+	llmSeats := false
+	for _, n := range p.Seats {
+		llmSeats = llmSeats || arena.Kind(n) == "llm"
+	}
+	if llmSeats {
+		if err := waitForModel(ctx, mkLLM("strategist")); err != nil {
+			return err
+		}
+	}
 	jobCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	next := make(chan int)
@@ -142,7 +152,10 @@ func run(ctx context.Context, s *pgstore.Store, j *pgstore.Job, parallel int, mk
 			defer wg.Done()
 			for i := range next {
 				cfg, _ := mkcfg()
-				_, _, err := s.Play(jobCtx, roster, p.Seats, p.Seed+int64(i), cfg, j.ID, p.FrameEveryH)
+				_, rec, err := s.Play(jobCtx, roster, p.Seats, p.Seed+int64(i), cfg, j.ID, p.FrameEveryH)
+				if err == nil && rec != nil {
+					err = llmHealth(rec)
+				}
 				if err == nil {
 					var cancelled bool
 					cancelled, err = s.JobGameDone(ctx, j.ID)
@@ -180,6 +193,52 @@ feed:
 		return firstErr
 	}
 	return ctx.Err()
+}
+
+// waitForModel blocks until the model server answers, for up to 15 minutes
+// (a first start can be downloading and loading the model).
+func waitForModel(ctx context.Context, l *diplomat.LLM) error {
+	deadline := time.Now().Add(15 * time.Minute)
+	for {
+		c, cancel := context.WithTimeout(ctx, 10*time.Second)
+		err := l.Ready(c)
+		cancel()
+		if err == nil {
+			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("model server at %s never became ready: %w", l.URL, err)
+		}
+		log.Printf("waiting for the model server at %s: %v", l.URL, err)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(15 * time.Second):
+		}
+	}
+}
+
+// llmHealth fails a job whose LLM seats mostly fell back to scripted play in
+// a game, so a broken model server cannot quietly fill the database.
+func llmHealth(rec *history.Record) error {
+	calls, failed, last := 0, 0, ""
+	for _, t := range rec.Turns {
+		if t.Requests == 0 {
+			continue
+		}
+		calls++
+		if t.Error != "" {
+			failed++
+			last = t.Error
+		}
+	}
+	if calls >= 10 && failed*2 > calls {
+		return fmt.Errorf("LLM failing: %d of %d decisions in game %d failed (last: %s)", failed, calls, rec.Seed, last)
+	}
+	return nil
 }
 
 func envOr(k, def string) string {

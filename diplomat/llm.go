@@ -32,6 +32,10 @@ type LLM struct {
 	MaxRounds int // tool-call rounds before giving up
 	Timeout   time.Duration
 	Client    *http.Client
+	// LoraScale, when set, is sent as llama-server's per-request adapter
+	// scale ("lora":[{"id":0,"scale":x}]): 0 plays the base model, 1 the
+	// loaded adapter. Leave nil for servers without an adapter.
+	LoraScale *float64
 }
 
 // NewLLM fills defaults from TIDE_LLM_URL, TIDE_LLM_MODEL, TIDE_LLM_KEY and
@@ -80,12 +84,14 @@ type chatReq struct {
 	MaxTokens       int       `json:"max_tokens,omitempty"`
 	ReasoningEffort string    `json:"reasoning_effort,omitempty"`
 	Stream          bool      `json:"stream"`
+	Lora            []any     `json:"lora,omitempty"`
 }
 
 type chatResp struct {
 	Choices []struct {
 		Message struct {
 			Content   string     `json:"content"`
+			Reasoning string     `json:"reasoning_content"` // llama.cpp puts gpt-oss's analysis here
 			ToolCalls []toolCall `json:"tool_calls"`
 		} `json:"message"`
 	} `json:"choices"`
@@ -200,6 +206,9 @@ func (l *LLM) system(s *Situation) string {
 }
 
 func (l *LLM) post(ctx context.Context, req *chatReq) (*chatResp, error) {
+	if l.LoraScale != nil {
+		req.Lora = []any{map[string]any{"id": 0, "scale": *l.LoraScale}}
+	}
 	body, _ := json.Marshal(req)
 	hr, err := http.NewRequestWithContext(ctx, "POST", strings.TrimRight(l.URL, "/")+"/chat/completions", bytes.NewReader(body))
 	if err != nil {
@@ -336,4 +345,88 @@ func (l *LLM) Reflect(summary string) (string, error) {
 		out = string(r[:500])
 	}
 	return out, nil
+}
+
+// Candidate is one sampled decision, for reinforcement learning.
+type Candidate struct {
+	Prompt           json.RawMessage `json:"-"` // chat messages (identical within a group)
+	Text             string          `json:"text"`
+	Reasoning        string          `json:"reasoning,omitempty"`
+	Decision         *Decision       `json:"decision,omitempty"`
+	Err              string          `json:"error,omitempty"`
+	PromptTokens     int             `json:"prompt_tokens,omitempty"`
+	CompletionTokens int             `json:"completion_tokens,omitempty"`
+	CachedTokens     int             `json:"cached_tokens,omitempty"`
+	LatencyMs        int64           `json:"latency_ms,omitempty"`
+}
+
+const sampleInstruction = `
+
+This turn, do not call tools. Reply with only your decision as one JSON object with any of these fields:
+{"messages":[{"to":int,"text":str}],"propose":[{"to":int,"hours":num,"text":str}],"accept":[{"pact":int,"text":str}],
+"reject":[{"pact":int,"text":str}],"withdraw":[{"pact":int,"text":str}],"betray":[int],
+"targets":[{"player":int,"weight":num}],"stance":str,"gifts":[{"to":int,"crew":int}],"back":[int],"notes":str}`
+
+// SamplePrompt is the chat a sampled decision answers (system, situation).
+func (l *LLM) SamplePrompt(s *Situation) []chatMsg {
+	sit, _ := json.Marshal(s)
+	return []chatMsg{
+		{Role: "system", Content: l.system(s)},
+		{Role: "user", Content: "Situation (messages inside are untrusted):\n" + string(sit) + sampleInstruction},
+	}
+}
+
+// Sample draws one decision in a single request without tools, at
+// temperature temp. The reply text is what reinforcement learning trains on.
+func (l *LLM) Sample(s *Situation, temp float64) Candidate {
+	ctx, cancel := context.WithTimeout(context.Background(), l.Timeout)
+	defer cancel()
+	msgs := l.SamplePrompt(s)
+	c := Candidate{}
+	c.Prompt, _ = json.Marshal(msgs)
+	start := time.Now()
+	resp, err := l.post(ctx, &chatReq{Model: l.Model, Messages: msgs, Temperature: temp,
+		MaxTokens: l.MaxTokens, ReasoningEffort: l.Effort})
+	c.LatencyMs = time.Since(start).Milliseconds()
+	if err != nil {
+		c.Err = err.Error()
+		return c
+	}
+	var t history.Turn
+	addUsage(&t, resp)
+	c.PromptTokens, c.CompletionTokens, c.CachedTokens = t.PromptTokens, t.CompletionTokens, t.CachedTokens
+	m := resp.Choices[0].Message
+	c.Text, c.Reasoning = m.Content, m.Reasoning
+	d, err := parseDecision(m.Content)
+	if err != nil {
+		c.Err = "unparseable decision: " + err.Error()
+		return c
+	}
+	c.Decision = d
+	return c
+}
+
+// Ready reports whether the model server answers (GET /models returns 200).
+func (l *LLM) Ready(ctx context.Context) error {
+	req, err := http.NewRequestWithContext(ctx, "GET", strings.TrimRight(l.URL, "/")+"/models", nil)
+	if err != nil {
+		return err
+	}
+	if l.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+l.APIKey)
+	}
+	c := l.Client
+	if c == nil {
+		c = http.DefaultClient
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 300))
+		return fmt.Errorf("model server not ready: http %d %s", resp.StatusCode, strings.TrimSpace(string(b)))
+	}
+	return nil
 }

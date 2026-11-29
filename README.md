@@ -56,6 +56,7 @@ hourly snapshots and events as JSON, for analysis outside the database.
 | `pgstore/` | Postgres schema (migrations), game recorder, job queue, reputations view |
 | `cmd/tideworker` | Runs queued jobs and streams games into Postgres |
 | `ui/` | SvelteKit + Tailwind web UI (Bun) that reads Postgres |
+| `rl/` + `python/rl/` + `scripts/rl_loop.sh` | Live RL for the LLM: candidate groups scored by playouts, GRPO LoRA trainer, serve/train loop |
 
 ## The game in brief
 
@@ -172,6 +173,65 @@ databases:
 ```bash
 TIDE_TEST_DB=postgres://tide@127.0.0.1:5432/postgres go test ./pgstore
 ```
+
+## Live RL for the LLM diplomat
+
+The LLM learns from play with GRPO (group-relative policy optimisation):
+
+1. **Sample:** at every decision, a learner seat (`llm-<persona>@v<N>`) asks
+   the model for a group of candidate decisions (default 4), in parallel.
+2. **Score:** each candidate is played out several times (default 4): the
+   live game is copied (`engine.Game.Clone`), the candidate is applied, and
+   the copy runs to the end with fast scripted stand-ins for every seat. Its
+   reward is the learner's final score (1 for a win, otherwise up to 0.5 for
+   ore and survival). All candidates share the same playout seeds, so their
+   differences come from the decisions. An unusable answer scores −0.1.
+3. **Play and record:** the best candidate is played; the whole group goes to
+   `rl_groups`.
+4. **Train:** `python/rl/grpo_train.py` turns each group's rewards into
+   advantages (reward minus the group mean, in group standard deviations) and
+   updates a LoRA adapter on gpt-oss-20b with Unsloth, with a small KL penalty
+   toward the base model. It exports `adapters/v<N+1>.gguf` for llama-server.
+5. **Repeat** with the new adapter. From v1 on, an `llm-<persona>@base` seat
+   plays the untrained model in the same games (the adapter switched off per
+   request), so the RL page compares each version against its own baseline.
+
+The serving model and the training model don't both fit in 16 GB, so
+`scripts/rl_loop.sh` alternates: it starts llama-server (Docker) with the
+latest adapter, queues an RL job and waits for it, then stops the server and
+trains the next version.
+
+One-time setup on the GPU machine:
+
+```bash
+python3 -m venv ~/rl-venv && ~/rl-venv/bin/pip install -r python/rl/requirements.txt
+```
+
+```bash
+git clone https://github.com/ggml-org/llama.cpp ~/llama.cpp && ~/rl-venv/bin/pip install -r ~/llama.cpp/requirements.txt
+```
+
+Run it: a worker (one game at a time, since each decision already uses all
+the server's slots) and the loop, both with `TIDE_DB` set:
+
+```bash
+go run ./cmd/tideworker -parallel 1 -llm-url http://127.0.0.1:8081/v1 -llm-model gpt-oss
+```
+
+```bash
+PYTHON=~/rl-venv/bin/python ITERS=5 GAMES=12 scripts/rl_loop.sh
+```
+
+Check the data before the first training run (no GPU needed):
+
+```bash
+~/rl-venv/bin/python python/rl/grpo_train.py --dry-run
+```
+
+Watch progress on the **RL** page: groups collected per version, how many
+carry a learning signal, and each version's win rate against `@base` in the
+same games. Each decision costs about `group` model calls (4 by default), so a
+collection round takes several times longer than plain LLM play.
 
 ## Agents: diplomacy, tactics and learning
 
