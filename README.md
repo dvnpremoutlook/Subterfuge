@@ -176,6 +176,10 @@ games from before order logs, the page falls back to the stored frames, which
 new runs now keep only every 6 h. `bun run dev` and `bun run build` build
 `ui/static/tidebound.wasm` first (`bun run wasm` on its own), which needs Go.
 
+Icons for the viewer (specialists, ports, ships) are briefed in
+[`docs/ART.md`](docs/ART.md), written to paste into a Claude chat; check them
+at real size with `ui/static/art/preview.html`.
+
 `tidesim -db $TIDE_DB` records ad-hoc batches into the same database.
 A game with hourly frames takes about 3 MB of database space. Deleting a
 game row cascades to its frames, events and transcripts. The Postgres tests

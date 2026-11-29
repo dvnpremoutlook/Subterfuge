@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Icon preview</title>
+<style>
+	:root { color-scheme: dark; }
+	body { margin: 0; padding: 16px; background: #111820; color: #e6edf3; font: 14px/1.4 ui-sans-serif, system-ui, sans-serif; }
+	h1 { font-size: 18px; margin: 0 0 4px; }
+	h2 { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: #93a4b5; margin: 24px 0 8px; }
+	p { color: #93a4b5; margin: 0 0 8px; max-width: 70ch; }
+	.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+	.card { background: #17212b; border: 1px solid #2a3846; border-radius: 8px; padding: 10px; min-width: 0; }
+	.card.missing { border-style: dashed; opacity: .6; }
+	.name { font: 12px ui-monospace, monospace; color: #93a4b5; margin-bottom: 8px; overflow-wrap: anywhere; }
+	.sizes { display: flex; align-items: end; gap: 12px; margin-bottom: 8px; }
+	.sizes span { display: inline-flex; background: #0c131a; border-radius: 4px; padding: 4px; color: #e6edf3; }
+	.colors { display: flex; flex-wrap: wrap; gap: 4px; background: #0c131a; border-radius: 4px; padding: 6px; }
+	.colors span { display: inline-flex; }
+	svg { display: block; }
+	.summary { margin-top: 4px; }
+</style>
+</head>
+<body>
+<h1>Icon preview</h1>
+<p>Every icon the art brief (docs/ART.md) asks for, at 12, 16 and 24 px and in the ten seat colours on the map background. Dashed cards are files not created yet. Reload after saving a file.</p>
+<p class="summary" id="summary"></p>
+<div id="out"></div>
+<script>
+const GROUPS = {"Specialists": ["specialists/commodore", "specialists/gunner", "specialists/boarding_master", "specialists/bosun", "specialists/breacher", "specialists/fireship", "specialists/marine", "specialists/warden", "specialists/windcaller", "specialists/cartographer", "specialists/courier", "specialists/tidewright", "specialists/shipwright", "specialists/quartermaster", "specialists/prospector", "specialists/assayer", "specialists/recruiter", "specialists/ransomer", "specialists/mason", "specialists/lamplighter", "specialists/boom_keeper", "specialists/lookout", "specialists/signalman", "specialists/smoke_runner", "specialists/agitator", "specialists/captive"], "Ports": ["ports/shipyard", "ports/reactor", "ports/rig", "ports/shield"], "Ships": ["ships/ship", "ships/gift", "ships/chase"], "Interface": ["ui/ore", "ui/crew", "ui/shield", "ui/pact", "ui/pact_broken", "ui/propose", "ui/reject"], "Agents": ["agents/agent-1", "agents/agent-2", "agents/agent-3", "agents/agent-4", "agents/agent-5", "agents/agent-6", "agents/agent-7", "agents/agent-8", "agents/agent-9", "agents/agent-10"]};
+const COLORS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263', '#338ced', '#e76624'];
+const out = document.getElementById('out');
+let have = 0, total = 0;
+function sized(svg, px, color) {
+	const s = document.createElement('span');
+	s.innerHTML = svg;
+	const el = s.querySelector('svg');
+	if (el) { el.setAttribute('width', px); el.setAttribute('height', px); }
+	if (color) s.style.color = color;
+	return s;
+}
+(async () => {
+	for (const [group, files] of Object.entries(GROUPS)) {
+		const h = document.createElement('h2'); h.textContent = group; out.append(h);
+		const grid = document.createElement('div'); grid.className = 'grid'; out.append(grid);
+		for (const f of files) {
+			total++;
+			const card = document.createElement('div'); card.className = 'card';
+			const name = document.createElement('div'); name.className = 'name'; name.textContent = f + '.svg';
+			card.append(name);
+			let svg = null;
+			try {
+				const r = await fetch(f + '.svg', { cache: 'no-store' });
+				const text = r.ok ? await r.text() : '';
+				if (text.includes('<svg')) svg = text;
+			} catch (e) {}
+			if (!svg) { card.classList.add('missing'); name.textContent += ' (missing)'; grid.append(card); continue; }
+			have++;
+			const sizes = document.createElement('div'); sizes.className = 'sizes';
+			for (const px of [12, 16, 24]) sizes.append(sized(svg, px));
+			const colors = document.createElement('div'); colors.className = 'colors';
+			for (const c of COLORS) colors.append(sized(svg, 16, c));
+			card.append(sizes, colors);
+			grid.append(card);
+		}
+	}
+	document.getElementById('summary').textContent = have + ' of ' + total + ' icons present.';
+})();
+</script>
+</body>
+</html>
