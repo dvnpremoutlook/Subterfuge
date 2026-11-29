@@ -56,6 +56,7 @@ hourly snapshots and events as JSON, for analysis outside the database.
 | `pgstore/` | Postgres schema (migrations), game recorder, job queue, reputations view |
 | `cmd/tideworker` | Runs queued jobs and streams games into Postgres |
 | `ui/` | SvelteKit + Tailwind web UI (Bun) that reads Postgres |
+| `frames/` + `cmd/tidewasm` | Frame format the UI draws; the engine compiled to WebAssembly for exact replays |
 | `learner/` | The agents' tactics network (subs, hires, rigs) and its trainer |
 | `rl/` + `python/rl/` + `scripts/rl_loop.sh` | Parked: GRPO LoRA training of the LLM itself (see the end of *The ten agents*) |
 
@@ -163,6 +164,17 @@ go run ./cmd/tideworker -parallel 2 -llm-url http://127.0.0.1:8081/v1 -llm-model
 ```bash
 cd ui && bun install && bun run dev
 ```
+
+**Exact replays.** Every recorded game also stores its order log (table
+`orders`): each order every seat gave, about 70 KB per game. The engine is
+deterministic, so the game page re-plays the log in the browser with the real
+engine compiled to WebAssembly, in a Web Worker: every 0.1 h tick, smooth ship
+movement, instant scrubbing once computed (a full 504 h game takes about 8 s,
+faster than the fastest playback speed). The replay must reproduce the
+recorded result; if it doesn't (a game recorded by an older engine), and for
+games from before order logs, the page falls back to the stored frames, which
+new runs now keep only every 6 h. `bun run dev` and `bun run build` build
+`ui/static/tidebound.wasm` first (`bun run wasm` on its own), which needs Go.
 
 `tidesim -db $TIDE_DB` records ad-hoc batches into the same database.
 A game with hourly frames takes about 3 MB of database space. Deleting a

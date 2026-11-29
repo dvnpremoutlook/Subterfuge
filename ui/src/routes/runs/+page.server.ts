@@ -21,7 +21,7 @@ export const actions: Actions = {
 			return fail(400, { error: 'Games must be a whole number from 1 to 10000.', games });
 		// A fresh seed range per run, so runs do not replay the same maps.
 		const seed = Math.floor(Date.now() / 1000) % 1_000_000_000;
-		const params = { seats: AGENTS, games, seed, reflect: true, frame_every_h: 1 };
+		const params = { seats: AGENTS, games, seed, reflect: true, frame_every_h: 6 };
 		await sql`INSERT INTO jobs (label, params) VALUES ('', ${sql.json(params)})`;
 		return { created: games };
 	},

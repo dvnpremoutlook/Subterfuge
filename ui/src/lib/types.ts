@@ -119,6 +119,7 @@ export interface Feed {
 	turns: TurnMeta[];
 	game: Pick<GameRow, 'status' | 'hour' | 'winner' | 'reason' | 'error'>;
 	frames: Frame[];
+	orders: { chunk: number; data: unknown[] }[];
 	events: GameEvent[];
 	messages: Message[];
 	pacts: Pact[];

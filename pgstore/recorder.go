@@ -33,6 +33,8 @@ type Recorder struct {
 	lastFlush time.Time
 	agents    []*tracked
 	turnIdx   int
+	orders    int // order log entries already written
+	chunk     int
 }
 
 // tracked is a diplomat seat whose decisions are streamed as they happen.
@@ -84,6 +86,7 @@ func (s *Store) StartGame(ctx context.Context, g *engine.Game, seats []history.S
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
+	g.RecordOrders = true // the order log replays the game exactly
 	r.frame()
 	r.nextFrame = g.T + frameEveryH
 	return r, r.Flush(ctx)
@@ -170,6 +173,13 @@ func (r *Recorder) Flush(ctx context.Context) error {
 			return err
 		}
 	}
+	if n := len(g.OrderLog); n > r.orders {
+		data, _ := json.Marshal(g.OrderLog[r.orders:])
+		if _, err := tx.Exec(ctx, `INSERT INTO orders (game_id, chunk, t, data) VALUES ($1, $2, $3, $4)`,
+			r.GameID, r.chunk, g.T, data); err != nil {
+			return err
+		}
+	}
 	var turns [][]any
 	for _, tr := range r.agents {
 		for _, t := range tr.a.Turns[tr.written:] {
@@ -226,6 +236,9 @@ func (r *Recorder) Flush(ctx context.Context) error {
 		return err
 	}
 	r.frames, r.events, r.msgs = r.frames[:0], len(g.Events), len(g.Messages)
+	if n := len(g.OrderLog); n > r.orders {
+		r.orders, r.chunk = n, r.chunk+1
+	}
 	r.turnIdx += len(turns)
 	for _, tr := range r.agents {
 		tr.written = len(tr.a.Turns)

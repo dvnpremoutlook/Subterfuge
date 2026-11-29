@@ -84,7 +84,7 @@ func hasIn(list []*Specialist, owner int, kind string) bool { return countIn(lis
 // countGlobal counts a player's free specialists of kind at their ports and
 // on their ships. R-SPEC-0 ("global").
 func (g *Game) countGlobal(p int, kind string) int {
-	if p == None {
+	if p == None || g.made[kind] == 0 { // none of this kind was ever created
 		return 0
 	}
 	n := 0

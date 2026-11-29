@@ -40,6 +40,10 @@ type Game struct {
 	Snapshots      []*Observation
 	SnapshotEveryH float64
 	Result         *Result
+	// RecordOrders makes every order a seat gives go to OrderLog, which
+	// replays the game exactly (see NewReplay).
+	RecordOrders bool
+	OrderLog     []OrderRec
 
 	shipByID    map[int]*Ship
 	pending     []*pendingLaunch
@@ -49,6 +53,7 @@ type Game struct {
 	nextShip    int
 	nextOrder   int
 	nextSpec    int
+	made        map[string]int // specialists ever created, by kind (a fast "none exist" check)
 }
 
 // New creates a game on a generated map.
@@ -160,6 +165,10 @@ func (g *Game) addSpec(o *Port, kind string, owner int) *Specialist {
 	}
 	s := &Specialist{ID: g.nextSpec, Kind: kind, Owner: owner, CaptiveOf: None}
 	g.nextSpec++
+	if g.made == nil {
+		g.made = map[string]int{}
+	}
+	g.made[kind]++
 	o.Specs = append(o.Specs, s)
 	if kind == SpCommodore && owner != None && owner < len(g.Players) {
 		g.Players[owner].Commodore = s
@@ -905,7 +914,9 @@ func (g *Game) hiring() { // R-HIRE-1
 			continue
 		}
 		pl.Offers = offers
-		if choice := bot.ChooseHire(offers); choice != "" {
+		choice := bot.ChooseHire(offers)
+		g.rec(OrderRec{P: p, Op: "choose", Kind: choice})
+		if choice != "" {
 			g.OrderHire(p, choice)
 		} else {
 			pl.Offers = nil
@@ -980,7 +991,13 @@ func (g *Game) runBots() {
 		if !g.Players[p].Alive || g.T+1e-9 < g.nextCheckin[p] {
 			continue
 		}
-		b.Act(g.Observe(p), &Orders{g: g, p: p})
+		var obs *Observation
+		if bl, ok := b.(interface{ Blind() bool }); ok && bl.Blind() {
+			obs = &Observation{T: g.T, Me: p, g: g} // replay seats only need the time
+		} else {
+			obs = g.Observe(p)
+		}
+		b.Act(obs, &Orders{g: g, p: p})
 		g.nextCheckin[p] = g.T + b.NextCheckin(g.T)
 	}
 }
@@ -1035,27 +1052,57 @@ type Orders struct {
 func (g *Game) OrdersFor(p int) *Orders { return &Orders{g: g, p: p} }
 
 func (o *Orders) Launch(src, target, crew int, specIDs []int, gift bool) int {
+	o.g.rec(OrderRec{P: o.p, Op: "launch", Src: src, Target: target, Crew: crew, Specs: specIDs, Gift: gift})
 	return o.g.OrderLaunch(o.p, src, crew, target, None, specIDs, gift)
 }
 func (o *Orders) Intercept(src, shipID, crew int, specIDs []int) int {
+	o.g.rec(OrderRec{P: o.p, Op: "intercept", Src: src, Target: shipID, Crew: crew, Specs: specIDs})
 	return o.g.OrderLaunch(o.p, src, crew, None, shipID, specIDs, false)
 }
-func (o *Orders) Cancel(orderID int) bool       { return o.g.CancelOrder(o.p, orderID) }
-func (o *Orders) BuildRig(port int) bool        { return o.g.OrderBuildRig(o.p, port) }
-func (o *Orders) Shield(port int, on bool) bool { return o.g.OrderShield(o.p, port, on) }
-func (o *Orders) Back(player int) bool          { return o.g.OrderBack(o.p, player) }
-func (o *Orders) Hire(kind string) bool         { return o.g.OrderHire(o.p, kind) }
+func (o *Orders) Cancel(orderID int) bool {
+	o.g.rec(OrderRec{P: o.p, Op: "cancel", Target: orderID})
+	return o.g.CancelOrder(o.p, orderID)
+}
+func (o *Orders) BuildRig(port int) bool {
+	o.g.rec(OrderRec{P: o.p, Op: "rig", Target: port})
+	return o.g.OrderBuildRig(o.p, port)
+}
+func (o *Orders) Shield(port int, on bool) bool {
+	o.g.rec(OrderRec{P: o.p, Op: "shield", Target: port, On: on})
+	return o.g.OrderShield(o.p, port, on)
+}
+func (o *Orders) Back(player int) bool {
+	o.g.rec(OrderRec{P: o.p, Op: "back", Target: player})
+	return o.g.OrderBack(o.p, player)
+}
+func (o *Orders) Hire(kind string) bool {
+	o.g.rec(OrderRec{P: o.p, Op: "hire", Kind: kind})
+	return o.g.OrderHire(o.p, kind)
+}
 
 // Say sends a message (to == None broadcasts). R-MSG-1
-func (o *Orders) Say(to int, text string) int { return o.g.OrderSay(o.p, to, text) }
+func (o *Orders) Say(to int, text string) int {
+	o.g.rec(OrderRec{P: o.p, Op: "say", Target: to, Text: text})
+	return o.g.OrderSay(o.p, to, text)
+}
 
 // Propose offers a peace pact. R-PACT-1
 func (o *Orders) Propose(to int, hours float64, text string) int {
+	o.g.rec(OrderRec{P: o.p, Op: "propose", Target: to, Hours: hours, Text: text})
 	return o.g.OrderPropose(o.p, to, hours, text)
 }
-func (o *Orders) Accept(pact int, text string) bool   { return o.g.OrderAccept(o.p, pact, text) }
-func (o *Orders) Reject(pact int, text string) bool   { return o.g.OrderReject(o.p, pact, text) }
-func (o *Orders) Withdraw(pact int, text string) bool { return o.g.OrderWithdraw(o.p, pact, text) }
+func (o *Orders) Accept(pact int, text string) bool {
+	o.g.rec(OrderRec{P: o.p, Op: "accept", Target: pact, Text: text})
+	return o.g.OrderAccept(o.p, pact, text)
+}
+func (o *Orders) Reject(pact int, text string) bool {
+	o.g.rec(OrderRec{P: o.p, Op: "reject", Target: pact, Text: text})
+	return o.g.OrderReject(o.p, pact, text)
+}
+func (o *Orders) Withdraw(pact int, text string) bool {
+	o.g.rec(OrderRec{P: o.p, Op: "withdraw", Target: pact, Text: text})
+	return o.g.OrderWithdraw(o.p, pact, text)
+}
 
 // Player is the seat these orders are for.
 func (o *Orders) Player() int { return o.p }
