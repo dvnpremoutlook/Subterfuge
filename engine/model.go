@@ -43,6 +43,8 @@ type Ship struct {
 	Length     float64
 	Progress   float64
 	LaunchedAt float64
+	OrderedAt  float64 // when the launch was ordered. R-PACT-2
+	AimedAt    int     // owner of the target (port or ship) when ordered. R-PACT-2
 }
 
 // Player is one seat in the game.
@@ -69,6 +71,8 @@ type pendingLaunch struct {
 	TargetPort int     `json:"target_port"`
 	TargetShip int     `json:"target_ship"`
 	OrderID    int     `json:"order_id"`
+	OrderedAt  float64 `json:"ordered_at"`
+	AimedAt    int     `json:"-"`
 }
 
 // Event is one log entry. Keys: "t", "type", plus type-specific fields.

@@ -1,0 +1,29 @@
+{
+ "name": "msg",
+ "rules": ["R-MSG-1", "R-MSG-2"],
+ "players": 4,
+ "config": {"max_message_chars": 5},
+ "ports": [
+  {"x": 10, "y": 50, "kind": "reactor", "owner": 0},
+  {"x": 90, "y": 50, "kind": "reactor", "owner": 1},
+  {"x": 50, "y": 10, "kind": "reactor", "owner": 2}
+ ],
+ "orders": [
+  {"at": 0, "player": 0, "type": "say", "target": 1, "text": "hello"},
+  {"at": 0, "player": 0, "type": "say", "target": 0, "text": "me", "reject": true},
+  {"at": 0, "player": 0, "type": "say", "target": 9, "text": "who", "reject": true},
+  {"at": 0, "player": 2, "type": "say", "target": -1, "text": "abcdefgh"},
+  {"at": 1, "player": 0, "type": "say", "target": 3, "text": "gone?", "reject": true},
+  {"at": 1, "player": 3, "type": "say", "target": 0, "text": "ghost", "reject": true}
+ ],
+ "checks": [
+  {"at": 1, "expect": {
+   "players": [{"id": 3, "alive": false}],
+   "inbox": [{"player": 0, "count": 2}, {"player": 1, "count": 2}, {"player": 2, "count": 1}],
+   "events": [
+    {"type": "message", "from": 0, "to": 1, "kind": "text", "text": "hello"},
+    {"type": "message", "from": 2, "to": -1, "kind": "text", "text": "abcde"}
+   ]
+  }}
+ ]
+}

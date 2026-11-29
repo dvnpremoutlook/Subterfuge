@@ -1,0 +1,26 @@
+{
+ "name": "pact_prior",
+ "rules": ["R-PACT-2"],
+ "players": 3,
+ "ports": [
+  {"x": 10, "y": 50, "kind": "reactor", "owner": 0, "crew": 40},
+  {"x": 20, "y": 50, "kind": "shipyard", "owner": 1, "crew": 5, "shield_on": false},
+  {"x": 10, "y": 70, "kind": "shipyard"},
+  {"x": 10, "y": 72, "kind": "reactor", "owner": 1, "crew": 20}
+ ],
+ "orders": [
+  {"at": 0, "player": 0, "type": "launch", "src": 0, "target": 1, "crew": 10},
+  {"at": 1, "player": 0, "type": "propose", "target": 1, "hours": 100},
+  {"at": 1, "player": 1, "type": "accept", "pact": 1},
+  {"at": 1, "player": 1, "type": "launch", "src": 3, "target": 2, "crew": 12},
+  {"at": 1, "player": 0, "type": "launch", "src": 0, "target": 2, "crew": 6}
+ ],
+ "checks": [
+  {"at": 12, "expect": {
+   "ports": [{"id": 1, "owner": 0, "crew": 5}, {"id": 2, "owner": 1}],
+   "pacts": [{"id": 1, "status": "active"}],
+   "events": [{"type": "combat", "port": 1, "attacker": 0}, {"type": "combat", "port": 2, "attacker": 0}],
+   "no_events": ["pact_broken"]
+  }}
+ ]
+}

@@ -64,8 +64,9 @@ Things to know:
 - **Defaults:** scenarios turn off map wrap and hiring. A port that has an
   owner starts with a full shield unless `shield` is given.
 - **Order types:** `launch`, `intercept` (`ship`), `cancel` (`order`), `rig`,
-  `shield` (`on`), `back`, and `hire` (`kind`, or `"@0"` for the first open
-  offer). Add `"reject": true` when the engine should refuse the order.
+  `shield` (`on`), `back`, `hire` (`kind`, or `"@0"` for the first open
+  offer), `say` (`target`, -1 broadcasts; `text`), `propose` (`target`,
+  `hours`, `text`), and `accept` / `reject` / `withdraw` (`pact`). Add `"reject": true` when the engine should refuse the order.
 - **Expect keys:**
   - `ports`: owner, crew, shield, kind, specs, captives, spec_count
   - `players`: alive, ore, cap, rigs_built, backed, rig_cost, offers
@@ -73,6 +74,8 @@ Things to know:
   - `events` (each listed event must match some logged event on the fields
     given) and `no_events` (event types that must not appear)
   - `result`, `running`, and `fog` (what one player can see)
+  - `pacts` (id, status, broken_by) and `inbox` (player, count: messages
+    that player can read)
 
 **Timing:** the tick is 0.1 h and launches leave 10 minutes after the order,
 so a ship ordered at t=0 departs at t=0.2. At speed 2 it covers 10 units in

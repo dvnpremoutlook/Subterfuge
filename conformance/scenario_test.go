@@ -51,6 +51,9 @@ type order struct {
 	Order  int      `json:"order"`
 	On     bool     `json:"on"`
 	Kind   string   `json:"kind"`
+	Text   string   `json:"text"`
+	Hours  float64  `json:"hours"`
+	Pact   int      `json:"pact"`
 	Reject bool     `json:"reject"` // expect the order to be refused
 }
 
@@ -96,7 +99,16 @@ type expect struct {
 		Reason *string `json:"reason"`
 	} `json:"result"`
 	Running *bool `json:"running"`
-	Fog     []struct {
+	Pacts   []struct {
+		ID       int     `json:"id"`
+		Status   *string `json:"status"`
+		BrokenBy *int    `json:"broken_by"`
+	} `json:"pacts"`
+	Inbox []struct {
+		Player int `json:"player"`
+		Count  int `json:"count"`
+	} `json:"inbox"`
+	Fog []struct {
 		Player  int   `json:"player"`
 		Port    *int  `json:"port"`
 		Ship    *int  `json:"ship"`
@@ -197,6 +209,16 @@ func issue(t *testing.T, g *engine.Game, o order) {
 			}
 		}
 		ok = g.OrderHire(o.Player, kind)
+	case "say":
+		ok = g.OrderSay(o.Player, o.Target, o.Text) != 0
+	case "propose":
+		ok = g.OrderPropose(o.Player, o.Target, o.Hours, o.Text) != 0
+	case "accept":
+		ok = g.OrderAccept(o.Player, o.Pact, o.Text)
+	case "reject":
+		ok = g.OrderReject(o.Player, o.Pact, o.Text)
+	case "withdraw":
+		ok = g.OrderWithdraw(o.Player, o.Pact, o.Text)
 	default:
 		t.Fatalf("unknown order type %q", o.Type)
 	}
@@ -354,6 +376,24 @@ func verify(t *testing.T, g *engine.Game, e expect) {
 			if e.Result.Reason != nil && g.Result.Reason != *e.Result.Reason {
 				t.Errorf("%s reason=%s want %s", at, g.Result.Reason, *e.Result.Reason)
 			}
+		}
+	}
+	for _, w := range e.Pacts {
+		k := g.PactByID(w.ID)
+		if k == nil {
+			t.Errorf("%s pact %d does not exist", at, w.ID)
+			continue
+		}
+		if w.Status != nil && k.Status != *w.Status {
+			t.Errorf("%s pact %d status=%s want %s", at, w.ID, k.Status, *w.Status)
+		}
+		if w.BrokenBy != nil && k.BrokenBy != *w.BrokenBy {
+			t.Errorf("%s pact %d broken_by=%d want %d", at, w.ID, k.BrokenBy, *w.BrokenBy)
+		}
+	}
+	for _, w := range e.Inbox {
+		if n := len(g.Observe(w.Player).Messages); n != w.Count {
+			t.Errorf("%s player %d sees %d messages want %d", at, w.Player, n, w.Count)
 		}
 	}
 	for _, f := range e.Fog {

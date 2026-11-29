@@ -23,6 +23,8 @@ configured value, not the literal number.
 | Free specialist | A specialist that is not a captive. Only free specialists act. |
 | Commodore | Each player's leader specialist. |
 | Backing | One player sponsoring another (economic boost). |
+| Pact | A peace agreement between two players (R-PACT-1). |
+| Partner | The other party of an active pact. |
 
 ## Time
 
@@ -30,7 +32,7 @@ configured value, not the literal number.
   ticks of `tick_h` (0.1 h). Each tick runs, in order: bot check-ins, due
   launches, ship transit (arrivals and encounters in exact time order), the
   economy (shields, production, ore), the clock advance, hiring, backing
-  refresh, and the end-of-game check.
+  refresh, pact upkeep (R-PACT-1, R-PACT-3), and the end-of-game check.
 - **R-TIME-2** The game is deterministic: the same seed, bots and config give
   an identical result.
 
@@ -164,6 +166,37 @@ configured value, not the literal number.
   `backing_gap` (20) more ore. The backed player gets +`backing_batch_bonus` (2)
   crew per shipyard batch and +`backing_cap_bonus` (50) crew cap. Backing is
   re-checked every tick and lapses as soon as the gap closes.
+
+## Diplomacy
+
+- **R-MSG-1** An alive player can send a text message to another alive
+  player, or broadcast it to everyone. Text longer than `max_message_chars`
+  (600) is cut to that length. Messages arrive at once. A message is seen only
+  by its sender and its recipient (every player for a broadcast).
+- **R-MSG-2** A message to yourself, to an eliminated player or to an unknown
+  player is rejected, as is any message from an eliminated player.
+- **R-PACT-1** A player can propose a peace pact to another alive player,
+  lasting `hours` (more than 0, at most `max_pact_h`, 168). The proposal
+  carries an optional message. Only the other player can accept or reject it,
+  and only within `proposal_ttl_h` (24 h); after that it expires. An accepted
+  pact is active at once and ends when its duration runs out. A pact and its
+  messages are seen only by its two parties.
+- **R-PACT-2** A party breaks an active pact when one of its ships, ordered
+  while the pact was active, arrives to attack a port its partner already held
+  when the order was given, or catches a ship of its partner that it was sent
+  to intercept. The pact ends at once, recorded as broken by that party, and
+  the fight goes ahead. Other fights between partners (ships ordered before
+  the pact, ports that changed hands on the way, head-on meetings, gift
+  take-overs) are not breaches and leave the pact standing.
+- **R-PACT-3** Either party can withdraw from an active pact. It stays active
+  for `pact_notice_h` (6 h) more, then ends. A pact also ends when either
+  party is eliminated. A pending proposal ends when either player is
+  eliminated.
+- **R-PACT-4** When `binding_pacts` is on (off by default) the engine enforces
+  active pacts: launches against a partner's port and intercepts of a
+  partner's ship are rejected; a ship that arrives at a partner's port, or
+  catches a partner's ship it was chasing, turns back to its owner's nearest
+  port without fighting; and partners' ships meeting head-on pass each other.
 
 ## Victory
 
