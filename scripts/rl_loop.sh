@@ -27,6 +27,7 @@ IMAGE=${IMAGE:-ghcr.io/ggml-org/llama.cpp:server-cuda}
 MODEL=${MODEL:-ggml-org/gpt-oss-20b-GGUF}
 ADAPTERS=${ADAPTERS:-$PWD/adapters}
 PYTHON=${PYTHON:-python3}         # a Python with torch + unsloth + peft (+ psycopg)
+export CONVERT_PYTHON=${CONVERT_PYTHON:-python3}  # a separate Python with llama.cpp's requirements, for GGUF export
 LLAMA_CPP=${LLAMA_CPP:-$HOME/llama.cpp}
 TRAIN_ARGS=${TRAIN_ARGS:-}        # extra grpo_train.py flags
 : "${TIDE_DB:?export TIDE_DB first}"

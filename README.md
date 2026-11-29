@@ -207,8 +207,15 @@ One-time setup on the GPU machine:
 python3 -m venv ~/rl-venv && ~/rl-venv/bin/pip install -r python/rl/requirements.txt
 ```
 
+The GGUF converter gets its own environment, because llama.cpp's
+requirements pin older `transformers` than Unsloth:
+
 ```bash
-git clone https://github.com/ggml-org/llama.cpp ~/llama.cpp && ~/rl-venv/bin/pip install -r ~/llama.cpp/requirements.txt
+git clone https://github.com/ggml-org/llama.cpp ~/llama.cpp
+```
+
+```bash
+python3 -m venv ~/gguf-venv && ~/gguf-venv/bin/pip install -r ~/llama.cpp/requirements.txt
 ```
 
 Run it: a worker (one game at a time, since each decision already uses all
@@ -219,7 +226,7 @@ go run ./cmd/tideworker -parallel 1 -llm-url http://127.0.0.1:8081/v1 -llm-model
 ```
 
 ```bash
-PYTHON=~/rl-venv/bin/python ITERS=5 GAMES=12 scripts/rl_loop.sh
+PYTHON=~/rl-venv/bin/python CONVERT_PYTHON=~/gguf-venv/bin/python ITERS=5 GAMES=12 scripts/rl_loop.sh
 ```
 
 Check the data before the first training run (no GPU needed):
