@@ -171,13 +171,19 @@ configured value, not the literal number.
 
 - **R-MSG-1** An alive player can send a text message to another alive
   player, or broadcast it to everyone. Text longer than `max_message_chars`
-  (600) is cut to that length. Messages arrive at once. A message is seen only
-  by its sender and its recipient (every player for a broadcast).
+  (160) is cut to that length; this also applies to the text attached to pact
+  proposals, answers and withdrawals. Messages arrive at once. A message is
+  seen only by its sender and its recipient (every player for a broadcast).
 - **R-MSG-2** A message to yourself, to an eliminated player or to an unknown
   player is rejected, as is any message from an eliminated player.
+- **R-MSG-3** A player may send at most `message_budget` (4) text messages in
+  any `message_window_h` (24 h); further text messages are rejected (a
+  broadcast counts once). Pact proposals, answers and withdrawals do not count.
 - **R-PACT-1** A player can propose a peace pact to another alive player,
   lasting `hours` (more than 0, at most `max_pact_h`, 168). The proposal
-  carries an optional message. Only the other player can accept or reject it,
+  carries an optional message. A player cannot make a second proposal to the
+  same player while the first is still open. Only the other player can accept
+  or reject it,
   and only within `proposal_ttl_h` (24 h); after that it expires. An accepted
   pact is active at once and ends when its duration runs out. A pact and its
   messages are seen only by its two parties.

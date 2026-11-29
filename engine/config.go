@@ -40,6 +40,8 @@ type Config struct {
 
 	// Diplomacy.
 	MaxMessageChars int     `json:"max_message_chars"` // R-MSG-1
+	MessageBudget   int     `json:"message_budget"`    // R-MSG-3
+	MessageWindowH  float64 `json:"message_window_h"`  // R-MSG-3
 	MaxPactH        float64 `json:"max_pact_h"`        // R-PACT-1
 	ProposalTTLH    float64 `json:"proposal_ttl_h"`    // R-PACT-1
 	PactNoticeH     float64 `json:"pact_notice_h"`     // R-PACT-3
@@ -71,7 +73,7 @@ func DefaultConfig() *Config {
 		StartPorts:   5, StartGarrisons: 4, StartCrew: 40,
 		RigLossFraction: 0.20, RigPayoutH: 24,
 		VictoryOre: 200, FirstHireH: 4, HirePeriodH: 18, HireOffers: 3,
-		MaxMessageChars: 600, MaxPactH: 168, ProposalTTLH: 24, PactNoticeH: 6,
+		MaxMessageChars: 160, MessageBudget: 4, MessageWindowH: 24, MaxPactH: 168, ProposalTTLH: 24, PactNoticeH: 6,
 
 		Wrap: true, AreaPerPlayer: 1600, ShipSpeed: 2, SonarRadius: 25,
 		DormantPerPlayer: 6,

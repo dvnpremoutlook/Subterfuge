@@ -1,32 +1,174 @@
 {
  "name": "pact_accept",
- "rules": ["R-PACT-1"],
+ "rules": [
+  "R-PACT-1"
+ ],
  "players": 3,
- "config": {"proposal_ttl_h": 2},
+ "config": {
+  "proposal_ttl_h": 2
+ },
  "ports": [
-  {"x": 10, "y": 50, "kind": "reactor", "owner": 0},
-  {"x": 90, "y": 50, "kind": "reactor", "owner": 1},
-  {"x": 50, "y": 10, "kind": "reactor", "owner": 2}
+  {
+   "x": 10,
+   "y": 50,
+   "kind": "reactor",
+   "owner": 0
+  },
+  {
+   "x": 90,
+   "y": 50,
+   "kind": "reactor",
+   "owner": 1
+  },
+  {
+   "x": 50,
+   "y": 10,
+   "kind": "reactor",
+   "owner": 2
+  }
  ],
  "orders": [
-  {"at": 0, "player": 0, "type": "propose", "target": 1, "hours": 10, "text": "peace?"},
-  {"at": 0, "player": 0, "type": "accept", "pact": 1, "reject": true},
-  {"at": 0, "player": 2, "type": "accept", "pact": 1, "reject": true},
-  {"at": 0, "player": 0, "type": "propose", "target": 1, "hours": 500, "reject": true},
-  {"at": 0, "player": 0, "type": "propose", "target": 1, "hours": 0, "reject": true},
-  {"at": 0, "player": 0, "type": "propose", "target": 2, "hours": 5},
-  {"at": 0, "player": 2, "type": "propose", "target": 0, "hours": 5},
-  {"at": 1, "player": 1, "type": "accept", "pact": 1},
-  {"at": 1, "player": 0, "type": "reject", "pact": 3},
-  {"at": 3, "player": 2, "type": "accept", "pact": 2, "reject": true}
+  {
+   "at": 0,
+   "player": 0,
+   "type": "propose",
+   "target": 1,
+   "hours": 10,
+   "text": "peace?"
+  },
+  {
+   "at": 0,
+   "player": 0,
+   "type": "propose",
+   "target": 1,
+   "hours": 20,
+   "reject": true
+  },
+  {
+   "at": 0,
+   "player": 0,
+   "type": "accept",
+   "pact": 1,
+   "reject": true
+  },
+  {
+   "at": 0,
+   "player": 2,
+   "type": "accept",
+   "pact": 1,
+   "reject": true
+  },
+  {
+   "at": 0,
+   "player": 0,
+   "type": "propose",
+   "target": 1,
+   "hours": 500,
+   "reject": true
+  },
+  {
+   "at": 0,
+   "player": 0,
+   "type": "propose",
+   "target": 1,
+   "hours": 0,
+   "reject": true
+  },
+  {
+   "at": 0,
+   "player": 0,
+   "type": "propose",
+   "target": 2,
+   "hours": 5
+  },
+  {
+   "at": 0,
+   "player": 2,
+   "type": "propose",
+   "target": 0,
+   "hours": 5
+  },
+  {
+   "at": 1,
+   "player": 1,
+   "type": "accept",
+   "pact": 1
+  },
+  {
+   "at": 1,
+   "player": 0,
+   "type": "reject",
+   "pact": 3
+  },
+  {
+   "at": 3,
+   "player": 2,
+   "type": "accept",
+   "pact": 2,
+   "reject": true
+  }
  ],
  "checks": [
-  {"at": 1, "expect": {
-   "pacts": [{"id": 1, "status": "active"}, {"id": 2, "status": "proposed"}, {"id": 3, "status": "rejected"}],
-   "inbox": [{"player": 1, "count": 2}],
-   "events": [{"type": "message", "from": 0, "to": 1, "kind": "propose", "pact": 1, "text": "peace?"}]
-  }},
-  {"at": 3, "expect": {"pacts": [{"id": 1, "status": "active"}, {"id": 2, "status": "expired"}]}},
-  {"at": 11.5, "expect": {"pacts": [{"id": 1, "status": "ended"}]}}
+  {
+   "at": 1,
+   "expect": {
+    "pacts": [
+     {
+      "id": 1,
+      "status": "active"
+     },
+     {
+      "id": 2,
+      "status": "proposed"
+     },
+     {
+      "id": 3,
+      "status": "rejected"
+     }
+    ],
+    "inbox": [
+     {
+      "player": 1,
+      "count": 2
+     }
+    ],
+    "events": [
+     {
+      "type": "message",
+      "from": 0,
+      "to": 1,
+      "kind": "propose",
+      "pact": 1,
+      "text": "peace?"
+     }
+    ]
+   }
+  },
+  {
+   "at": 3,
+   "expect": {
+    "pacts": [
+     {
+      "id": 1,
+      "status": "active"
+     },
+     {
+      "id": 2,
+      "status": "expired"
+     }
+    ]
+   }
+  },
+  {
+   "at": 11.5,
+   "expect": {
+    "pacts": [
+     {
+      "id": 1,
+      "status": "ended"
+     }
+    ]
+   }
+  }
  ]
 }

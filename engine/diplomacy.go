@@ -74,12 +74,30 @@ func (g *Game) addMessage(from, to int, kind string, pact int, text string) *Mes
 	return m
 }
 
-// OrderSay sends a text message; to == None broadcasts. Returns the message id or 0. R-MSG-1, R-MSG-2
+// OrderSay sends a text message; to == None broadcasts. Returns the message id or 0. R-MSG-1, R-MSG-2, R-MSG-3
 func (g *Game) OrderSay(p, to int, text string) int {
 	if !g.aliveP(p) || to == p || (to != None && !g.aliveP(to)) {
 		return 0
 	}
+	if g.TextBudgetLeft(p) <= 0 {
+		return 0
+	}
 	return g.addMessage(p, to, MsgText, 0, text).ID
+}
+
+// TextBudgetLeft is how many more text messages p may send now. R-MSG-3
+func (g *Game) TextBudgetLeft(p int) int {
+	used := 0
+	for i := len(g.Messages) - 1; i >= 0; i-- {
+		m := g.Messages[i]
+		if m.T <= g.T-g.Cfg.MessageWindowH+1e-9 {
+			break
+		}
+		if m.From == p && m.Kind == MsgText {
+			used++
+		}
+	}
+	return g.Cfg.MessageBudget - used
 }
 
 // PactByID returns a pact or nil.
@@ -94,6 +112,11 @@ func (g *Game) PactByID(id int) *Pact {
 func (g *Game) OrderPropose(p, to int, hours float64, text string) int {
 	if !g.aliveP(p) || to == p || !g.aliveP(to) || !(hours > 0) || hours > g.Cfg.MaxPactH {
 		return 0
+	}
+	for _, k := range g.Pacts { // one open proposal per pair and direction
+		if k.Status == PactProposed && k.A == p && k.B == to && g.T <= k.ProposedAt+g.Cfg.ProposalTTLH+1e-9 {
+			return 0
+		}
 	}
 	k := &Pact{ID: len(g.Pacts) + 1, A: p, B: to, Hours: hours, ProposedAt: g.T, Status: PactProposed,
 		BrokenBy: None, Withdrawn: None}
