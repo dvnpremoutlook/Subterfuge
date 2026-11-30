@@ -242,21 +242,51 @@ ten, and an optional LLM voice:
 
 ### Training
 
-Training needs no LLM. **Runs → Train** queues self-play games that run on
-every CPU core the worker has (`tideworker -train-parallel N`); nothing is
-recorded but the networks. In each game the seats are played by the current
-networks (about 70%), past versions from a league (about 15%), so they can't
-win by exploiting only themselves, and the scripted personas with
-hand-written tactics (about 15%), a fixed baseline. Reputations come from the
-last few hundred training games.
+Training needs no LLM and has no scripted players. **Runs → Train** queues
+self-play games that run on every CPU core the worker has
+(`tideworker -train-parallel N`); nothing is recorded but the networks. Each
+seat is played by the current networks (about 80%) or a past version from a
+league (about 20%), so they can't win by exploiting only themselves.
+Reputations come from the last few hundred training games.
 
-Both networks learn with PPO: every 16 games, each learning seat's decisions
-are pushed toward (or away from) its choices by how its final score compared
-with all seats' in its game, in a few clipped passes (learning rate 0.01,
-`tideworker -lr`). Every 25 updates, evaluation games play the networks'
-best choices in half the seats against the scripted baseline and against
-the untrained networks. Each version is saved in `nets`, per model; a
-restarted worker continues from the latest.
+Both networks learn with PPO and a value baseline: every 16 games, each
+decision is credited with how its seat finished against the table (in
+standard deviations) minus what a small value head expected from that
+decision's situation, so a choice made from an already-won position counts
+for less than one that turned a game around. Updates take a few clipped
+passes (learning rate 0.01, `tideworker -lr`), use every core, and run while
+the next 16 games are already being played. Every 25 updates, evaluation
+games play the networks' best choices in half the seats against the
+untrained networks and against the oldest league version. Each version is
+saved in `nets`, per model; a restarted worker continues from the latest.
+
+Speed: 96 training games with three evaluations take about 50 s on 4 cores
+(about 6,000 games an hour), and it scales with cores. A GPU doesn't help:
+the networks are tiny and most of the time is the game simulation itself.
+
+#### Training on a rented machine
+
+Training scales with CPU cores, so a cloud machine with 32–64 vCPUs (a
+compute-optimised instance, no GPU) trains many times faster. Run it with
+its own Postgres, then bring the networks home as a file, so your home
+database is never exposed:
+
+```bash
+# on the cloud machine (Go and Postgres installed, TIDE_DB set)
+go run ./cmd/tideworker -train-parallel 64 &
+psql "$TIDE_DB" -c "INSERT INTO jobs (label, params) VALUES ('training', '{\"seats\": [], \"games\": 500000, \"seed\": 1, \"train\": {}}')"
+# when done (or any time):
+go run ./cmd/tideworker -export-nets nets.json
+```
+
+```bash
+# at home, after copying nets.json over (scp)
+go run ./cmd/tideworker -import-nets nets.json
+```
+
+The import stores them as each model's next version; the next worker start
+plays with them. Run one training worker per database: each keeps its own
+copy of the networks while it trains.
 
 The **Runs** page says when the LLM is used (training: never; playing:
 only with the voice) and shows each worker's status: workers report in every

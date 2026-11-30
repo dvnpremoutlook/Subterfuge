@@ -2,6 +2,7 @@ package learner
 
 import (
 	"math"
+	"runtime"
 	"sync"
 )
 
@@ -91,23 +92,27 @@ type Metrics struct {
 	Choice    map[string][]int   `json:"choice"`    // how often each option index was chosen (diplomacy)
 	RewardStd float64            `json:"reward_std"`
 	GradNorm  float64            `json:"grad_norm"`
-	KL        float64            `json:"kl"`        // mean KL(old || new) after the update
-	ClipFrac  float64            `json:"clip_frac"` // share of steps whose ratio hit the clip
+	KL        float64            `json:"kl"`         // mean KL(old || new) after the update
+	ValueLoss float64            `json:"value_loss"` // weighted squared error of the value estimates
+	ClipFrac  float64            `json:"clip_frac"`  // share of steps whose ratio hit the clip
 	Rewards   []float64          `json:"rewards,omitempty"`
 	Eval      map[string]float64 `json:"eval,omitempty"` // set by the self-play loop
 }
 
 type sample struct {
-	st  Step
-	adv float64
-	w   float64 // 1 / steps of its seat / seats in batch
+	st Step
+	z  float64 // its seat's reward against its game's table, in standard deviations
+	w  float64 // 1 / steps of its seat / seats in batch
 }
 
-// Learn updates the network from a batch of finished games (PPO). Each
-// learning seat's advantage is its reward against all seats of its game, in
-// standard deviations; each of its decisions is pushed toward (or away from)
-// the choice it made, averaged per seat so long games don't dominate, with
-// the probability ratio to the playing network clipped for stability.
+// Learn updates the network from a batch of finished games (PPO with a
+// value baseline). Each learning seat's result is its reward against all
+// seats of its game, in standard deviations (z). Each of its decisions is
+// credited with z minus the value estimate for that decision's situation,
+// and pushed toward (or away from) the choice it made by that much, averaged
+// per seat so long games don't dominate, with the probability ratio to the
+// playing network clipped for stability. The value heads learn to predict z.
+// The gradient work runs on every CPU core.
 func (t *Trainer) Learn(games []Game) (Metrics, *Net) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -132,12 +137,12 @@ func (t *Trainer) Learn(games []Game) (Metrics, *Net) {
 			}
 			seats++
 			met.Rewards = append(met.Rewards, s.Reward)
-			adv := 0.0
+			z := 0.0
 			if sd > 1e-6 {
-				adv = math.Max(-3, math.Min(3, (s.Reward-mean)/sd))
+				z = math.Max(-3, math.Min(3, (s.Reward-mean)/sd))
 			}
 			for _, st := range s.Steps {
-				samples = append(samples, sample{st, adv, 1 / float64(len(s.Steps))})
+				samples = append(samples, sample{st, z, 1 / float64(len(s.Steps))})
 			}
 		}
 	}
@@ -152,8 +157,7 @@ func (t *Trainer) Learn(games []Game) (Metrics, *Net) {
 		samples[i].w /= float64(seats)
 	}
 	heur := t.heuristicIdx()
-	// statistics of the batch as played
-	for _, s := range samples {
+	for _, s := range samples { // statistics of the batch as played
 		name := t.Spec.Heads[s.st.Head].Name
 		met.Steps[name]++
 		if k := heur[s.st.Head]; k >= 0 && s.st.Options[s.st.Chosen][k] > 0 {
@@ -169,47 +173,88 @@ func (t *Trainer) Learn(games []Game) (Metrics, *Net) {
 	for name, k := range met.Steps {
 		met.Heuristic[name] /= float64(k)
 	}
+	H := len(n.Heads)
 	for epoch := 0; epoch < t.Cfg.Epochs; epoch++ {
-		grads := zeroLike(n)
-		clipped := 0
-		entSum := map[string]float64{}
-		for _, s := range samples {
-			hn, g := n.Heads[s.st.Head], grads[s.st.Head]
-			p, hid := hn.probs(s.st.Options)
-			ent := 0.0
-			for _, q := range p {
-				if q > 0 {
-					ent -= q * math.Log(q)
-				}
-			}
-			entSum[t.Spec.Heads[s.st.Head].Name] += ent
-			ratio := p[s.st.Chosen] / math.Max(1e-8, s.st.P)
-			active := !((s.adv > 0 && ratio > 1+t.Cfg.Clip) || (s.adv < 0 && ratio < 1-t.Cfg.Clip))
-			if !active {
-				clipped++
-			}
-			for j, x := range s.st.Options {
-				c := 0.0
-				if active { // d (ratio·A) / d score_j = ratio·A·(1[j=a] − p_j)
-					c = -p[j]
-					if j == s.st.Chosen {
-						c += 1
+		type part struct {
+			g       []*grad
+			clipped int
+			ent     map[string]float64
+			vloss   float64
+		}
+		workers := min(runtime.NumCPU(), max(1, len(samples)/64))
+		parts := make([]part, workers)
+		var wg sync.WaitGroup
+		for w := 0; w < workers; w++ {
+			wg.Add(1)
+			go func(w int) {
+				defer wg.Done()
+				pt := part{g: zeroLike(n), ent: map[string]float64{}}
+				for i := w; i < len(samples); i += workers {
+					s := samples[i]
+					h := s.st.Head
+					hn, g := n.Heads[h], pt.g[h]
+					p, hid := hn.probs(s.st.Options)
+					ent := 0.0
+					for _, q := range p {
+						if q > 0 {
+							ent -= q * math.Log(q)
+						}
 					}
-					c *= ratio * s.adv
+					pt.ent[t.Spec.Heads[h].Name] += ent
+					// value baseline (the estimate is not differentiated through the policy term)
+					vn := n.Values[h]
+					mo := meanOption(s.st.Options)
+					v, vh := vn.forward(mo)
+					adv := math.Max(-3, math.Min(3, s.z-v))
+					pt.vloss += (s.z - v) * (s.z - v) * s.w
+					pt.g[H+h].add(vn, mo, vh, 0.5*(s.z-v)*s.w) // ascent on -½(z−v)²
+					ratio := p[s.st.Chosen] / math.Max(1e-8, s.st.P)
+					active := !((adv > 0 && ratio > 1+t.Cfg.Clip) || (adv < 0 && ratio < 1-t.Cfg.Clip))
+					if !active {
+						pt.clipped++
+					}
+					for j, x := range s.st.Options {
+						c := 0.0
+						if active { // d (ratio·A) / d score_j = ratio·A·(1[j=a] − p_j)
+							c = -p[j]
+							if j == s.st.Chosen {
+								c += 1
+							}
+							c *= ratio * adv
+						}
+						if p[j] > 0 {
+							c += t.Cfg.Entropy * -p[j] * (math.Log(p[j]) + ent)
+						}
+						c *= s.w
+						if c != 0 {
+							g.add(hn, x, hid[j], c)
+						}
+					}
 				}
-				if p[j] > 0 {
-					c += t.Cfg.Entropy * -p[j] * (math.Log(p[j]) + ent)
+				parts[w] = pt
+			}(w)
+		}
+		wg.Wait()
+		grads := parts[0].g
+		clipped, vloss := 0, 0.0
+		entSum := map[string]float64{}
+		for i, pt := range parts {
+			if i > 0 {
+				for h := range grads {
+					grads[h].addAll(pt.g[h])
 				}
-				c *= s.w
-				if c != 0 {
-					g.add(hn, x, hid[j], c)
-				}
+			}
+			clipped += pt.clipped
+			vloss += pt.vloss
+			for k, v := range pt.ent {
+				entSum[k] += v
 			}
 		}
 		if epoch == 0 {
 			for name, k := range met.Steps {
 				met.Entropy[name] = entSum[name] / float64(k)
 			}
+			met.ValueLoss = vloss
 		}
 		met.ClipFrac = float64(clipped) / float64(len(samples))
 		flat := flatten(grads)
@@ -299,9 +344,26 @@ func (g *grad) add(hn *HeadNet, x, hid []float64, c float64) {
 	}
 }
 
+// addAll adds another gradient of the same head.
+func (g *grad) addAll(o *grad) {
+	for j := range g.lin {
+		g.lin[j] += o.lin[j]
+	}
+	for i := range g.w {
+		for j := range g.w[i] {
+			g.w[i][j] += o.w[i][j]
+		}
+	}
+	for i := range g.b {
+		g.b[i] += o.b[i]
+		g.out[i] += o.out[i]
+	}
+}
+
+// zeroLike makes empty gradients for every head: policy heads, then values.
 func zeroLike(n *Net) []*grad {
 	var out []*grad
-	for _, hn := range n.Heads {
+	for _, hn := range n.all() {
 		g := &grad{lin: make([]float64, hn.In), b: make([]float64, Hidden), out: make([]float64, Hidden)}
 		for i := 0; i < Hidden; i++ {
 			g.w = append(g.w, make([]float64, hn.In))
@@ -332,7 +394,7 @@ func paramPtrs(n *Net) []*float64 {
 			ps = append(ps, &xs[i])
 		}
 	}
-	for _, hn := range n.Heads {
+	for _, hn := range n.all() {
 		add(hn.Lin)
 		for _, r := range hn.W {
 			add(r)

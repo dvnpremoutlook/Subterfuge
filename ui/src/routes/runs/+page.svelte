@@ -74,7 +74,7 @@
 <div class="mb-6 grid gap-4 md:grid-cols-2">
 	<form method="POST" action="?/train" use:enhance class="card space-y-3 p-4">
 		<h2 class="font-semibold">Train</h2>
-		<p class="text-xs text-muted">Self-play against the current networks, past versions and the scripted personas, on every CPU core the worker has. Nothing is recorded but the networks; progress is on the Learning page.</p>
+		<p class="text-xs text-muted">Self-play: the current networks against themselves and past versions (no scripted players), on every CPU core the worker has. Nothing is recorded but the networks; progress is on the Learning page.</p>
 		<div class="flex flex-wrap items-end gap-3">
 			<label class="min-w-32 flex-1"><span class="label">Training games</span>
 				<input name="games" type="number" min="16" max="10000000" step="16" class="input" value={form?.train ? form.games : 20000} /></label>

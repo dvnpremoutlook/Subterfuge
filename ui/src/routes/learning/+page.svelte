@@ -43,9 +43,9 @@
 	const agreement = (list: Row[], heads: readonly (readonly [string, string])[]) =>
 		heads.map(([h, name], i) => ({ name, color: SEAT_COLORS[i], values: rolling(list, (m) => m.heuristic?.[h]) }));
 	const strength = $derived([
-		{ name: 'wins vs scripted', color: SEAT_COLORS[0], values: evals.map((r) => r.metrics.eval?.win_vs_scripted ?? null) },
-		{ name: 'score vs scripted', color: SEAT_COLORS[1], values: evals.map((r) => r.metrics.eval?.score_vs_scripted ?? null) },
-		{ name: 'wins vs untrained', color: SEAT_COLORS[2], values: evals.map((r) => r.metrics.eval?.win_vs_start ?? null) }
+		{ name: 'wins vs untrained', color: SEAT_COLORS[0], values: evals.map((r) => r.metrics.eval?.win_vs_start ?? null) },
+		{ name: 'score vs untrained', color: SEAT_COLORS[1], values: evals.map((r) => r.metrics.eval?.score_vs_start ?? null) },
+		{ name: 'wins vs earlier version', color: SEAT_COLORS[2], values: evals.map((r) => r.metrics.eval?.win_vs_past ?? null) }
 	]);
 	const betrayals = $derived([{ name: 'betrayals / game', color: SEAT_COLORS[7], values: evals.map((r) => r.metrics.eval?.betrayals_per_game ?? null) }]);
 	const betrayMax = $derived(Math.max(1, ...evals.map((r) => r.metrics.eval?.betrayals_per_game ?? 0)) * 1.1);
@@ -70,14 +70,14 @@
 			{#if t && t.status === 'running'}<div class="text-xs text-muted">training: {compact(t.games_done)} / {compact(t.games)}</div>{/if}</div>
 		<div class="card p-3"><div class="label">Tactics</div><div class="text-2xl font-semibold">v{last(tac)?.version ?? 0}</div><div class="text-xs text-muted">updated {last(tac) ? ago(last(tac)!.created_at) : '–'}</div></div>
 		<div class="card p-3"><div class="label">Diplomacy</div><div class="text-2xl font-semibold">v{last(dip)?.version ?? 0}</div><div class="text-xs text-muted">updated {last(dip) ? ago(last(dip)!.created_at) : '–'}</div></div>
-		<div class="card p-3"><div class="label">Wins vs scripted</div><div class="text-2xl font-semibold">{pct(ev?.win_vs_scripted)}</div><div class="text-xs text-muted">50% = even</div></div>
 		<div class="card p-3"><div class="label">Wins vs untrained</div><div class="text-2xl font-semibold">{pct(ev?.win_vs_start)}</div><div class="text-xs text-muted">50% = no better than the start</div></div>
+		<div class="card p-3"><div class="label">Wins vs earlier version</div><div class="text-2xl font-semibold">{pct(ev?.win_vs_past)}</div><div class="text-xs text-muted">above 50% = still improving</div></div>
 	</div>
 
 	<div class="grid gap-6 lg:grid-cols-2">
 		<section class="card min-w-0 p-4">
 			<h2 class="font-semibold">Strength</h2>
-			<p class="mb-3 text-xs text-muted">Evaluation games: the networks play their best choices in half the seats against the scripted personas with hand-written tactics, or against the untrained networks. Share of wins (and of score) taken by the networks; above 50% they're better.</p>
+			<p class="mb-3 text-xs text-muted">Evaluation games: the networks play their best choices in half the seats against the untrained networks, or against an earlier version (the oldest in the league, some hundreds of games back). Share of wins (and of score) taken by the current networks; above 50% they're better.</p>
 			{#if evals.length > 1}
 				<LineChart xs={evals.map((r) => r.games)} series={strength} xLabel="games" fmt={(v) => `${Math.round(v * 100)}%`} />
 			{:else}
@@ -86,7 +86,7 @@
 		</section>
 		<section class="card min-w-0 p-4">
 			<h2 class="font-semibold">Betrayals</h2>
-			<p class="mb-3 text-xs text-muted">Pacts the networks broke per evaluation game against the scripted personas{ev ? `; pacts signed per game: ${ev.pacts_per_game?.toFixed(1)}` : ''}.</p>
+			<p class="mb-3 text-xs text-muted">Pacts the current networks broke per evaluation game{ev ? `; pacts signed per game: ${ev.pacts_per_game?.toFixed(1)}` : ''}.</p>
 			{#if evals.length > 1}
 				<LineChart xs={evals.map((r) => r.games)} series={betrayals} xLabel="games" max={betrayMax} fmt={(v) => v.toFixed(1)} />
 			{:else}

@@ -154,3 +154,37 @@ func TestPolicyPlaysWithLearner(t *testing.T) {
 	}
 	t.Logf("steps %v heuristic %v entropy %v", m.Steps, m.Heuristic, m.Entropy)
 }
+
+// TestValueLearns: seats whose decisions show "rig" > 0 finish well; the
+// value head of that decision should learn to expect it.
+func TestValueLearns(t *testing.T) {
+	tr := NewTrainer(TacticsSpec(), nil, Config{LR: 0.02})
+	rng := rand.New(rand.NewSource(8))
+	good := [][]float64{option(map[string]float64{"rig": 1, "heuristic": 1}), option(map[string]float64{"rig": 1, "noop": 1})}
+	bad := [][]float64{option(map[string]float64{"heuristic": 1}), option(map[string]float64{"noop": 1})}
+	var first, last float64
+	for batch := 0; batch < 120; batch++ {
+		net := tr.Snapshot()
+		var seats []Seat
+		for s := 0; s < 8; s++ {
+			opts, r := bad, 0.0
+			if s%2 == 0 {
+				opts, r = good, 1.0
+			}
+			sm := &Sampler{Net: net, Rng: rng}
+			sm.Pick(policy.HeadAttack, opts)
+			seats = append(seats, Seat{Steps: sm.Steps, Reward: r})
+		}
+		m, _ := tr.Learn([]Game{{Seats: seats}})
+		if batch == 0 {
+			first = m.ValueLoss
+		}
+		last = m.ValueLoss
+	}
+	net := tr.Snapshot()
+	vGood, _ := net.Values[policy.HeadAttack].forward(meanOption(good))
+	vBad, _ := net.Values[policy.HeadAttack].forward(meanOption(bad))
+	if last > first/3 || vGood < 0.5 || vBad > -0.5 {
+		t.Fatalf("value loss %.3f -> %.3f; V(good) %.2f, V(bad) %.2f", first, last, vGood, vBad)
+	}
+}

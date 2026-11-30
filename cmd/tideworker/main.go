@@ -13,6 +13,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -47,6 +48,8 @@ func main() {
 	learn := flag.Bool("learn", true, "train the agents' networks after every played game")
 	lr := flag.Float64("lr", 0, "learning rate of both networks (default 1e-2)")
 	trainParallel := flag.Int("train-parallel", runtime.NumCPU(), "training games at once (CPU cores to use)")
+	exportNets := flag.String("export-nets", "", "write the latest networks (both models) to this JSON file and exit")
+	importNets := flag.String("import-nets", "", "store the networks from this JSON file (from -export-nets) as the latest versions and exit")
 	flag.Parse()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -56,6 +59,12 @@ func main() {
 		log.Fatal(err)
 	}
 	defer s.Close()
+	if *exportNets != "" || *importNets != "" {
+		if err := netsFile(ctx, s, *exportNets, *importNets); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if err := s.ResetStale(ctx, *name); err != nil {
 		log.Fatal(err)
 	}
@@ -369,4 +378,55 @@ func envOr(k, def string) string {
 		return v
 	}
 	return def
+}
+
+// netsFile moves trained networks between databases (train on a big cloud
+// machine, play at home): export writes both models' latest networks;
+// import stores them as each model's next version.
+func netsFile(ctx context.Context, s *pgstore.Store, export, imp string) error {
+	models := []learner.Spec{learner.TacticsSpec(), diplomat.DiplomacySpec()}
+	if export != "" {
+		out := map[string]*learner.Net{}
+		for _, m := range models {
+			n, err := s.LatestNet(ctx, m.Model)
+			if err != nil {
+				return err
+			}
+			if n == nil {
+				return fmt.Errorf("no %s network stored yet", m.Model)
+			}
+			out[m.Model] = n
+		}
+		b, _ := json.Marshal(out)
+		if err := os.WriteFile(export, b, 0o644); err != nil {
+			return err
+		}
+		log.Printf("wrote tactics v%d and diplomacy v%d (%d games trained) to %s",
+			out["tactics"].Version, out["diplomacy"].Version, out["tactics"].Games, export)
+		return nil
+	}
+	b, err := os.ReadFile(imp)
+	if err != nil {
+		return err
+	}
+	var in map[string]*learner.Net
+	if err := json.Unmarshal(b, &in); err != nil {
+		return err
+	}
+	for _, m := range models {
+		n := in[m.Model]
+		if n == nil || !n.Compatible(m) {
+			return fmt.Errorf("%s: no compatible %s network in the file", imp, m.Model)
+		}
+		v, err := s.LatestVersion(ctx, m.Model)
+		if err != nil {
+			return err
+		}
+		n.Model, n.Version = m.Model, max(v, n.Version)+1
+		if err := s.SaveNet(ctx, n, 0, &learner.Metrics{Model: m.Model, Version: n.Version, Games: n.Games}); err != nil {
+			return err
+		}
+		log.Printf("stored %s as v%d (%d games trained)", m.Model, n.Version, n.Games)
+	}
+	return nil
 }
