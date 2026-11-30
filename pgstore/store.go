@@ -254,6 +254,18 @@ type JobParams struct {
 	RL        *rl.Config `json:"rl,omitempty"`
 	RLVersion string     `json:"rl_version,omitempty"`
 	Lora      bool       `json:"lora,omitempty"`
+	// Voice has an LLM write the agents' chat (the networks decide).
+	Voice bool `json:"voice,omitempty"`
+	// Train makes this a training job: Games fast self-play games, no LLM,
+	// nothing recorded but the networks. Seats are ignored.
+	Train *TrainParams `json:"train,omitempty"`
+}
+
+// TrainParams tune a training job (zero values take the defaults).
+type TrainParams struct {
+	Batch     int `json:"batch,omitempty"`      // games per update (16)
+	EvalEvery int `json:"eval_every,omitempty"` // updates between evaluations (25)
+	EvalGames int `json:"eval_games,omitempty"` // games per evaluation (24)
 }
 
 // Job is a claimed job.

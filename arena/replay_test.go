@@ -34,7 +34,8 @@ func TestReplayMatchesOriginal(t *testing.T) {
 	}
 	for i, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			opt := Options{Trainer: learner.NewTrainer(nil, learner.Config{})}
+			opt := Options{Tactics: learner.NewTrainer(learner.TacticsSpec(), nil, learner.Config{}),
+				Diplomacy: learner.NewTrainer(diplomat.DiplomacySpec(), nil, learner.Config{}), Voice: c.url == self.URL}
 			if c.url != "" {
 				url := c.url
 				opt.LLM = func(p string) *diplomat.LLM {

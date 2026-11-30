@@ -57,7 +57,7 @@ hourly snapshots and events as JSON, for analysis outside the database.
 | `cmd/tideworker` | Runs queued jobs and streams games into Postgres |
 | `ui/` | SvelteKit + Tailwind web UI (Bun) that reads Postgres |
 | `frames/` + `cmd/tidewasm` | Frame format the UI draws; the engine compiled to WebAssembly for exact replays |
-| `learner/` | The agents' tactics network (subs, hires, rigs) and its trainer |
+| `learner/` | The agents' networks (tactics and diplomacy) and their PPO trainer |
 | `rl/` + `python/rl/` + `scripts/rl_loop.sh` | Parked: GRPO LoRA training of the LLM itself (see the end of *The ten agents*) |
 
 ## The game in brief
@@ -203,52 +203,74 @@ TIDE_TEST_DB=postgres://tide@127.0.0.1:5432/postgres go test ./pgstore
 
 ## The ten agents
 
-Every game seats the same ten agents, `agent-1` to `agent-10`. Each is one
-LLM (gpt-oss, used as-is) for diplomacy plus one shared tactics network for
-everything else:
+Every game seats the same ten agents, `agent-1` to `agent-10`, with lasting
+names and reputations. Each plays with two trained networks, shared by all
+ten, and an optional LLM voice:
 
 ```
- LLM (talks, judges)                               tactics network (learns)
- ───────────────────                               ────────────────────────
- chats with the other nine                          at every check-in decides:
- proposes / accepts / withdraws pacts               • where to send subs, or to hold
- keeps a view of each player: ─── relations ──►     • which offered specialist to hire
-   trust · fear · hostility · betray                • when and where to build a rig
-                                                    updated after every game
+ diplomacy network (learns)                      tactics network (learns)
+ ──────────────────────────                      ────────────────────────
+ each diplomacy turn:                             at every check-in:
+ • accept / reject / let offers wait              • where to send subs, or hold
+ • propose a pact (to whom, 48 h or 168 h)  ───►  • which specialist to hire
+ • keep, leave or betray each partner   relations • when and where to build a rig
+ • regard each player as friendly, neutral,
+   wary, hostile or a target
+
+ optional LLM voice: writes the chat that goes with each decision
 ```
 
-- **Relations** are the LLM's half of the bargain. On each turn it may update,
-  per player, `trust` (will they keep their word), `fear` (how likely they
-  strike soon), `hostility` (how much it wants them hurt) and `betray` (for a
-  pact partner: the fleet may attack them when it pays, which breaks the pact).
-  Relations start from reputation: trust = 1 − betray rate, fear = betray rate.
-  The network reads them as features of every option.
-- **Betrayal:** the LLM decides who may be betrayed; the network decides when
-  and where to strike. Partners are never attacked without `betray`.
-- **At most two pacts** each (rule R-PACT-5, `max_pacts`): with ten players,
-  everyone at peace with everyone is a dead end, so agents must choose allies
-  and everyone else is a target. The prompt spells out that a pact is only a
-  non-aggression promise; it gives no ore.
-- **Tactics network** (`learner/`): one small network per decision (attack,
-  rig, hire) scores every option and samples one. It starts out imitating the
-  hand-written policy, which already beats it slightly because it never skips
-  an attack at random. After each game, every agent's choices are pushed
-  toward or away from what it did, by how its final score compared with the
-  table's average (self-play policy gradient). It trains on the CPU in
-  milliseconds (learning rate 3e-3, `tideworker -lr`); each version is saved in the `nets` table, and a restarted
-  worker continues from the latest. `tideworker -learn=false` plays without
-  training.
-- **Identity:** agents have no assigned personality. Each starts as "nobody
-  yet" and, after every game, rewrites a first-person description of who it
-  is (temperament, how it treats allies and rivals, what it knows about
-  specific agents) from what happened. The next game's prompt includes it, so
-  personas emerge from experience. The latest version and its history are on
-  each agent's page; the full text is in the `identities` table.
-- **Memory** across games: reputations (`agent_profiles`), the last five
-  lessons, and the identity. Within a game: chat, pacts and relations.
+- **Diplomacy network** (`diplomat/netbrain.go`): four decision heads score
+  every option from what the agent can see (strength, distance, threats,
+  pacts, offers, reputations) and its persona. The stance it picks for each
+  player sets the relations the tactics read (trust, fear, hostility), and
+  betraying a partner lets the fleet attack them when it pays (breaking the
+  pact, which goes on the record).
+- **Tactics network** (`learner/`, `policy/`): one head per decision scores
+  every option, reading the relations as features.
+- **Personas:** agent-N has a fixed persona: 1, 5, 9 loyal; 2, 6, 10
+  opportunist; 3, 7 paranoid; 4, 8 strategist. It's an input to the diplomacy
+  network, and a fresh network imitates that scripted persona and the
+  hand-written tactics, so both start at their strength and learn from there.
+  Loyal agents lose a little reward for each pact they break.
+- **At most two pacts** each (rule R-PACT-5, `max_pacts`), so agents must
+  choose allies and everyone else is a target.
+- **LLM voice** (optional, Play → "LLM voice"): after the network decides, an
+  LLM writes up to three chat messages that go with it (it never changes a
+  decision, and keeps betrayals secret). With the voice on, agents also keep
+  a self-written identity and lessons, as before.
 
-The **Learning** page shows the network's version, how far it has moved from
-the hand-written tactics, how undecided it still is, and recent wins per agent.
+### Training
+
+Training needs no LLM. **Runs → Train** queues self-play games that run on
+every CPU core the worker has (`tideworker -train-parallel N`); nothing is
+recorded but the networks. In each game the seats are played by the current
+networks (about 70%), past versions from a league (about 15%), so they can't
+win by exploiting only themselves, and the scripted personas with
+hand-written tactics (about 15%), a fixed baseline. Reputations come from the
+last few hundred training games.
+
+Both networks learn with PPO: every 16 games, each learning seat's decisions
+are pushed toward (or away from) its choices by how its final score compared
+with all seats' in its game, in a few clipped passes (learning rate 0.01,
+`tideworker -lr`). Every 25 updates, evaluation games play the networks'
+best choices in half the seats against the scripted baseline and against
+the untrained networks. Each version is saved in `nets`, per model; a
+restarted worker continues from the latest.
+
+The **Runs** page says when the LLM is used (training: never; playing:
+only with the voice) and shows each worker's status: workers report in every
+few seconds and check their model server, and the voice option is off
+whenever no worker can reach one.
+
+Played games (**Runs → Play**) are recorded for watching, with or without the
+voice, and the networks learn from them too (`tideworker -learn=false` to
+play without learning). The **Learning** page shows the strength over
+training, betrayals per game, and how far each network has moved from where
+it started.
+
+A 4-core machine trains roughly 3,600 games an hour; a play game without the
+voice takes seconds, with the voice it depends on the model server.
 
 ### Parked: training the LLM itself
 

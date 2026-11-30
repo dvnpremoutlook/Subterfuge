@@ -19,8 +19,10 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -42,8 +44,9 @@ func main() {
 	llmURL := flag.String("llm-url", "", "OpenAI-compatible base URL for llm-* seats")
 	llmModel := flag.String("llm-model", "", "model for llm-* seats")
 	llmEffort := flag.String("llm-effort", "", "reasoning effort low|medium|high")
-	learn := flag.Bool("learn", true, "train the agents' tactics network after every game")
-	lr := flag.Float64("lr", 0, "tactics network learning rate (default 3e-3)")
+	learn := flag.Bool("learn", true, "train the agents' networks after every played game")
+	lr := flag.Float64("lr", 0, "learning rate of both networks (default 1e-2)")
+	trainParallel := flag.Int("train-parallel", runtime.NumCPU(), "training games at once (CPU cores to use)")
 	flag.Parse()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -56,16 +59,26 @@ func main() {
 	if err := s.ResetStale(ctx, *name); err != nil {
 		log.Fatal(err)
 	}
-	var trainer *learner.Trainer
-	if *learn {
-		n, err := s.LatestNet(ctx)
+	// the two networks: loaded from the latest stored versions
+	var nets trainers
+	for _, m := range []struct {
+		spec learner.Spec
+		dst  **learner.Trainer
+	}{{learner.TacticsSpec(), &nets.tac}, {diplomat.DiplomacySpec(), &nets.dip}} {
+		n, err := s.LatestNet(ctx, m.spec.Model)
 		if err != nil {
 			log.Fatal(err)
 		}
-		trainer = learner.NewTrainer(n, learner.Config{LR: *lr})
-		v := trainer.Snapshot()
-		log.Printf("tactics network v%d (%d games trained)", v.Version, v.Games)
+		if n == nil { // none stored (or only incompatible old ones): number on from the last version
+			v, _ := s.LatestVersion(ctx, m.spec.Model)
+			n = learner.New(m.spec, 1)
+			n.Version = v
+		}
+		*m.dst = learner.NewTrainer(m.spec, n, learner.Config{LR: *lr})
+		v := (*m.dst).Snapshot()
+		log.Printf("%s network v%d (%d games trained)", m.spec.Model, v.Version, v.Games)
 	}
+	nets.learn, nets.trainParallel = *learn, *trainParallel
 	mkLLM := func(persona string) *diplomat.LLM {
 		l := diplomat.NewLLM(persona)
 		if *llmURL != "" {
@@ -79,6 +92,10 @@ func main() {
 		}
 		return l
 	}
+	// heartbeat: report in, and check the LLM, so the Runs page knows when
+	// the voice can be used
+	var current atomic.Int64
+	go heartbeat(ctx, s, *name, *trainParallel, mkLLM("agent"), &current)
 	log.Printf("worker %q waiting for jobs", *name)
 	for ctx.Err() == nil {
 		j, err := s.ClaimJob(ctx, *name)
@@ -95,8 +112,14 @@ func main() {
 			}
 			continue
 		}
-		log.Printf("job %d %q: %d games of %s", j.ID, j.Label, j.Params.Games, strings.Join(j.Params.Seats, ","))
-		err = run(ctx, s, j, *parallel, mkLLM, trainer)
+		current.Store(j.ID)
+		if j.Params.Train != nil {
+			log.Printf("job %d: training, %d games", j.ID, j.Params.Games)
+			err = train(ctx, s, j, nets)
+		} else {
+			log.Printf("job %d %q: %d games of %s", j.ID, j.Label, j.Params.Games, strings.Join(j.Params.Seats, ","))
+			err = run(ctx, s, j, *parallel, mkLLM, nets)
+		}
 		if errors.Is(err, context.Canceled) {
 			// shutting down: leave the job running; ResetStale requeues it next start
 			log.Printf("job %d interrupted", j.ID)
@@ -106,11 +129,88 @@ func main() {
 			log.Printf("job %d failed: %v", j.ID, err)
 		}
 		_ = s.FinishJob(context.Background(), j.ID, err)
+		current.Store(0)
 	}
 }
 
+// heartbeat reports the worker every 5 s and checks its LLM every 15 s.
+func heartbeat(ctx context.Context, s *pgstore.Store, name string, cores int, l *diplomat.LLM, job *atomic.Int64) {
+	st := pgstore.WorkerStatus{Name: name, Cores: cores, LLMURL: l.URL, LLMModel: l.Model}
+	var lastCheck time.Time
+	for {
+		if time.Since(lastCheck) >= 15*time.Second {
+			c, cancel := context.WithTimeout(ctx, 5*time.Second)
+			err := l.Ready(c)
+			cancel()
+			st.LLMOK, st.LLMError, st.Checked, lastCheck = err == nil, "", time.Now(), time.Now()
+			if err != nil {
+				st.LLMError = err.Error()
+			}
+		}
+		st.JobID = job.Load()
+		if err := s.ReportWorker(ctx, st); err != nil && ctx.Err() == nil {
+			log.Printf("heartbeat: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(5 * time.Second):
+		}
+	}
+}
+
+type trainers struct {
+	tac, dip      *learner.Trainer
+	learn         bool // also learn from played (recorded) games
+	trainParallel int
+}
+
+// train runs a training job: fast self-play games, no LLM, nothing recorded
+// but the networks (every update) and the job's progress.
+func train(ctx context.Context, s *pgstore.Store, j *pgstore.Job, nets trainers) error {
+	p := j.Params
+	t := *p.Train
+	cfg := engine.DefaultConfig()
+	for k, v := range p.Set {
+		if err := cfg.Set(k, v); err != nil {
+			return err
+		}
+	}
+	jobCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	start := time.Now()
+	sp := &arena.SelfPlay{Games: p.Games - j.GamesDone, Parallel: nets.trainParallel, Batch: t.Batch,
+		EvalEvery: t.EvalEvery, EvalGames: t.EvalGames, Seed: p.Seed + int64(j.GamesDone), Cfg: cfg,
+		OnGame: func(int) error {
+			cancelled, err := s.JobGameDone(ctx, j.ID)
+			if cancelled {
+				cancel()
+			}
+			return err
+		},
+		OnUpdate: func(us []arena.Update, eval map[string]float64) error {
+			for _, u := range us {
+				if err := s.SaveNet(ctx, u.Net, 0, &u.Metrics); err != nil {
+					return err
+				}
+			}
+			if eval != nil {
+				log.Printf("job %d: v%d after %v: %v", j.ID, us[0].Net.Version, time.Since(start).Round(time.Second), eval)
+			}
+			return nil
+		}}
+	if sp.EvalEvery == 0 {
+		sp.EvalEvery = 25
+	}
+	err := sp.Run(jobCtx, nets.tac, nets.dip)
+	if errors.Is(err, context.Canceled) && ctx.Err() == nil {
+		return nil // the job was cancelled from the UI
+	}
+	return err
+}
+
 func run(ctx context.Context, s *pgstore.Store, j *pgstore.Job, parallel int, mkLLM func(string) *diplomat.LLM,
-	trainer *learner.Trainer) error {
+	nets trainers) error {
 	p := j.Params
 	if len(p.Seats) < 2 || len(p.Seats) > 10 {
 		return fmt.Errorf("need 2-10 seats, got %d", len(p.Seats))
@@ -119,7 +219,13 @@ func run(ctx context.Context, s *pgstore.Store, j *pgstore.Job, parallel int, mk
 		p.Games = 1
 	}
 	opt := arena.Options{LLM: mkLLM, Reflect: p.Reflect, RL: p.RL, RLVersion: p.RLVersion, LoraLoaded: p.Lora,
-		Trainer: trainer}
+		Voice: p.Voice}
+	if nets.learn {
+		opt.Tactics, opt.Diplomacy = nets.tac, nets.dip
+	} else { // play the current networks without changing them
+		opt.Tactics, opt.Diplomacy = learner.NewTrainer(nets.tac.Spec, nets.tac.Snapshot(), learner.Config{}),
+			learner.NewTrainer(nets.dip.Spec, nets.dip.Snapshot(), learner.Config{})
+	}
 	if p.Variety != nil {
 		opt.Variety = *p.Variety
 	}
@@ -150,7 +256,7 @@ func run(ctx context.Context, s *pgstore.Store, j *pgstore.Job, parallel int, mk
 	}
 	llmSeats := false
 	for _, n := range p.Seats {
-		llmSeats = llmSeats || arena.Kind(n) == "llm"
+		llmSeats = llmSeats || strings.HasPrefix(n, "llm-") || (arena.IsAgent(n) && p.Voice)
 	}
 	if llmSeats {
 		if err := waitForModel(ctx, mkLLM("strategist")); err != nil {

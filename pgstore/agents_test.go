@@ -25,22 +25,19 @@ func TestAgentsLearnAndRemember(t *testing.T) {
 			Tools    []any                            `json:"tools"`
 		}
 		_ = json.Unmarshal(body, &req)
-		if len(req.Tools) == 0 { // lesson or identity rewrite
-			text := "Keep pacts while they pay."
-			if strings.Contains(req.Messages[0].Content, "description of who you are") {
-				text = "I am " + strings.Fields(req.Messages[0].Content)[2] + " and I hold grudges."
-			}
-			json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": text}}}})
-			return
+		text := "Keep pacts while they pay."
+		switch sys := req.Messages[0].Content; {
+		case strings.Contains(sys, "description of who you are"):
+			text = "I am " + strings.Fields(sys)[2] + " and I hold grudges."
+		case strings.Contains(sys, "voice of decisions"):
+			text = `{"messages":[{"to":-1,"text":"ahoy"}]}`
 		}
-		call := map[string]any{"id": "c", "type": "function", "function": map[string]any{"name": "submit_decision",
-			"arguments": `{"relations":[{"player":0,"hostility":0.7}]}`}}
-		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]any{
-			"content": "", "tool_calls": []any{call}}}}})
+		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": text}}}})
 	}))
 	defer srv.Close()
-	tr := learner.NewTrainer(nil, learner.Config{})
-	r := arena.New(arena.Options{Reflect: true, Trainer: tr, LLM: func(p string) *diplomat.LLM {
+	tac := learner.NewTrainer(learner.TacticsSpec(), nil, learner.Config{})
+	dip := learner.NewTrainer(diplomat.DiplomacySpec(), nil, learner.Config{})
+	r := arena.New(arena.Options{Reflect: true, Tactics: tac, Diplomacy: dip, Voice: true, LLM: func(p string) *diplomat.LLM {
 		l := diplomat.NewLLM(p)
 		l.URL, l.Timeout = srv.URL+"/v1", 5*time.Second
 		return l
@@ -51,16 +48,18 @@ func TestAgentsLearnAndRemember(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	var versions, withData int
-	if err := s.Pool.QueryRow(ctx, `SELECT count(*), count(data) FROM nets`).Scan(&versions, &withData); err != nil {
-		t.Fatal(err)
-	}
-	if versions != 2 || withData != 1 {
-		t.Fatalf("nets: %d versions, %d with weights; want 2 and 1 (only the latest)", versions, withData)
-	}
-	n, err := s.LatestNet(ctx)
-	if err != nil || n == nil || n.Version != 2 || n.Games != 2 || !n.Compatible() {
-		t.Fatalf("latest net: %+v %v", n, err)
+	for _, spec := range []learner.Spec{learner.TacticsSpec(), diplomat.DiplomacySpec()} {
+		var versions, withData int
+		if err := s.Pool.QueryRow(ctx, `SELECT count(*), count(data) FROM nets WHERE model = $1`, spec.Model).Scan(&versions, &withData); err != nil {
+			t.Fatal(err)
+		}
+		if versions != 2 || withData != 1 {
+			t.Fatalf("%s: %d versions, %d with weights; want 2 and 1 (only the latest)", spec.Model, versions, withData)
+		}
+		n, err := s.LatestNet(ctx, spec.Model)
+		if err != nil || n == nil || n.Version != 2 || n.Games != 2 || !n.Compatible(spec) {
+			t.Fatalf("latest %s net: %+v %v", spec.Model, n, err)
+		}
 	}
 	mem, err := s.Memory(ctx)
 	if err != nil {

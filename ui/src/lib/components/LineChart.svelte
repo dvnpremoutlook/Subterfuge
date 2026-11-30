@@ -15,7 +15,7 @@
 	let hover = $state<number | null>(null);
 	const H = 220,
 		L = 40,
-		R = 96,
+		R = $derived(Math.min(170, Math.max(60, 12 + 6.2 * Math.max(0, ...series.map((x) => x.name.length))))),
 		T = 12,
 		B = 28;
 	const x = (i: number) => L + (xs.length <= 1 ? 0 : (i / (xs.length - 1)) * (width - L - R));
