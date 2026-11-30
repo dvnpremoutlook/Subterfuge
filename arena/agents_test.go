@@ -162,7 +162,7 @@ func TestSelfPlayTrainsAndEvaluates(t *testing.T) {
 	if updates != 2 || games != 16 {
 		t.Fatalf("%d updates, %d games", updates, games)
 	}
-	for _, k := range []string{"win_vs_start", "score_vs_start", "win_vs_past", "score_vs_past", "pacts_per_game", "agent_win/agent-3", "betray/agent-3", "games/agent-1"} {
+	for _, k := range []string{"win_vs_start", "score_vs_start", "win_vs_past", "score_vs_past", "pacts_per_game", "agent_win/agent-3", "betray/agent-3", "games/agent-1", "win_vs_run_start"} {
 		if _, ok := eval[k]; !ok {
 			t.Fatalf("evaluation missing %s: %v", k, eval)
 		}

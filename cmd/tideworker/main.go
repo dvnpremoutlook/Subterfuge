@@ -71,7 +71,8 @@ func main() {
 	}
 	// every agent's own networks, from their latest stored versions; an agent
 	// without its own yet starts from the shared networks trained before
-	// agents had their own (or fresh ones)
+	// agents had their own, or fresh ones. A stored network made for other
+	// inputs (an older spec revision) starts over, keeping its version count.
 	var nets trainers
 	nets.agents = map[string]*arena.Brains{}
 	for _, agent := range arena.AgentNames() {
@@ -87,11 +88,12 @@ func main() {
 				if err != nil {
 					log.Fatal(err)
 				}
-				if shared != nil && shared.Compatible(spec) {
+				switch {
+				case n == nil && shared != nil && shared.Compatible(spec):
 					n = shared.Clone()
 					n.Model, n.Version = own.Model, 0
-				} else {
-					n = nil
+				case n != nil:
+					log.Printf("%s: stored network is for older inputs; starting it fresh (versions continue from v%d)", own.Model, n.Version)
 				}
 			}
 			pair[i] = n
@@ -230,8 +232,8 @@ func train(ctx context.Context, s *pgstore.Store, j *pgstore.Job, nets trainers)
 				if v, ok := eval["win_vs_past"]; ok {
 					past = fmt.Sprintf("%.0f%%", 100*v)
 				}
-				log.Printf("job %d: after %v: wins vs untrained %.0f%%, vs earlier versions %s", j.ID,
-					time.Since(start).Round(time.Second), 100*eval["win_vs_start"], past)
+				log.Printf("job %d: after %v: wins vs untrained %.0f%%, vs this run's start %.0f%%, vs earlier versions %s", j.ID,
+					time.Since(start).Round(time.Second), 100*eval["win_vs_start"], 100*eval["win_vs_run_start"], past)
 			}
 			return nil
 		}}

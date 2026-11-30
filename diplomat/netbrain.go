@@ -59,7 +59,9 @@ func DiplomacySpec() learner.Spec {
 	for _, s := range Stances {
 		stance = append(stance, "s_"+s.Name)
 	}
-	return learner.Spec{Model: "diplomacy", Init: map[string]float64{"heuristic": 3}, Heads: []learner.HeadDef{
+	// Rev 1: the last four player features are the agent's own record
+	// (me_known, me_betray, me_reliable, me_accept), no longer a persona label.
+	return learner.Spec{Model: "diplomacy", Rev: 1, Init: map[string]float64{"heuristic": 3}, Heads: []learner.HeadDef{
 		{Name: "answer", Features: withOpts("o_accept", "o_reject", "o_wait", "hours/168")},
 		{Name: "propose", Features: withOpts("o_none", "hours/168")},
 		{Name: "partner", Features: withOpts("o_keep", "o_withdraw", "o_betray", "notice_given", "ends_in/48")},

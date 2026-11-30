@@ -152,11 +152,12 @@ const (
 	seatCurrent = iota
 	seatLeague  // a past version of the agent's networks
 	seatStart   // fresh, untrained networks (evaluation only)
+	seatFirst   // the networks as this run started (evaluation only)
 )
 
 // buildSeats makes agent-1 … agent-N seats of the given kinds, each with its
 // own networks.
-func buildSeats(kinds []int, cur, start nets, league []nets, mem diplomat.ProfileSource, rng *rand.Rand,
+func buildSeats(kinds []int, cur, start, first nets, league []nets, mem diplomat.ProfileSource, rng *rand.Rand,
 	seed int64, greedy bool) []engine.Bot {
 	var seats []engine.Bot
 	for i, k := range kinds {
@@ -170,6 +171,8 @@ func buildSeats(kinds []int, cur, start nets, league []nets, mem diplomat.Profil
 			n = league[rng.Intn(len(league))][name]
 		case seatStart:
 			n = start[name]
+		case seatFirst:
+			n = first[name]
 		}
 		AttachNets(a, n.tac, n.dip, seed*31+int64(i), k == seatCurrent && !greedy)
 		if greedy {
@@ -199,10 +202,10 @@ type played struct {
 	kinds []int
 }
 
-func (sp *SelfPlay) play(kinds []int, cur, start nets, league []nets, mem diplomat.ProfileSource, seed int64,
+func (sp *SelfPlay) play(kinds []int, cur, start, first nets, league []nets, mem diplomat.ProfileSource, seed int64,
 	greedy bool) played {
 	rng := rand.New(rand.NewSource(seed))
-	seats := buildSeats(kinds, cur, start, league, mem, rng, seed, greedy)
+	seats := buildSeats(kinds, cur, start, first, league, mem, rng, seed, greedy)
 	var cfg *engine.Config
 	if sp.Cfg != nil {
 		c := *sp.Cfg
@@ -218,6 +221,7 @@ func (sp *SelfPlay) Run(ctx context.Context, brains map[string]*Brains) error {
 	sp.defaults()
 	mem := &rolling{}
 	start := freshAll()
+	first := snapshotAll(brains) // where this run started, to measure it by
 	var (
 		leagueMu sync.Mutex
 		league   []nets
@@ -256,7 +260,7 @@ func (sp *SelfPlay) Run(ctx context.Context, brains map[string]*Brains) error {
 								kinds[s] = seatLeague
 							}
 						}
-						results[i] = sp.play(kinds, cur, start, lg, snap, seed, false)
+						results[i] = sp.play(kinds, cur, start, first, lg, snap, seed, false)
 					}
 				}()
 			}
@@ -304,7 +308,7 @@ func (sp *SelfPlay) Run(ctx context.Context, brains map[string]*Brains) error {
 		var eval map[string]float64
 		if sp.EvalEvery > 0 && updates%sp.EvalEvery == 0 {
 			snap := mem.snapshot()
-			eval = sp.Evaluate(ctx, snapshotAll(brains), start, leagueNow(), snap, rng.Int63())
+			eval = sp.Evaluate(ctx, snapshotAll(brains), start, first, leagueNow(), snap, rng.Int63())
 			Behaviour(eval, snap)
 		}
 		if sp.OnUpdate != nil {
@@ -321,15 +325,23 @@ func (sp *SelfPlay) Run(ctx context.Context, brains map[string]*Brains) error {
 // share of wins and score: the untrained networks ("start") and a mix of
 // the agents' own earlier versions from the league ("past", each seat a
 // random one of up to 8 past versions, some hundreds to thousands of games
-// back). 1/2 is even; above it the current networks are better. It also
+// back), plus the networks as this run started ("run_start": the clearest
+// sign of slow progress, since league versions are close to the current
+// ones). 1/2 is even; above it the current networks are better. It also
 // counts pacts and betrayals, and each agent's share of wins as current.
-func (sp *SelfPlay) Evaluate(ctx context.Context, cur, start nets, league []nets, mem diplomat.ProfileSource, seed int64) map[string]float64 {
+func (sp *SelfPlay) Evaluate(ctx context.Context, cur, start, first nets, league []nets, mem diplomat.ProfileSource, seed int64) map[string]float64 {
 	sp.defaults()
 	out := map[string]float64{}
 	opps := []struct {
 		name string
 		kind int
 	}{{"start", seatStart}}
+	if first != nil {
+		opps = append(opps, struct {
+			name string
+			kind int
+		}{"run_start", seatFirst})
+	}
 	if len(league) > 0 {
 		opps = append(opps, struct {
 			name string
@@ -355,7 +367,7 @@ func (sp *SelfPlay) Evaluate(ctx context.Context, cur, start nets, league []nets
 							kinds[s] = opp.kind
 						}
 					}
-					res[i] = sp.play(kinds, cur, start, league, mem, seed+int64(i), true)
+					res[i] = sp.play(kinds, cur, start, first, league, mem, seed+int64(i), true)
 				}
 			}()
 		}
