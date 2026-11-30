@@ -229,6 +229,25 @@ its own seat, so the agents can grow apart; plus an optional LLM voice:
   pact, which goes on the record).
 - **Tactics network** (`learner/`, `policy/`): one head per decision scores
   every option, reading the relations as features.
+- **Specialists** (`policy/specs.go`): specialists travel. When an agent
+  launches an attack or sends crew between its ports, its tactics network's
+  escort head decides, for each specialist at that port that could gain
+  anything by going, whether it goes along or stays (never the Commodore, a
+  captive, or one already leaving). Economy specialists idle where they don't
+  work (shipwright off a shipyard, assayer off a rig, recruiter off a
+  reactor or rig) are offered a move to the nearest safe port where they do.
+  The hire head sees each offer in context: copies already owned, whether it
+  stacks, whether it could work now, matching ports, its role, threat, crew
+  cap, and combat specialists seen with enemies. Both start from hints (send
+  combat and attacking specialists with sound attacks; hire what can work,
+  combat specialists under attack). Nothing about specialists is rewarded:
+  the reward is still the finishing place. Checks record specialists sent,
+  attacks carrying one, moves, captures and hires by kind, shown in the
+  Learning page's Specialists panel.
+  This added the escort head and hire inputs (tactics revision 1). Stored
+  revision-0 tactics networks migrate: every weight carries over by feature
+  name, so attack and rig choices are exactly as before, and the new inputs
+  start at zero weight.
 - **Personas come from behaviour:** no agent is assigned one. Each agent's
   persona is read from its recent games (`diplomat.PersonaOf`): it breaks a
   pact in 40%+ of games → opportunist; keeps 75%+ of its pacts and rarely

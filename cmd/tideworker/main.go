@@ -71,8 +71,9 @@ func main() {
 	}
 	// every agent's own networks, from their latest stored versions; an agent
 	// without its own yet starts from the shared networks trained before
-	// agents had their own, or fresh ones. A stored network made for other
-	// inputs (an older spec revision) starts over, keeping its version count.
+	// agents had their own, or fresh ones. A stored network of an earlier
+	// spec revision is migrated when the spec allows it (weights carried over
+	// by feature name), else starts over; either way its version count goes on.
 	var nets trainers
 	nets.agents = map[string]*arena.Brains{}
 	for _, agent := range arena.AgentNames() {
@@ -92,6 +93,8 @@ func main() {
 				case n == nil && shared != nil && shared.Compatible(spec):
 					n = shared.Clone()
 					n.Model, n.Version = own.Model, 0
+				case own.CanUpgrade(n):
+					log.Printf("%s: stored network is an earlier revision; migrating its weights (v%d)", own.Model, n.Version)
 				case n != nil:
 					log.Printf("%s: stored network is for older inputs; starting it fresh (versions continue from v%d)", own.Model, n.Version)
 				}
@@ -451,6 +454,9 @@ func netsFile(ctx context.Context, s *pgstore.Store, export, imp string) error {
 	}
 	for _, m := range models {
 		n := in[m.Model]
+		if up, ok := m.Upgrade(n, 1); n != nil && ok {
+			n = up
+		}
 		if n == nil || !n.Compatible(m) {
 			return fmt.Errorf("%s: no compatible %s network in the file", imp, m.Model)
 		}

@@ -225,12 +225,79 @@ func TestRevisionStartsOver(t *testing.T) {
 	old := New(TacticsSpec(), 1)
 	old.Version = 40
 	spec := TacticsSpec()
-	spec.Rev = 1
+	spec.Rev, spec.From = 9, nil
 	if old.Compatible(spec) {
-		t.Fatal("a network of revision 0 should not fit revision 1")
+		t.Fatal("a network of another revision should not fit")
 	}
 	n := NewTrainer(spec, old, Config{}).Snapshot()
-	if n.Rev != 1 || n.Version != 40 || !n.Compatible(spec) {
+	if n.Rev != 9 || n.Version != 40 || !n.Compatible(spec) {
 		t.Fatalf("got rev %d version %d", n.Rev, n.Version)
+	}
+}
+
+// TestMigrateTacticsV0: a trained revision-0 tactics network keeps its
+// weights: attack and rig score every option exactly as before, the hire
+// head as before on the old features, and the new escort head follows its hint.
+func TestMigrateTacticsV0(t *testing.T) {
+	spec := TacticsSpec().ForAgent("agent-2")
+	v0 := spec.From[0]
+	old := New(v0, 3)
+	rng := rand.New(rand.NewSource(9))
+	for _, hn := range old.all() { // pretend it was trained
+		for i := range hn.Out {
+			hn.Out[i], hn.B[i] = rng.NormFloat64(), rng.NormFloat64()
+		}
+		for j := range hn.Lin {
+			hn.Lin[j] = rng.NormFloat64()
+		}
+	}
+	old.Version, old.Games = 625, 66191
+	if !spec.CanUpgrade(old) || old.Compatible(spec) {
+		t.Fatal("revision-0 network should be upgradable, not compatible")
+	}
+	tr := NewTrainer(spec, old, Config{})
+	n := tr.Snapshot()
+	if n.Version != 625 || n.Games != 66191 || n.Rev != 1 || !n.Compatible(spec) {
+		t.Fatalf("migrated net v%d games %d rev %d", n.Version, n.Games, n.Rev)
+	}
+	opts := func(nf int) [][]float64 {
+		var out [][]float64
+		for k := 0; k < 4; k++ {
+			x := make([]float64, nf)
+			for j := range x {
+				x[j] = rng.Float64()
+			}
+			out = append(out, x)
+		}
+		return out
+	}
+	for _, h := range []policy.Head{policy.HeadAttack, policy.HeadRig} {
+		o := opts(policy.FeatureCount(h))
+		a, b := old.Probs(int(h), o), n.Probs(int(h), o)
+		for i := range a {
+			if math.Abs(a[i]-b[i]) > 1e-12 {
+				t.Fatalf("%s changed: %v vs %v", policy.HeadNames[h], a, b)
+			}
+		}
+	}
+	// hire: old features in the same place, new ones appended; with the new
+	// ones set, scores still match (their weights start at zero)
+	o := opts(policy.FeatureCount(policy.HeadHire))
+	var o0 [][]float64
+	for _, x := range o {
+		o0 = append(o0, x[:len(policy.HireFeatureNamesV0)])
+	}
+	a, b := old.Probs(int(policy.HeadHire), o0), n.Probs(int(policy.HeadHire), o)
+	for i := range a {
+		if math.Abs(a[i]-b[i]) > 1e-12 {
+			t.Fatalf("hire changed: %v vs %v", a, b)
+		}
+	}
+	// escort is new and imitates its hint
+	go1 := make([]float64, policy.FeatureCount(policy.HeadEscort))
+	stay := make([]float64, len(go1))
+	go1[0], go1[1], go1[3], stay[0], stay[2] = 1, 1, 1, 1, 1
+	if p := n.Probs(int(policy.HeadEscort), [][]float64{go1, stay}); p[0] < 0.9 {
+		t.Fatalf("fresh escort head should follow its hint: %v", p)
 	}
 }
