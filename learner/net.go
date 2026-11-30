@@ -1,15 +1,16 @@
-// Package learner is the trained tactics network: it makes the policy's
-// attack, rig and hire choices (policy.Learner) and learns from finished
-// games by policy gradient. It is small and pure Go, so it trains on the CPU
-// between games while the GPU serves the diplomacy LLM.
+// Package learner holds the agents' trained networks and their trainer. Two
+// models use it: tactics (attack, rig and hire choices, policy.Learner) and
+// diplomacy (pacts, betrayals and how to regard each player, in package
+// diplomat). Both are small and pure Go, so they train on the CPU, and both
+// learn by self-play policy gradient (PPO) from finished games.
 //
-// Each head scores every option with
+// A model is a set of decision heads. Each head scores every option with
 //
 //	score(x) = lin·x + out·tanh(W·x + b)
 //
-// and picks by softmax sampling. A fresh network has lin set to follow the
-// hand-written policy (its "heuristic" feature) and out = 0, so it starts at
-// heuristic strength and learns corrections from there.
+// and picks by softmax sampling. A fresh network has lin set to follow a
+// hand-written reference (each head's "heuristic" feature) and out = 0, so it
+// starts at the reference's strength and learns corrections from there.
 package learner
 
 import (
@@ -23,6 +24,30 @@ import (
 // Hidden is the hidden layer width.
 const Hidden = 32
 
+// HeadDef names a decision head and its option features.
+type HeadDef struct {
+	Name     string   `json:"name"`
+	Features []string `json:"features"`
+}
+
+// Spec defines a model: its name and its heads, by head index.
+type Spec struct {
+	Model string
+	Heads []HeadDef
+	// Init are starting linear weights by feature name, applied in every head
+	// that has the feature ("heuristic" defaults to 3).
+	Init map[string]float64
+}
+
+// TacticsSpec is the tactics model (heads indexed by policy.Head).
+func TacticsSpec() Spec {
+	s := Spec{Model: "tactics", Init: map[string]float64{"heuristic": 3, "hostility": 1}}
+	for h := policy.Head(0); h < policy.NumHeads; h++ {
+		s.Heads = append(s.Heads, HeadDef{Name: policy.HeadNames[h], Features: policy.FeatureNamesOf(h)})
+	}
+	return s
+}
+
 // HeadNet is one decision head.
 type HeadNet struct {
 	In  int         `json:"in"`
@@ -32,19 +57,24 @@ type HeadNet struct {
 	Out []float64   `json:"out"` // [Hidden]
 }
 
-// Net is every head, by policy.Head.
+// Net is one model's weights.
 type Net struct {
+	Model   string     `json:"model"`
 	Version int        `json:"version"`
 	Games   int        `json:"games"` // games trained on so far
 	Heads   []*HeadNet `json:"heads"`
 }
 
-// New returns a network that starts by imitating the heuristic.
-func New(seed int64) *Net {
+// New returns a fresh network for spec that imitates its reference.
+func New(spec Spec, seed int64) *Net {
 	rng := rand.New(rand.NewSource(seed))
-	n := &Net{}
-	for h := policy.Head(0); h < policy.NumHeads; h++ {
-		in := policy.FeatureCount(h)
+	n := &Net{Model: spec.Model}
+	init := spec.Init
+	if init == nil {
+		init = map[string]float64{"heuristic": 3}
+	}
+	for _, hd := range spec.Heads {
+		in := len(hd.Features)
 		hn := &HeadNet{In: in, Lin: make([]float64, in), B: make([]float64, Hidden), Out: make([]float64, Hidden)}
 		for i := 0; i < Hidden; i++ {
 			row := make([]float64, in)
@@ -53,13 +83,9 @@ func New(seed int64) *Net {
 			}
 			hn.W = append(hn.W, row)
 		}
-		names := policy.FeatureNamesOf(h)
-		for j, name := range names {
-			switch name {
-			case "heuristic":
-				hn.Lin[j] = 3 // ~80-90% the heuristic's choice at first
-			case "hostility":
-				hn.Lin[j] = 1 // the diplomat's hostility counts from the start
+		for j, name := range hd.Features {
+			if w, ok := init[name]; ok {
+				hn.Lin[j] = w
 			}
 		}
 		n.Heads = append(n.Heads, hn)
@@ -75,14 +101,14 @@ func (n *Net) Clone() *Net {
 	return &c
 }
 
-// Compatible reports whether the network matches the current feature sets
-// (a stored network from older code is not).
-func (n *Net) Compatible() bool {
-	if len(n.Heads) != int(policy.NumHeads) {
+// Compatible reports whether the network matches spec's heads and features
+// (a stored network from older code may not).
+func (n *Net) Compatible(spec Spec) bool {
+	if n.Model != "" && n.Model != spec.Model || len(n.Heads) != len(spec.Heads) {
 		return false
 	}
 	for h, hn := range n.Heads {
-		if hn.In != policy.FeatureCount(policy.Head(h)) || len(hn.W) != Hidden {
+		if hn.In != len(spec.Heads[h].Features) || len(hn.W) != Hidden {
 			return false
 		}
 	}
@@ -127,30 +153,41 @@ func (hn *HeadNet) probs(opts [][]float64) ([]float64, [][]float64) {
 	return scores, hidden
 }
 
+// Probs is the softmax over options for head h (for tests and tools).
+func (n *Net) Probs(h int, opts [][]float64) []float64 {
+	p, _ := n.Heads[h].probs(opts)
+	return p
+}
+
 // Step is one recorded decision.
 type Step struct {
-	Head    policy.Head
+	Head    int
 	Options [][]float64
 	Chosen  int
+	P       float64 // probability of the chosen option when it was played
 }
 
 // Sampler plays one seat with a (frozen) network and records its decisions.
-// It implements policy.Learner.
+// It implements policy.Learner; other models call PickHead.
 type Sampler struct {
 	Net   *Net
 	Rng   *rand.Rand
 	Steps []Step
 	// Greedy takes the most likely option instead of sampling (evaluation).
 	Greedy bool
+	// NoRecord plays without keeping steps (opponents in training).
+	NoRecord bool
 }
 
 // Pick implements policy.Learner.
-func (s *Sampler) Pick(h policy.Head, opts [][]float64) int {
+func (s *Sampler) Pick(h policy.Head, opts [][]float64) int { return s.PickHead(int(h), opts) }
+
+// PickHead chooses one option with head h.
+func (s *Sampler) PickHead(h int, opts [][]float64) int {
 	if len(opts) == 0 {
 		return -1
 	}
-	hn := s.Net.Heads[h]
-	p, _ := hn.probs(opts)
+	p, _ := s.Net.Heads[h].probs(opts)
 	i := 0
 	if s.Greedy {
 		for j := range p {
@@ -166,8 +203,8 @@ func (s *Sampler) Pick(h policy.Head, opts [][]float64) int {
 			}
 		}
 	}
-	if len(opts) > 1 { // single-option "decisions" teach nothing
-		s.Steps = append(s.Steps, Step{Head: h, Options: opts, Chosen: i})
+	if len(opts) > 1 && !s.NoRecord && !s.Greedy { // single-option "decisions" teach nothing
+		s.Steps = append(s.Steps, Step{Head: h, Options: opts, Chosen: i, P: p[i]})
 	}
 	return i
 }

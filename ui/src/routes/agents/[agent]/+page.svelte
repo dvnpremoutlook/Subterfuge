@@ -1,7 +1,7 @@
 <script lang="ts">
 	import WinRateChart from '$lib/components/WinRateChart.svelte';
 	import { compact, pct, secs } from '$lib/format';
-	import { kindOf } from '$lib/seats';
+	import { agentPersona, kindOf } from '$lib/seats';
 
 	let { data } = $props();
 	const p = $derived(data.profile);
@@ -21,6 +21,7 @@
 	<a href="/agents" class="text-sm text-muted hover:text-ink">← Agents</a>
 	<h1 class="text-xl font-semibold">{data.agent}</h1>
 	<span class="rounded bg-raised px-2 py-0.5 text-xs text-muted">{kindOf(data.agent)}</span>
+	{#if agentPersona(data.agent)}<span class="rounded bg-raised px-2 py-0.5 text-xs text-muted" title="The style its diplomacy network started from">{agentPersona(data.agent)} persona</span>{/if}
 	<a href="/games?agent={encodeURIComponent(data.agent)}" class="ml-auto text-sm text-accent hover:underline">All games →</a>
 </div>
 

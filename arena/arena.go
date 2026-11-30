@@ -5,6 +5,7 @@ package arena
 
 import (
 	"fmt"
+	"math"
 	"math/rand"
 	"sort"
 	"strconv"
@@ -42,10 +43,23 @@ type Options struct {
 	// then play with it switched off, every other llm-* seat with it on.
 	LoraLoaded bool
 
-	// Trainer is the tactics network agent-N seats play with: each game
-	// plays a snapshot (sampling, so it explores) and Learn updates it.
-	// nil = a fresh, untrained network.
-	Trainer *learner.Trainer
+	// Tactics and Diplomacy are the two networks agent-N seats play with:
+	// each game plays snapshots (sampling, so it explores) and Learn updates
+	// them. nil = a fresh, untrained network that is not trained.
+	Tactics   *learner.Trainer
+	Diplomacy *learner.Trainer
+	// Voice has an LLM write agent-N's chat from the diplomacy network's
+	// decisions (and rewrite its identity after a game, with Reflect).
+	// Without it, agents only act: pacts, answers, betrayals, no text.
+	Voice bool
+}
+
+// AgentPersona is the fixed style of agent-N: the scripted persona its
+// diplomacy starts from and that it is told it has (an input to the network).
+func AgentPersona(name string) string {
+	n, _ := strconv.Atoi(strings.TrimPrefix(name, "agent-"))
+	ps := diplomat.PersonaNames()
+	return ps[(max(1, n)-1)%len(ps)]
 }
 
 // Agents is how many self-made agents (agent-1 … agent-N) exist.
@@ -191,23 +205,56 @@ func (r *Roster) Bot(name string) (engine.Bot, error) {
 	return a, nil
 }
 
-// agent builds a self-made LLM agent whose tactics are the learned network
-// (the network is attached per game in Setup).
+// agent builds agent-N: the diplomacy network (optionally voiced by an LLM)
+// and the tactics network, attached per game in Setup.
 func (r *Roster) agent(name string) *diplomat.Agent {
 	o := r.Opt
 	mem := o.Memory
 	if mem == nil && o.Store != nil {
 		mem = o.Store
 	}
-	mk := o.LLM
-	if mk == nil {
-		mk = diplomat.NewLLM
+	persona := AgentPersona(name)
+	var brain diplomat.Brain = diplomat.NewNetBrain(persona, nil)
+	if o.Voice {
+		mk := o.LLM
+		if mk == nil {
+			mk = diplomat.NewLLM
+		}
+		brain = &diplomat.Voiced{Inner: brain, LLM: mk("agent")}
 	}
-	p := policy.New(policy.DefaultGenome())
-	a := diplomat.NewAgent(name, "", mk("agent"), p, nil, mem)
+	a := diplomat.NewAgent(name, persona, brain, policy.New(policy.DefaultGenome()), nil, mem)
 	a.SelfMade = true
-	a.Fallback = diplomat.NewScripted("strategist", 0) // only when the LLM fails
 	return a
+}
+
+// netBrain finds the diplomacy network brain inside an agent, if any.
+func netBrain(a *diplomat.Agent) *diplomat.NetBrain {
+	switch b := a.Brain.(type) {
+	case *diplomat.NetBrain:
+		return b
+	case *diplomat.Voiced:
+		nb, _ := b.Inner.(*diplomat.NetBrain)
+		return nb
+	}
+	return nil
+}
+
+// AttachNets gives an agent seat its two networks for one game. record
+// keeps its decisions for training.
+func AttachNets(a *diplomat.Agent, tac, dip *learner.Net, seed int64, record bool) {
+	if p, ok := a.Tactics.(*policy.Policy); ok && tac != nil {
+		p.Learner = &learner.Sampler{Net: tac, Rng: rand.New(rand.NewSource(seed)), NoRecord: !record}
+	}
+	if nb := netBrain(a); nb != nil && dip != nil {
+		nb.Net = &learner.Sampler{Net: dip, Rng: rand.New(rand.NewSource(seed ^ 0x5eed)), NoRecord: !record}
+	}
+}
+
+func snapshot(t *learner.Trainer, spec learner.Spec) *learner.Net {
+	if t != nil {
+		return t.Snapshot()
+	}
+	return learner.New(spec, 1)
 }
 
 // Setup builds a game between the named seats without running it.
@@ -221,22 +268,16 @@ func (r *Roster) Setup(names []string, seed int64, cfg *engine.Config) (*engine.
 		seats = append(seats, b)
 	}
 	g := engine.New(seats, seed, cfg, names)
-	var net *learner.Net
-	for i, b := range seats { // agent seats share one snapshot of the tactics network
+	var tac, dip *learner.Net
+	for i, b := range seats { // agent seats share one snapshot of each network
 		a, ok := b.(*diplomat.Agent)
-		if !ok || !a.SelfMade {
+		if !ok || netBrain(a) == nil {
 			continue
 		}
-		if p, ok := a.Tactics.(*policy.Policy); ok {
-			if net == nil {
-				if r.Opt.Trainer != nil {
-					net = r.Opt.Trainer.Snapshot()
-				} else {
-					net = learner.New(1)
-				}
-			}
-			p.Learner = &learner.Sampler{Net: net, Rng: rand.New(rand.NewSource(seed*7919 + int64(i)))}
+		if tac == nil {
+			tac, dip = snapshot(r.Opt.Tactics, learner.TacticsSpec()), snapshot(r.Opt.Diplomacy, diplomat.DiplomacySpec())
 		}
+		AttachNets(a, tac, dip, seed*7919+int64(i), r.Opt.Tactics != nil || r.Opt.Diplomacy != nil)
 	}
 	for _, b := range seats { // RL brains copy the live game for playouts
 		if a, ok := b.(*diplomat.Agent); ok {
@@ -264,30 +305,75 @@ func (r *Roster) StandIn(seatName string) engine.Bot {
 	return b
 }
 
-// Learn trains the tactics network on a finished game: every agent seat's
-// decisions, rewarded by its final score. It returns the update's metrics
-// and the network after it, or nils when there is no trainer or agent seat.
-func (r *Roster) Learn(g *engine.Game, seats []engine.Bot) (*learner.Metrics, *learner.Net) {
-	if r.Opt.Trainer == nil || g.Result == nil {
-		return nil, nil
+// Update is one model's training step after a game.
+type Update struct {
+	Metrics learner.Metrics
+	Net     *learner.Net
+}
+
+// Reward is a seat's training reward: its final score (1 for a win, else up
+// to 0.5 for ore and survival), minus 0.05 per pact a loyal agent broke, so
+// the loyal persona stays loyal unless betrayal clearly pays.
+func Reward(g *engine.Game, seat int) float64 {
+	r := policy.Score(g.Result, seat, g.Cfg.VictoryOre)
+	if AgentPersona(g.Players[seat].Name) == "loyal" && IsAgent(g.Players[seat].Name) {
+		n := 0
+		for _, k := range g.Pacts {
+			if k.Status == engine.PactBroken && k.BrokenBy == seat {
+				n++
+			}
+		}
+		r -= math.Min(0.2, 0.05*float64(n))
 	}
-	var ss []learner.Seat
+	return r
+}
+
+// LearnGames turns a finished game into training data for each model: every
+// recording agent seat's decisions, judged against all seats' rewards.
+func LearnGames(g *engine.Game, seats []engine.Bot) (tac, dip learner.Game) {
+	var all []float64
+	for i := range seats {
+		all = append(all, Reward(g, i))
+	}
+	tac.Rewards, dip.Rewards = all, all
 	for i, b := range seats {
 		a, ok := b.(*diplomat.Agent)
-		if !ok || !a.SelfMade {
+		if !ok {
 			continue
 		}
 		if p, ok := a.Tactics.(*policy.Policy); ok {
-			if sm, ok := p.Learner.(*learner.Sampler); ok {
-				ss = append(ss, learner.Seat{Steps: sm.Steps, Reward: policy.Score(g.Result, i, g.Cfg.VictoryOre)})
+			if sm, ok := p.Learner.(*learner.Sampler); ok && !sm.NoRecord {
+				tac.Seats = append(tac.Seats, learner.Seat{Steps: sm.Steps, Reward: all[i]})
+			}
+		}
+		if nb := netBrain(a); nb != nil {
+			if sm, ok := nb.Net.(*learner.Sampler); ok && !sm.NoRecord {
+				dip.Seats = append(dip.Seats, learner.Seat{Steps: sm.Steps, Reward: all[i]})
 			}
 		}
 	}
-	if len(ss) == 0 {
-		return nil, nil
+	return tac, dip
+}
+
+// Learn trains both networks on one finished game (when they have trainers)
+// and returns each model's update.
+func (r *Roster) Learn(g *engine.Game, seats []engine.Bot) []Update {
+	if g.Result == nil {
+		return nil
 	}
-	m, n := r.Opt.Trainer.Learn(ss)
-	return &m, n
+	tg, dg := LearnGames(g, seats)
+	var out []Update
+	for _, x := range []struct {
+		t *learner.Trainer
+		g learner.Game
+	}{{r.Opt.Tactics, tg}, {r.Opt.Diplomacy, dg}} {
+		if x.t == nil || len(x.g.Seats) == 0 {
+			continue
+		}
+		m, n := x.t.Learn([]learner.Game{x.g})
+		out = append(out, Update{m, n})
+	}
+	return out
 }
 
 // Seats describes the seats of a game for records.

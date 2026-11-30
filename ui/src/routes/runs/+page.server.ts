@@ -14,16 +14,29 @@ export const load: PageServerLoad = async () => {
 	return { jobs };
 };
 
+// A fresh seed range per run, so runs do not replay the same maps.
+const newSeed = () => Math.floor(Date.now() / 1000) % 1_000_000_000;
+
 export const actions: Actions = {
-	create: async ({ request }) => {
+	// Fast self-play: trains both networks, nothing recorded but the networks.
+	train: async ({ request }) => {
 		const games = Number((await request.formData()).get('games'));
+		if (!Number.isInteger(games) || games < 16 || games > 10_000_000)
+			return fail(400, { train: true, error: 'Training games must be a whole number from 16 to 10,000,000.', games });
+		const params = { seats: AGENTS, games, seed: newSeed(), train: {} };
+		await sql`INSERT INTO jobs (label, params) VALUES ('training', ${sql.json(params)})`;
+		return { train: true, created: games };
+	},
+	// Recorded games between the ten agents, to watch (and learn from).
+	play: async ({ request }) => {
+		const f = await request.formData();
+		const games = Number(f.get('games'));
+		const voice = f.get('voice') === 'on';
 		if (!Number.isInteger(games) || games < 1 || games > 10000)
-			return fail(400, { error: 'Games must be a whole number from 1 to 10000.', games });
-		// A fresh seed range per run, so runs do not replay the same maps.
-		const seed = Math.floor(Date.now() / 1000) % 1_000_000_000;
-		const params = { seats: AGENTS, games, seed, reflect: true, frame_every_h: 6 };
-		await sql`INSERT INTO jobs (label, params) VALUES ('', ${sql.json(params)})`;
-		return { created: games };
+			return fail(400, { play: true, error: 'Games must be a whole number from 1 to 10000.', games });
+		const params = { seats: AGENTS, games, seed: newSeed(), reflect: voice, voice, frame_every_h: 6 };
+		await sql`INSERT INTO jobs (label, params) VALUES (${voice ? 'with LLM voice' : ''}, ${sql.json(params)})`;
+		return { play: true, created: games };
 	},
 	cancel: async ({ request }) => {
 		const id = Number((await request.formData()).get('id'));

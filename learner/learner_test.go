@@ -21,7 +21,7 @@ func option(set map[string]float64) []float64 {
 }
 
 func TestFreshNetFollowsHeuristic(t *testing.T) {
-	n := New(1)
+	n := New(TacticsSpec(), 1)
 	opts := [][]float64{option(map[string]float64{"heuristic": 1}), option(nil), option(nil), option(map[string]float64{"noop": 1})}
 	p, _ := n.Heads[policy.HeadAttack].probs(opts)
 	if p[0] < 0.75 {
@@ -31,7 +31,7 @@ func TestFreshNetFollowsHeuristic(t *testing.T) {
 
 // TestGradient checks the analytic gradient of log p(chosen) against finite differences.
 func TestGradient(t *testing.T) {
-	n := New(3)
+	n := New(TacticsSpec(), 3)
 	rng := rand.New(rand.NewSource(4))
 	hn := n.Heads[policy.HeadRig]
 	for i := range hn.Out {
@@ -80,29 +80,35 @@ func TestGradient(t *testing.T) {
 // TestLearnsRewardedChoice: seats that pick option 1 win; the network should
 // learn to prefer it.
 func TestLearnsRewardedChoice(t *testing.T) {
-	tr := NewTrainer(nil, Config{LR: 0.02})
+	tr := NewTrainer(TacticsSpec(), nil, Config{LR: 0.02})
 	rng := rand.New(rand.NewSource(5))
 	opts := [][]float64{option(map[string]float64{"heuristic": 1}), option(map[string]float64{"rig": 1}),
 		option(map[string]float64{"noop": 1})}
 	share := func() float64 {
-		p, _ := tr.Snapshot().Heads[policy.HeadAttack].probs(opts)
+		p := tr.Snapshot().Probs(int(policy.HeadAttack), opts)
 		return p[1]
 	}
 	before := share()
-	for game := 0; game < 300; game++ {
+	for batch := 0; batch < 100; batch++ {
 		net := tr.Snapshot()
-		var seats []Seat
-		for s := 0; s < 6; s++ {
-			sm := &Sampler{Net: net, Rng: rng}
-			hits := 0
-			for k := 0; k < 5; k++ {
-				if sm.Pick(policy.HeadAttack, opts) == 1 {
-					hits++
+		var games []Game
+		for game := 0; game < 3; game++ {
+			var seats []Seat
+			for s := 0; s < 6; s++ {
+				sm := &Sampler{Net: net, Rng: rng}
+				hits := 0
+				for k := 0; k < 5; k++ {
+					if sm.Pick(policy.HeadAttack, opts) == 1 {
+						hits++
+					}
 				}
+				seats = append(seats, Seat{Steps: sm.Steps, Reward: float64(hits)/5 + 0.1*rng.Float64()})
 			}
-			seats = append(seats, Seat{Steps: sm.Steps, Reward: float64(hits)/5 + 0.1*rng.Float64()})
+			games = append(games, Game{Seats: seats})
 		}
-		tr.Learn(seats)
+		if m, _ := tr.Learn(games); m.KL > 0.5 {
+			t.Fatalf("one update moved the policy too far: KL %.3f", m.KL)
+		}
 	}
 	if after := share(); after < before+0.3 {
 		t.Fatalf("rewarded option share %.2f -> %.2f, want a clear rise", before, after)
@@ -110,7 +116,7 @@ func TestLearnsRewardedChoice(t *testing.T) {
 }
 
 func TestPolicyPlaysWithLearner(t *testing.T) {
-	net := New(1)
+	net := New(TacticsSpec(), 1)
 	var samplers []*Sampler
 	var seats []engine.Bot
 	for i := 0; i < 4; i++ {
@@ -126,8 +132,8 @@ func TestPolicyPlaysWithLearner(t *testing.T) {
 	heads := map[policy.Head]int{}
 	for _, s := range samplers {
 		for _, st := range s.Steps {
-			heads[st.Head]++
-			if want := policy.FeatureCount(st.Head); len(st.Options[0]) != want {
+			heads[policy.Head(st.Head)]++
+			if want := policy.FeatureCount(policy.Head(st.Head)); len(st.Options[0]) != want {
 				t.Fatalf("head %d: %d features, want %d", st.Head, len(st.Options[0]), want)
 			}
 		}
@@ -137,12 +143,12 @@ func TestPolicyPlaysWithLearner(t *testing.T) {
 			t.Errorf("no %s decisions recorded", policy.HeadNames[h])
 		}
 	}
-	tr := NewTrainer(net, Config{})
+	tr := NewTrainer(TacticsSpec(), net, Config{})
 	var ss []Seat
 	for i, s := range samplers {
 		ss = append(ss, Seat{Steps: s.Steps, Reward: policy.Score(g.Result, i, g.Cfg.VictoryOre)})
 	}
-	m, _ := tr.Learn(ss)
+	m, _ := tr.Learn([]Game{{Seats: ss}})
 	if m.Version != 1 || m.Seats != 4 {
 		t.Fatalf("metrics %+v", m)
 	}

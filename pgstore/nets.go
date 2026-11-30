@@ -10,10 +10,11 @@ import (
 	"tidebound/learner"
 )
 
-// LatestNet loads the newest stored tactics network, or nil when there is none.
-func (s *Store) LatestNet(ctx context.Context) (*learner.Net, error) {
+// LatestNet loads a model's newest stored network, or nil when there is none.
+func (s *Store) LatestNet(ctx context.Context, model string) (*learner.Net, error) {
 	var raw []byte
-	err := s.Pool.QueryRow(ctx, `SELECT data FROM nets WHERE data IS NOT NULL ORDER BY version DESC LIMIT 1`).Scan(&raw)
+	err := s.Pool.QueryRow(ctx, `SELECT data FROM nets WHERE model = $1 AND data IS NOT NULL
+		ORDER BY version DESC LIMIT 1`, model).Scan(&raw)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -24,11 +25,20 @@ func (s *Store) LatestNet(ctx context.Context) (*learner.Net, error) {
 	if err := json.Unmarshal(raw, &n); err != nil {
 		return nil, err
 	}
+	n.Model = model
 	return &n, nil
 }
 
+// LatestVersion is a model's highest recorded version (0 if none), so a
+// restarted model keeps numbering upward.
+func (s *Store) LatestVersion(ctx context.Context, model string) (int, error) {
+	var v int
+	err := s.Pool.QueryRow(ctx, `SELECT coalesce(max(version), 0) FROM nets WHERE model = $1`, model).Scan(&v)
+	return v, err
+}
+
 // SaveNet stores a training update: the metrics always, the weights as the
-// new latest (older weights are dropped except every 25th version).
+// model's new latest (older weights are dropped except every 25th version).
 func (s *Store) SaveNet(ctx context.Context, n *learner.Net, gameID int64, m *learner.Metrics) error {
 	data, _ := json.Marshal(n)
 	met, _ := json.Marshal(m)
@@ -41,14 +51,14 @@ func (s *Store) SaveNet(ctx context.Context, n *learner.Net, gameID int64, m *le
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `INSERT INTO nets (version, game_id, games, data, metrics) VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (version) DO UPDATE SET game_id = EXCLUDED.game_id, games = EXCLUDED.games,
+	if _, err := tx.Exec(ctx, `INSERT INTO nets (model, version, game_id, games, data, metrics) VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT (model, version) DO UPDATE SET game_id = EXCLUDED.game_id, games = EXCLUDED.games,
 		data = EXCLUDED.data, metrics = EXCLUDED.metrics, created_at = now()`,
-		n.Version, game, n.Games, data, met); err != nil {
+		n.Model, n.Version, game, n.Games, data, met); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE nets SET data = NULL WHERE version < $1 AND version % 25 <> 0 AND data IS NOT NULL`,
-		n.Version); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE nets SET data = NULL WHERE model = $1 AND version < $2 AND version % 25 <> 0
+		AND data IS NOT NULL`, n.Model, n.Version); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
