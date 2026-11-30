@@ -199,7 +199,7 @@ func train(ctx context.Context, s *pgstore.Store, j *pgstore.Job, nets trainers)
 		},
 		OnUpdate: func(us []arena.Update, eval map[string]float64) error {
 			for _, u := range us {
-				if err := s.SaveNet(ctx, u.Net, 0, &u.Metrics); err != nil {
+				if err := s.SaveNet(ctx, u.Net, j.ID, 0, &u.Metrics); err != nil {
 					return err
 				}
 			}
@@ -423,7 +423,7 @@ func netsFile(ctx context.Context, s *pgstore.Store, export, imp string) error {
 			return err
 		}
 		n.Model, n.Version = m.Model, max(v, n.Version)+1
-		if err := s.SaveNet(ctx, n, 0, &learner.Metrics{Model: m.Model, Version: n.Version, Games: n.Games}); err != nil {
+		if err := s.SaveNet(ctx, n, 0, 0, &learner.Metrics{Model: m.Model, Version: n.Version, Games: n.Games}); err != nil {
 			return err
 		}
 		log.Printf("stored %s as v%d (%d games trained)", m.Model, n.Version, n.Games)

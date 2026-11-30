@@ -1,126 +1,239 @@
 <script lang="ts">
+	import { goto, invalidateAll } from '$app/navigation';
 	import LineChart from '$lib/components/LineChart.svelte';
-	import { ago, compact } from '$lib/format';
+	import StatusBadge from '$lib/components/StatusBadge.svelte';
+	import { ago, compact, duration } from '$lib/format';
 	import { SEAT_COLORS } from '$lib/seats';
 
 	let { data } = $props();
-	type M = {
-		steps?: Record<string, number>;
-		entropy?: Record<string, number>;
-		heuristic?: Record<string, number>;
-		eval?: Record<string, number>;
-	};
+	type Eval = { win_vs_start?: number; score_vs_start?: number; win_vs_past?: number; score_vs_past?: number; betrayals_per_game?: number; pacts_per_game?: number; eval_games?: number };
+	type M = { heuristic?: Record<string, number>; eval?: Eval; value_loss?: number; kl?: number; entropy?: Record<string, number> };
 	type Row = { model: string; version: number; games: number; created_at: string; metrics: M };
 	const rows = $derived(data.updates as unknown as Row[]);
 	const tac = $derived(rows.filter((r) => r.model === 'tactics'));
 	const dip = $derived(rows.filter((r) => r.model === 'diplomacy'));
-	const last = (l: Row[]) => l.at(-1);
-	const evals = $derived(tac.filter((r) => r.metrics.eval));
-	const ev = $derived(evals.at(-1)?.metrics.eval);
+	const checks = $derived(tac.filter((r) => r.metrics.eval?.win_vs_start !== undefined));
+	const run = $derived(data.run);
+	const running = $derived(run?.status === 'running');
 
-	const HEADS = {
-		tactics: [
-			['attack', 'Sending subs'],
-			['rig', 'Building rigs'],
-			['hire', 'Hiring']
-		],
-		diplomacy: [
-			['answer', 'Answering offers'],
-			['propose', 'Proposing pacts'],
-			['partner', 'Keep / leave / betray'],
-			['stance', 'How to regard players']
-		]
-	} as const;
+	$effect(() => {
+		if (!running) return;
+		const id = setInterval(() => invalidateAll(), 5000);
+		return () => clearInterval(id);
+	});
 
-	// rolling mean over the last k updates, so one noisy batch doesn't dominate
-	function rolling(list: Row[], get: (m: M) => number | undefined, k = 10) {
-		const raw = list.map((u) => get(u.metrics));
-		return raw.map((_, i) => {
-			const w = raw.slice(Math.max(0, i - k + 1), i + 1).filter((v): v is number => v !== undefined);
-			return w.length ? w.reduce((a, b) => a + b, 0) / w.length : null;
-		});
+	// --- the verdict: average the last few checks to steady the numbers
+	const LAST = 3;
+	function recent(key: keyof Eval) {
+		const vals = checks.slice(-LAST).map((r) => r.metrics.eval?.[key]).filter((v): v is number => typeof v === 'number');
+		return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : undefined;
 	}
-	const agreement = (list: Row[], heads: readonly (readonly [string, string])[]) =>
-		heads.map(([h, name], i) => ({ name, color: SEAT_COLORS[i], values: rolling(list, (m) => m.heuristic?.[h]) }));
-	const strength = $derived([
-		{ name: 'wins vs untrained', color: SEAT_COLORS[0], values: evals.map((r) => r.metrics.eval?.win_vs_start ?? null) },
-		{ name: 'score vs untrained', color: SEAT_COLORS[1], values: evals.map((r) => r.metrics.eval?.score_vs_start ?? null) },
-		{ name: 'wins vs earlier version', color: SEAT_COLORS[2], values: evals.map((r) => r.metrics.eval?.win_vs_past ?? null) }
-	]);
-	const betrayals = $derived([{ name: 'betrayals / game', color: SEAT_COLORS[7], values: evals.map((r) => r.metrics.eval?.betrayals_per_game ?? null) }]);
-	const betrayMax = $derived(Math.max(1, ...evals.map((r) => r.metrics.eval?.betrayals_per_game ?? 0)) * 1.1);
+	// games behind a measure's average over the last checks that have it
+	const gamesFor = (key: keyof Eval) =>
+		checks
+			.filter((r) => typeof r.metrics.eval?.[key] === 'number')
+			.slice(-LAST)
+			.reduce((a, r) => a + (r.metrics.eval?.eval_games ?? 24), 0);
+	// 95% margin of a share from n games: about 1/sqrt(n)
+	const marginOf = (n: number) => (n > 0 ? 1 / Math.sqrt(n) : 1);
+	const vsStart = $derived(recent('win_vs_start'));
+	const vsPast = $derived(recent('win_vs_past'));
+	const nStart = $derived(gamesFor('win_vs_start'));
+	const nPast = $derived(gamesFor('win_vs_past'));
+	const margin = $derived(marginOf(nStart));
+	const marginPast = $derived(marginOf(nPast));
+	type Verdict = { word: string; tone: string; detail: string };
+	const verdict = $derived.by((): Verdict | null => {
+		if (vsStart === undefined) return null;
+		const better = vsStart > 0.5 + margin,
+			worse = vsStart < 0.5 - margin;
+		const climbing = vsPast !== undefined && vsPast > 0.5 + marginPast,
+			slipping = vsPast !== undefined && vsPast < 0.5 - marginPast;
+		if (better && climbing) return { word: 'Improving', tone: 'text-good border-good/50', detail: 'Better than where they started, and still getting better.' };
+		if (better) return { word: 'Better, levelling off', tone: 'text-good border-good/50', detail: 'Clearly better than where they started; the last few hundred games added little. More games or a tweak to training may be needed.' };
+		if (slipping || worse) return { word: 'Slipping', tone: 'text-warn border-warn/50', detail: 'They currently do worse than an earlier version or than the start. Early on this is often noise or exploration; if it lasts, training needs a look.' };
+		if (climbing) return { word: 'Starting to improve', tone: 'text-good border-good/50', detail: 'Beating their earlier selves, not yet clearly ahead of the start.' };
+		return { word: 'No clear change yet', tone: 'text-muted border-line', detail: 'Within the noise so far. Give it more games.' };
+	});
 	const pct = (v: number | undefined) => (v === undefined ? '–' : `${Math.round(v * 100)}%`);
-	const t = $derived(data.training);
+
+	// --- progress of the selected run
+	const perHour = $derived.by(() => {
+		if (!run?.started_at || !run.games_done) return 0;
+		const h = (new Date(run.finished_at ?? Date.now()).getTime() - new Date(run.started_at).getTime()) / 3.6e6;
+		return h > 0 ? run.games_done / h : 0;
+	});
+	const eta = $derived(running && perHour > 0 ? ((run!.games - run!.games_done) / perHour) * 3.6e6 : 0);
+	const fmtDur = (ms: number) => (ms > 3.6e6 ? `${(ms / 3.6e6).toFixed(1)} h` : `${Math.max(1, Math.round(ms / 6e4))} min`);
+	const checkEvery = $derived((run?.batch ?? 16) * (run?.eval_every ?? 25));
+
+	// --- charts: one question each
+	const xs = $derived(checks.map((r) => r.games));
+	const series = (key: keyof Eval, name: string, color: string) => [{ name, color, values: checks.map((r) => r.metrics.eval?.[key] ?? null) }];
+
+	// --- moving away from the hints: first update vs the latest few
+	const HEADS: [string, string, string][] = [
+		['diplomacy', 'answer', 'Answering pact offers'],
+		['diplomacy', 'propose', 'Proposing pacts'],
+		['diplomacy', 'partner', 'Keeping, leaving or betraying partners'],
+		['diplomacy', 'stance', 'How they regard each player'],
+		['tactics', 'attack', 'Where to send subs'],
+		['tactics', 'rig', 'Building rigs'],
+		['tactics', 'hire', 'Hiring specialists']
+	];
+	function hint(model: string, head: string) {
+		const list = (model === 'tactics' ? tac : dip).filter((r) => r.metrics.heuristic?.[head] !== undefined);
+		if (!list.length) return null;
+		const at = (r: Row) => r.metrics.heuristic![head];
+		const tail = list.slice(-5);
+		return { start: at(list[0]), now: tail.reduce((a, r) => a + at(r), 0) / tail.length };
+	}
+
+	// --- how they play
+	const first = $derived(checks[0]?.metrics.eval);
+	const latest = $derived(checks.at(-1)?.metrics.eval);
+	type Run = { id: number; games: number; status: string; created_at: string };
+	const runs = $derived(data.runs as unknown as Run[]);
+	const runLabel = (r: Run) => `#${r.id} · ${compact(r.games)} games · ${r.status} · ${ago(r.created_at)}`;
 </script>
 
 <svelte:head><title>Learning · Tidebound</title></svelte:head>
 
-<h1 class="mb-1 text-xl font-semibold">Learning</h1>
-<p class="mb-4 max-w-3xl text-sm text-muted">
-	Two networks, shared by the ten agents. <b class="text-ink">Diplomacy</b> decides pacts, answers, betrayals and how to regard each player;
-	<b class="text-ink">tactics</b> reads that and moves the fleet, hires and builds rigs. Both started by copying the scripted personas and the
-	hand-written tactics, and learn by self-play: choices of agents that beat the table's average become more likely.
-</p>
-
-{#if !last(tac) && !last(dip)}
-	<div class="card p-6 text-sm text-muted">No training yet. Start training on the Runs page with a worker running.</div>
-{:else}
-	<div class="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-5">
-		<div class="card p-3"><div class="label">Games trained</div><div class="text-2xl font-semibold">{compact(last(tac)?.games ?? 0)}</div>
-			{#if t && t.status === 'running'}<div class="text-xs text-muted">training: {compact(t.games_done)} / {compact(t.games)}</div>{/if}</div>
-		<div class="card p-3"><div class="label">Tactics</div><div class="text-2xl font-semibold">v{last(tac)?.version ?? 0}</div><div class="text-xs text-muted">updated {last(tac) ? ago(last(tac)!.created_at) : '–'}</div></div>
-		<div class="card p-3"><div class="label">Diplomacy</div><div class="text-2xl font-semibold">v{last(dip)?.version ?? 0}</div><div class="text-xs text-muted">updated {last(dip) ? ago(last(dip)!.created_at) : '–'}</div></div>
-		<div class="card p-3"><div class="label">Wins vs untrained</div><div class="text-2xl font-semibold">{pct(ev?.win_vs_start)}</div><div class="text-xs text-muted">50% = no better than the start</div></div>
-		<div class="card p-3"><div class="label">Wins vs earlier version</div><div class="text-2xl font-semibold">{pct(ev?.win_vs_past)}</div><div class="text-xs text-muted">above 50% = still improving</div></div>
+<div class="mb-4 flex flex-wrap items-end gap-x-6 gap-y-3">
+	<div class="min-w-0 flex-1">
+		<h1 class="text-xl font-semibold">Learning</h1>
+		<p class="mt-1 max-w-3xl text-sm text-muted">
+			Is training making the agents better? Each training run is measured against itself: the networks play their best moves against
+			the untrained networks and against their own earlier versions.
+		</p>
 	</div>
-
-	<div class="grid gap-6 lg:grid-cols-2">
-		<section class="card min-w-0 p-4">
-			<h2 class="font-semibold">Strength</h2>
-			<p class="mb-3 text-xs text-muted">Evaluation games: the networks play their best choices in half the seats against the untrained networks, or against an earlier version (the oldest in the league, some hundreds of games back). Share of wins (and of score) taken by the current networks; above 50% they're better.</p>
-			{#if evals.length > 1}
-				<LineChart xs={evals.map((r) => r.games)} series={strength} xLabel="games" fmt={(v) => `${Math.round(v * 100)}%`} />
-			{:else}
-				<p class="py-8 text-center text-sm text-muted">The first evaluation comes after a few hundred training games.</p>
-			{/if}
-		</section>
-		<section class="card min-w-0 p-4">
-			<h2 class="font-semibold">Betrayals</h2>
-			<p class="mb-3 text-xs text-muted">Pacts the current networks broke per evaluation game{ev ? `; pacts signed per game: ${ev.pacts_per_game?.toFixed(1)}` : ''}.</p>
-			{#if evals.length > 1}
-				<LineChart xs={evals.map((r) => r.games)} series={betrayals} xLabel="games" max={betrayMax} fmt={(v) => v.toFixed(1)} />
-			{:else}
-				<p class="py-8 text-center text-sm text-muted">Waiting for evaluations.</p>
-			{/if}
-		</section>
-		<section class="card min-w-0 p-4">
-			<h2 class="font-semibold">Diplomacy: agreement with the scripted persona</h2>
-			<p class="mb-3 text-xs text-muted">Share of choices matching what the agent's scripted persona would do. Falling means it has found its own diplomacy.</p>
-			{#if dip.length > 1}<LineChart xs={dip.map((r) => r.games)} series={agreement(dip, HEADS.diplomacy)} xLabel="games" fmt={(v) => `${Math.round(v * 100)}%`} />{/if}
-		</section>
-		<section class="card min-w-0 p-4">
-			<h2 class="font-semibold">Tactics: agreement with the hand-written tactics</h2>
-			<p class="mb-3 text-xs text-muted">Share of choices matching the old heuristic. Falling means it has found its own play.</p>
-			{#if tac.length > 1}<LineChart xs={tac.map((r) => r.games)} series={agreement(tac, HEADS.tactics)} xLabel="games" fmt={(v) => `${Math.round(v * 100)}%`} />{/if}
-		</section>
-	</div>
-{/if}
-
-<h2 class="mt-8 mb-2 text-sm font-semibold text-muted uppercase">Last 50 recorded games</h2>
-<div class="card overflow-x-auto">
-	<table class="w-full text-sm">
-		<thead class="border-b border-line"><tr><th class="th">Agent</th><th class="th text-right">Wins</th><th class="th text-right">Avg ore</th><th class="th text-right">Avg ports</th></tr></thead>
-		<tbody>
-			{#each data.wins as w}
-				<tr class="border-b border-line/60 last:border-0">
-					<td class="td"><a class="text-accent hover:underline" href="/agents/{w.agent}">{w.agent}</a></td>
-					<td class="td text-right">{w.wins} / {w.games}</td>
-					<td class="td text-right">{w.ore.toFixed(0)}</td>
-					<td class="td text-right">{w.ports.toFixed(1)}</td>
-				</tr>
-			{:else}
-				<tr><td class="td text-muted" colspan="4">No recorded agent games yet (Play on the Runs page).</td></tr>
-			{/each}
-		</tbody>
-	</table>
+	{#if data.runs.length}
+		<label class="text-sm"><span class="label">Training run</span>
+			<select class="input w-auto" value={run?.id} onchange={(e) => goto(`?run=${(e.target as HTMLSelectElement).value}`, { keepFocus: true })}>
+				{#each runs as r}<option value={r.id}>{runLabel(r)}</option>{/each}
+			</select>
+		</label>
+	{/if}
 </div>
+
+{#if !run}
+	<div class="card p-6 text-sm text-muted">No training runs yet. Start one on the <a class="text-accent hover:underline" href="/runs">Runs</a> page.</div>
+{:else}
+	<!-- verdict + progress -->
+	<div class="mb-6 grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+		<section class="card p-5">
+			{#if verdict}
+				<div class="flex flex-wrap items-center gap-3">
+					<span class="rounded-full border px-3 py-1 text-sm font-semibold {verdict.tone}">{verdict.word}</span>
+					<span class="text-sm text-muted">{verdict.detail}</span>
+				</div>
+				<div class="mt-4 grid gap-4 sm:grid-cols-2">
+					<div>
+						<div class="text-3xl font-semibold">{pct(vsStart)}</div>
+						<div class="text-sm">of games won against the <b>untrained</b> networks</div>
+						<div class="text-xs text-muted">50% would mean no better than where they started</div>
+					</div>
+					<div>
+						<div class="text-3xl font-semibold">{pct(vsPast)}</div>
+						<div class="text-sm">won against <b>their earlier selves</b></div>
+						<div class="text-xs text-muted">{vsPast === undefined ? `starts once an earlier version is saved (after ${compact((run.batch ?? 16) * 10)} games)` : 'above 50% means still improving'}</div>
+					</div>
+				</div>
+				<p class="mt-3 text-xs text-faint">
+					Averages over the last few checks: {nStart} games against the untrained networks (give or take about {Math.round(margin * 100)} points){#if vsPast !== undefined}, {nPast} against earlier versions (about {Math.round(marginPast * 100)} points){/if}.
+					More games narrow this.
+				</p>
+			{:else}
+				<div class="text-lg font-semibold">Too early to tell</div>
+				<p class="mt-1 text-sm text-muted">
+					The first check comes after {compact(checkEvery)} training games{run.games_done < checkEvery ? ` (${compact(checkEvery - run.games_done)} to go)` : ''}.
+				</p>
+			{/if}
+		</section>
+		<section class="card p-5">
+			<div class="flex items-center gap-2"><h2 class="font-semibold">Run #{run.id}</h2><StatusBadge status={run.status} /></div>
+			<div class="mt-3 h-2 overflow-hidden rounded-full bg-raised"><div class="h-full rounded-full bg-accent" style="width:{(100 * run.games_done) / run.games}%"></div></div>
+			<div class="mt-2 text-sm">{compact(run.games_done)} of {compact(run.games)} games</div>
+			<dl class="mt-2 space-y-0.5 text-xs text-muted">
+				{#if perHour}<div>{compact(perHour)} games an hour</div>{/if}
+				{#if eta}<div>about {fmtDur(eta)} to go</div>{/if}
+				{#if run.started_at}<div>ran {duration(run.started_at, run.finished_at)}</div>{/if}
+				<div>checked every {compact(checkEvery)} games</div>
+			</dl>
+		</section>
+	</div>
+
+	{#if checks.length > 1}
+		<div class="grid gap-6 lg:grid-cols-2">
+			<section class="card min-w-0 p-4">
+				<h2 class="font-semibold">Better than where they started?</h2>
+				<p class="mb-3 text-xs text-muted">Share of games won against the untrained networks, at each check. Each check is {checks.at(-1)?.metrics.eval?.eval_games ?? 24} games, so single points jump around; watch the trend.</p>
+				<LineChart {xs} series={series('win_vs_start', 'wins', SEAT_COLORS[0])} xLabel="games" fmt={(v) => `${Math.round(v * 100)}%`} ref={{ value: 0.5, label: 'no better' }} legend={false} />
+			</section>
+			<section class="card min-w-0 p-4">
+				<h2 class="font-semibold">Still improving?</h2>
+				<p class="mb-3 text-xs text-muted">Share of games won against an earlier version of themselves (a few hundred games back). Above the line, the latest version is stronger.</p>
+				<LineChart {xs} series={series('win_vs_past', 'wins', SEAT_COLORS[2])} xLabel="games" fmt={(v) => `${Math.round(v * 100)}%`} ref={{ value: 0.5, label: 'same strength' }} legend={false} />
+			</section>
+		</div>
+	{/if}
+
+	<div class="mt-6 grid gap-6 lg:grid-cols-2">
+		<section class="card p-4">
+			<h2 class="font-semibold">How they play</h2>
+			<p class="mb-3 text-xs text-muted">In the check games, first check → latest.</p>
+			{#if latest}
+				<div class="grid grid-cols-2 gap-4">
+					<div>
+						<div class="text-2xl font-semibold">{latest.pacts_per_game?.toFixed(0) ?? '–'}</div>
+						<div class="text-sm">pacts signed per game</div>
+						<div class="text-xs text-muted">was {first?.pacts_per_game?.toFixed(0) ?? '–'}</div>
+					</div>
+					<div>
+						<div class="text-2xl font-semibold">{latest.betrayals_per_game?.toFixed(1) ?? '–'}</div>
+						<div class="text-sm">betrayals per game</div>
+						<div class="text-xs text-muted">was {first?.betrayals_per_game?.toFixed(1) ?? '–'}</div>
+					</div>
+				</div>
+			{:else}
+				<p class="text-sm text-muted">After the first check.</p>
+			{/if}
+		</section>
+		<section class="card p-4">
+			<h2 class="font-semibold">Finding their own play</h2>
+			<p class="mb-3 text-xs text-muted">
+				Both networks started out copying hints (the agent's persona for diplomacy, the old hand-written tactics for the fleet). Share of
+				choices that still match the hint: at the start → now. Lower means more of their own play.
+			</p>
+			<ul class="space-y-2">
+				{#each HEADS as [model, head, label]}
+					{@const h = hint(model, head)}
+					{#if h}
+						<li>
+							<div class="flex justify-between text-sm"><span>{label}</span><span class="text-muted">{pct(h.start)} → <b class="text-ink">{pct(h.now)}</b></span></div>
+							<div class="relative mt-1 h-1.5 rounded-full bg-raised">
+								<div class="absolute inset-y-0 left-0 rounded-full bg-accent" style="width:{h.now * 100}%"></div>
+								<div class="absolute -top-0.5 h-2.5 w-0.5 bg-muted" style="left:{h.start * 100}%" title="at the start"></div>
+							</div>
+						</li>
+					{/if}
+				{/each}
+			</ul>
+		</section>
+	</div>
+
+	<details class="card mt-6 p-4 text-sm">
+		<summary class="cursor-pointer font-semibold">Training details</summary>
+		<dl class="mt-3 grid gap-x-6 gap-y-2 text-xs sm:grid-cols-2">
+			<div><dt class="text-muted">Updates in this run</dt><dd>tactics {tac.at(-1)?.version ?? '–'}, diplomacy {dip.at(-1)?.version ?? '–'} (version numbers; one update per {run.batch} games)</dd></div>
+			<div><dt class="text-muted">Score share vs untrained / earlier</dt><dd>{pct(recent('score_vs_start'))} / {pct(recent('score_vs_past'))} (ore and survival, not just wins)</dd></div>
+			<div><dt class="text-muted">Value loss (tactics / diplomacy)</dt><dd>{tac.at(-1)?.metrics.value_loss?.toFixed(3) ?? '–'} / {dip.at(-1)?.metrics.value_loss?.toFixed(3) ?? '–'}: how well they predict how a game will go; lower is better</dd></div>
+			<div><dt class="text-muted">Step size (KL, tactics / diplomacy)</dt><dd>{tac.at(-1)?.metrics.kl?.toFixed(4) ?? '–'} / {dip.at(-1)?.metrics.kl?.toFixed(4) ?? '–'}: how much each update changes them; around 0.001–0.02 is healthy</dd></div>
+		</dl>
+		{#if data.current.length}
+			<p class="mt-3 text-xs text-muted">
+				Agents play with: {#each data.current as c, i}{i ? ', ' : ''}{c.model} v{c.version} ({compact(c.games)} games{c.job_id ? `, run #${c.job_id}` : ', imported'}){/each}.
+			</p>
+		{/if}
+	</details>
+{/if}
