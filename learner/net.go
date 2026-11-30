@@ -63,6 +63,13 @@ type Net struct {
 	Version int        `json:"version"`
 	Games   int        `json:"games"` // games trained on so far
 	Heads   []*HeadNet `json:"heads"`
+	// Values estimate, per head, how a decision's seat will finish relative
+	// to the table (in standard deviations), from the mean of the decision's
+	// option features: what is common to all options is the situation. The
+	// trainer credits each decision with how much better its seat did than
+	// that estimate, so a choice made from an already-won position counts
+	// for less than one that turned a game around.
+	Values []*HeadNet `json:"values"`
 }
 
 // New returns a fresh network for spec that imitates its reference.
@@ -89,8 +96,34 @@ func New(spec Spec, seed int64) *Net {
 			}
 		}
 		n.Heads = append(n.Heads, hn)
+		vn := &HeadNet{In: in, Lin: make([]float64, in), B: make([]float64, Hidden), Out: make([]float64, Hidden)}
+		for i := 0; i < Hidden; i++ {
+			row := make([]float64, in)
+			for j := range row {
+				row[j] = rng.NormFloat64() / math.Sqrt(float64(in))
+			}
+			vn.W = append(vn.W, row)
+		}
+		n.Values = append(n.Values, vn) // starts at 0: no estimate yet
 	}
 	return n
+}
+
+// all lists the policy heads, then the value heads.
+func (n *Net) all() []*HeadNet { return append(append([]*HeadNet(nil), n.Heads...), n.Values...) }
+
+// meanOption is the elementwise mean of a decision's options.
+func meanOption(opts [][]float64) []float64 {
+	m := make([]float64, len(opts[0]))
+	for _, x := range opts {
+		for j, v := range x {
+			m[j] += v
+		}
+	}
+	for j := range m {
+		m[j] /= float64(len(opts))
+	}
+	return m
 }
 
 // Clone deep-copies the network.
@@ -104,7 +137,7 @@ func (n *Net) Clone() *Net {
 // Compatible reports whether the network matches spec's heads and features
 // (a stored network from older code may not).
 func (n *Net) Compatible(spec Spec) bool {
-	if n.Model != "" && n.Model != spec.Model || len(n.Heads) != len(spec.Heads) {
+	if n.Model != "" && n.Model != spec.Model || len(n.Heads) != len(spec.Heads) || len(n.Values) != len(spec.Heads) {
 		return false
 	}
 	for h, hn := range n.Heads {

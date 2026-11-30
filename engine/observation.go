@@ -137,7 +137,12 @@ func specViews(list []*Specialist, filter func(*Specialist) bool) []SpecView {
 }
 
 // Observe builds player p's view (None = full view).
-func (g *Game) Observe(p int) *Observation {
+func (g *Game) Observe(p int) (ob *Observation) {
+	g.cached(func() { ob = g.observe(p) })
+	return ob
+}
+
+func (g *Game) observe(p int) *Observation {
 	ob := &Observation{T: g.T, Me: p, W: g.W, H: g.H, Wrap: g.Cfg.Wrap, ShipSpeed: g.Cfg.ShipSpeed,
 		Result: g.Result, g: g}
 	signal := p != None && g.hasGlobal(p, SpSignalman)

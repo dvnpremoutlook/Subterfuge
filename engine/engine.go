@@ -54,6 +54,32 @@ type Game struct {
 	nextOrder   int
 	nextSpec    int
 	made        map[string]int // specialists ever created, by kind (a fast "none exist" check)
+	// lookups is a cache for read-only phases (building an observation,
+	// computing ship speeds between events): specialist counts per player
+	// and the ports with a Boom Keeper. nil outside those phases.
+	lookups *lookupCache
+}
+
+type lookupCache struct {
+	global map[globalKey]int
+	booms  []*Port // ports holding a free Boom Keeper of their owner
+	boomOK bool
+}
+
+type globalKey struct {
+	p    int
+	kind string
+}
+
+// cached runs f with lookups cached; f must not change game state.
+func (g *Game) cached(f func()) {
+	if g.lookups != nil {
+		f()
+		return
+	}
+	g.lookups = &lookupCache{global: map[globalKey]int{}}
+	defer func() { g.lookups = nil }()
+	f()
 }
 
 // New creates a game on a generated map.
@@ -733,9 +759,11 @@ type transitEvent struct {
 func (g *Game) transit(dt float64) {
 	var evs []transitEvent
 	speed := map[int]float64{}
-	for _, s := range g.Ships {
-		speed[s.ID] = g.ShipSpeed(s)
-	}
+	g.cached(func() {
+		for _, s := range g.Ships {
+			speed[s.ID] = g.ShipSpeed(s)
+		}
+	})
 	for _, s := range g.Ships {
 		v := speed[s.ID]
 		if s.TargetPort != None {
@@ -806,12 +834,19 @@ func (g *Game) transit(dt float64) {
 		}
 		g.shipVsShip(sa, sb)
 	}
-	// move survivors
+	// move survivors (moving a ship changes no other ship's speed, so the
+	// speeds can be read from the cache)
+	moving := map[int]float64{}
+	g.cached(func() {
+		for _, s := range g.Ships {
+			moving[s.ID] = g.ShipSpeed(s)
+		}
+	})
 	for _, s := range append([]*Ship(nil), g.Ships...) {
 		if g.shipByID[s.ID] == nil {
 			continue
 		}
-		step := g.ShipSpeed(s) * dt
+		step := moving[s.ID] * dt
 		var dx, dy, f float64
 		if s.TargetPort != None {
 			o := g.Ports[s.TargetPort]

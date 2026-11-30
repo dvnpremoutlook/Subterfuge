@@ -87,6 +87,19 @@ func (g *Game) countGlobal(p int, kind string) int {
 	if p == None || g.made[kind] == 0 { // none of this kind was ever created
 		return 0
 	}
+	if c := g.lookups; c != nil {
+		k := globalKey{p, kind}
+		if n, ok := c.global[k]; ok {
+			return n
+		}
+		n := g.countGlobalScan(p, kind)
+		c.global[k] = n
+		return n
+	}
+	return g.countGlobalScan(p, kind)
+}
+
+func (g *Game) countGlobalScan(p int, kind string) int {
 	n := 0
 	for _, o := range g.Ports {
 		if o.Owner == p {
@@ -116,9 +129,8 @@ func (g *Game) ShipSpeed(s *Ship) float64 {
 		m *= param(SpCartographer, "speed")
 	}
 	r := param(SpBoomKeeper, "radius")
-	for _, o := range g.Ports {
-		if o.Owner != None && o.Owner != s.Owner && hasIn(o.Specs, o.Owner, SpBoomKeeper) &&
-			g.Dist(s.X, s.Y, o.X, o.Y) <= r {
+	for _, o := range g.boomPorts() {
+		if o.Owner != s.Owner && g.Dist(s.X, s.Y, o.X, o.Y) <= r {
 			m *= param(SpBoomKeeper, "speed")
 			break
 		}
@@ -154,3 +166,24 @@ func (g *Game) RigCostFor(p int) int {
 }
 
 func shipImmune(s *Ship) bool { return hasIn(s.Specs, s.Owner, SpTidewright) } // R-SPEC-TIDEWRIGHT
+
+// boomPorts lists owned ports holding their owner's free Boom Keeper, in
+// port order (cached in read-only phases).
+func (g *Game) boomPorts() []*Port {
+	if g.made[SpBoomKeeper] == 0 {
+		return nil
+	}
+	if c := g.lookups; c != nil && c.boomOK {
+		return c.booms
+	}
+	var out []*Port
+	for _, o := range g.Ports {
+		if o.Owner != None && hasIn(o.Specs, o.Owner, SpBoomKeeper) {
+			out = append(out, o)
+		}
+	}
+	if c := g.lookups; c != nil {
+		c.booms, c.boomOK = out, true
+	}
+	return out
+}
