@@ -130,6 +130,23 @@ func (r *rolling) snapshot() profiles {
 	return out
 }
 
+// Behaviour adds each agent's recent record (what its persona is read from,
+// diplomat.PersonaOf) to an evaluation: "betray/agent-3" (share of games with
+// a broken pact), "reliable/…" (pacts kept), "accept/…" (offers accepted) and
+// "games/…" (games it is read from).
+func Behaviour(eval map[string]float64, mem diplomat.ProfileSource) {
+	if eval == nil {
+		return
+	}
+	for _, a := range AgentNames() {
+		p := mem.Profile(a)
+		eval["games/"+a] = float64(p.Games)
+		eval["betray/"+a] = p.BetrayRate
+		eval["reliable/"+a] = p.Reliability
+		eval["accept/"+a] = diplomat.AcceptRate(p)
+	}
+}
+
 // seat kinds in a game
 const (
 	seatCurrent = iota
@@ -144,7 +161,7 @@ func buildSeats(kinds []int, cur, start nets, league []nets, mem diplomat.Profil
 	var seats []engine.Bot
 	for i, k := range kinds {
 		name := AgentNames()[i%Agents]
-		persona := AgentPersona(name)
+		persona := AgentPersona(mem, name)
 		a := diplomat.NewAgent(name, persona, diplomat.NewNetBrain(persona, nil), policy.New(policy.DefaultGenome()), nil, mem)
 		a.SelfMade = true
 		n := cur[name]
@@ -286,7 +303,9 @@ func (sp *SelfPlay) Run(ctx context.Context, brains map[string]*Brains) error {
 		}
 		var eval map[string]float64
 		if sp.EvalEvery > 0 && updates%sp.EvalEvery == 0 {
-			eval = sp.Evaluate(ctx, snapshotAll(brains), start, leagueNow(), mem.snapshot(), rng.Int63())
+			snap := mem.snapshot()
+			eval = sp.Evaluate(ctx, snapshotAll(brains), start, leagueNow(), snap, rng.Int63())
+			Behaviour(eval, snap)
 		}
 		if sp.OnUpdate != nil {
 			if err := sp.OnUpdate(ups, eval); err != nil {

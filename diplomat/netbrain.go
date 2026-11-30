@@ -37,11 +37,12 @@ var Stances = []Stance{
 }
 
 // playerFeatures describe the other player an option is about, plus my own
-// situation and persona. Every head's options start with these.
+// situation and how I have behaved lately (my persona comes from that, not a
+// label). Every head's options start with these.
 var playerFeatures = []string{"bias", "ports_ratio", "their_ore/victory", "my_ore/victory", "their_rate/10",
 	"travel/24", "partner", "proposed_by_me", "proposed_to_me", "incoming/50", "broke_with_me", "rep_known",
 	"rep_betray", "rep_win", "ore_leader", "hour/max_h", "my_room/2", "their_ports/20", "my_threat/50",
-	"my_partners/2", "p_loyal", "p_opportunist", "p_paranoid", "p_strategist"}
+	"my_partners/2", "me_known", "me_betray", "me_reliable", "me_accept"}
 
 var (
 	answerOpts  = []string{"accept", "reject", "wait"}
@@ -71,9 +72,10 @@ type Picker interface {
 	PickHead(h int, opts [][]float64) int
 }
 
-// NetBrain is the diplomacy network as a brain. Its reference is the scripted
-// persona: a fresh network imitates it, and training moves away from it where
-// that wins more. It makes every diplomatic decision; it writes no chat
+// NetBrain is the diplomacy network as a brain. Its reference (the "hint")
+// is the scripted persona the agent's own recent behaviour matches
+// (PersonaOf; the strategist while it is still forming): a fresh network
+// imitates it, and training moves away from it where that wins more. It makes every diplomatic decision; it writes no chat
 // (an LLM voice can add that).
 type NetBrain struct {
 	Persona string
@@ -81,9 +83,9 @@ type NetBrain struct {
 	ref     *Scripted
 }
 
-// NewNetBrain plays persona's style through the network.
+// NewNetBrain plays through the network with persona's choices as the hint.
 func NewNetBrain(persona string, net Picker) *NetBrain {
-	return &NetBrain{Persona: persona, Net: net, ref: NewScripted(persona, 0)}
+	return &NetBrain{Persona: persona, Net: net, ref: NewScripted(HintPersona(persona), 0)}
 }
 
 func (b *NetBrain) Name() string { return "net-" + b.Persona }
@@ -92,8 +94,7 @@ func (b *NetBrain) Name() string { return "net-" + b.Persona }
 func (b *NetBrain) Seed(seed int64) { b.ref.Seed(seed) }
 
 type features struct {
-	s       *Situation
-	persona string
+	s *Situation
 }
 
 func (f features) player(p *PlayerInfo) []float64 {
@@ -138,15 +139,9 @@ func (f features) player(p *PlayerInfo) []float64 {
 	}
 	x[18] = float64(threat) / 50
 	x[19] = float64(len(s.Pacts)) / 2
-	switch f.persona {
-	case "loyal":
-		x[20] = 1
-	case "opportunist":
-		x[21] = 1
-	case "paranoid":
-		x[22] = 1
-	default:
-		x[23] = 1
+	x[21], x[22], x[23] = 0.5, 0.5, 0.5
+	if r := s.MyRep; r != nil && r.Games > 0 {
+		x[20], x[21], x[22], x[23] = math.Min(1, float64(r.Games)/PersonaMinGames), r.BetrayRate, r.Reliability, AcceptRate(*r)
 	}
 	return x
 }
@@ -178,7 +173,7 @@ func (b *NetBrain) Decide(s *Situation) (*Decision, *history.Turn, error) {
 	if ref == nil {
 		ref = &Decision{}
 	}
-	f := features{s: s, persona: b.Persona}
+	f := features{s: s}
 	d := &Decision{}
 	inPacts := func(list []PactReply, id int) bool {
 		for _, r := range list {

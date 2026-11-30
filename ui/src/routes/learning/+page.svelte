@@ -3,7 +3,7 @@
 	import LineChart from '$lib/components/LineChart.svelte';
 	import StatusBadge from '$lib/components/StatusBadge.svelte';
 	import { ago, compact, duration } from '$lib/format';
-	import { agentPersona, SEAT_COLORS } from '$lib/seats';
+	import { behaviourLine, personaOf, SEAT_COLORS, type Behaviour } from '$lib/seats';
 
 	let { data } = $props();
 	type Eval = { win_vs_start?: number; score_vs_start?: number; win_vs_past?: number; score_vs_past?: number; betrayals_per_game?: number; pacts_per_game?: number; eval_games?: number } & Record<string, number | undefined>;
@@ -98,9 +98,18 @@
 			const t = rows.find((r) => r.agent === a && r.base === 'tactics');
 			const d = rows.find((r) => r.agent === a && r.base === 'diplomacy');
 			return { agent: a, version: Math.max(t?.version ?? 0, d?.version ?? 0), games: t?.games ?? d?.games ?? 0,
-				wins: recent('agent_win/' + a), hintTac: avg(t?.heuristic), hintDip: avg(d?.heuristic) };
+				wins: recent('agent_win/' + a), hintTac: avg(t?.heuristic), hintDip: avg(d?.heuristic),
+				was: personaOf(behaviourAt(firstFormed(a), a)), now: personaOf(behaviourAt(checks.at(-1), a)), why: behaviourAt(checks.at(-1), a) };
 		});
 	});
+	// an agent's record as a check saw it (runs before behaviour was recorded have none)
+	function behaviourAt(c: Check | undefined, a: string): Behaviour | null {
+		const e = c?.metrics.eval;
+		if (!e || e['games/' + a] === undefined) return null;
+		return { games: e['games/' + a]!, betray: e['betray/' + a] ?? 0.5, reliable: e['reliable/' + a] ?? 0.5, accept: e['accept/' + a] ?? 0.5 };
+	}
+	// the first check at which the agent had a persona
+	const firstFormed = (a: string) => checks.find((c) => personaOf(behaviourAt(c, a)) !== 'forming');
 
 	// --- how they play
 	const first = $derived(checks[0]?.metrics.eval);
@@ -215,7 +224,7 @@
 		<section class="card p-4">
 			<h2 class="font-semibold">Finding their own play</h2>
 			<p class="mb-3 text-xs text-muted">
-				Both networks started out copying hints (the agent's persona for diplomacy, the old hand-written tactics for the fleet). Share of
+				Both networks started out copying hints (for diplomacy, the persona the agent's own recent play matches, the old hand-written tactics for the fleet). Share of
 				choices that still match the hint: at the start → now. Lower means more of their own play.
 			</p>
 			<ul class="space-y-2">
@@ -240,17 +249,20 @@
 		<p class="mb-3 text-xs text-muted">
 			Every agent has its own two networks and learns only from its own seat, so they can grow apart. Wins: share of check games an agent
 			won while playing its current networks (half the seats are opponents, so 10% is a fair share). Hint match: how much of its play still
-			follows its starting hints (lower = more its own).
+			follows its starting hints (lower = more its own). Persona: nobody is given one; it is read from how the agent has played in the
+			run's recent games (hover for the numbers), and it picks whose choices the agent's diplomacy hint shows.
 		</p>
 		{#if agentRows.length}
 			<div class="overflow-x-auto">
 				<table class="w-full text-sm">
-					<thead class="border-b border-line"><tr><th class="th">Agent</th><th class="th">Persona</th><th class="th text-right">Updates</th><th class="th text-right">Wins in checks</th><th class="th text-right">Diplomacy hint match</th><th class="th text-right">Tactics hint match</th></tr></thead>
+					<thead class="border-b border-line"><tr><th class="th">Agent</th><th class="th">Persona (first → now)</th><th class="th text-right">Updates</th><th class="th text-right">Wins in checks</th><th class="th text-right">Diplomacy hint match</th><th class="th text-right">Tactics hint match</th></tr></thead>
 					<tbody>
 						{#each agentRows as a}
 							<tr class="border-b border-line/60 last:border-0">
 								<td class="td"><a class="text-accent hover:underline" href="/agents/{a.agent}">{a.agent}</a></td>
-								<td class="td text-muted">{agentPersona(a.agent)}</td>
+								<td class="td text-muted" title={a.why ? behaviourLine(a.why) : 'not recorded in this run'}>
+									{#if a.why}{#if a.was !== a.now && a.was !== 'forming'}{a.was} → {/if}<span class="text-ink">{a.now}</span>{:else}–{/if}
+								</td>
 								<td class="td text-right text-muted">{a.version}</td>
 								<td class="td text-right">{pct(a.wins)}</td>
 								<td class="td text-right">{pct(a.hintDip)}</td>

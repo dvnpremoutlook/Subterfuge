@@ -5,7 +5,6 @@ package arena
 
 import (
 	"fmt"
-	"math"
 	"math/rand"
 	"sort"
 	"strconv"
@@ -58,12 +57,14 @@ type Options struct {
 	Voice bool
 }
 
-// AgentPersona is the fixed style of agent-N: the scripted persona its
-// diplomacy starts from and that it is told it has (an input to the network).
-func AgentPersona(name string) string {
-	n, _ := strconv.Atoi(strings.TrimPrefix(name, "agent-"))
-	ps := diplomat.PersonaNames()
-	return ps[(max(1, n)-1)%len(ps)]
+// AgentPersona is agent-N's persona as its recent games show it
+// (diplomat.PersonaOf over its reputation in mem): no agent is assigned one.
+// It picks the scripted persona used as the agent's diplomacy hint.
+func AgentPersona(mem diplomat.ProfileSource, name string) string {
+	if mem == nil {
+		return diplomat.Undecided
+	}
+	return diplomat.PersonaOf(mem.Profile(name))
 }
 
 // Agents is how many self-made agents (agent-1 … agent-N) exist.
@@ -217,7 +218,7 @@ func (r *Roster) agent(name string) *diplomat.Agent {
 	if mem == nil && o.Store != nil {
 		mem = o.Store
 	}
-	persona := AgentPersona(name)
+	persona := AgentPersona(mem, name)
 	var brain diplomat.Brain = diplomat.NewNetBrain(persona, nil)
 	if o.Voice {
 		mk := o.LLM
@@ -356,20 +357,10 @@ type Update struct {
 }
 
 // Reward is a seat's training reward: its final score (1 for a win, else up
-// to 0.5 for ore and survival), minus 0.05 per pact a loyal agent broke, so
-// the loyal persona stays loyal unless betrayal clearly pays.
+// to 0.5 for ore and survival). No persona is rewarded or penalised for its
+// style; how an agent treats pacts is whatever wins for it.
 func Reward(g *engine.Game, seat int) float64 {
-	r := policy.Score(g.Result, seat, g.Cfg.VictoryOre)
-	if AgentPersona(g.Players[seat].Name) == "loyal" && IsAgent(g.Players[seat].Name) {
-		n := 0
-		for _, k := range g.Pacts {
-			if k.Status == engine.PactBroken && k.BrokenBy == seat {
-				n++
-			}
-		}
-		r -= math.Min(0.2, 0.05*float64(n))
-	}
-	return r
+	return policy.Score(g.Result, seat, g.Cfg.VictoryOre)
 }
 
 // AgentGames is one agent's training data from one game.

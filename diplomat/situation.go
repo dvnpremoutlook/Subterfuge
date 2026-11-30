@@ -91,35 +91,36 @@ type PortSummary struct {
 // Situation is everything a brain may use. It contains only what the
 // player's own observation shows plus the history store.
 type Situation struct {
-	T           float64       `json:"hour"`
-	MaxH        float64       `json:"game_ends_at_hour"`
-	VictoryOre  float64       `json:"victory_ore"`
-	Me          int           `json:"me"`
-	Name        string        `json:"my_name"`
-	Persona     string        `json:"persona"`
-	Ore         float64       `json:"my_ore"`
-	OreRate     int           `json:"my_ore_rate_per_day"`
-	TotalCrew   int           `json:"my_total_crew"`
-	Cap         int           `json:"my_crew_cap"`
-	Ports       []PortSummary `json:"my_ports"`
-	Players     []PlayerInfo  `json:"players"`
-	Threats     []Threat      `json:"threats"`
-	NewMessages []string      `json:"new_messages"` // "h52 P3 → you: …", oldest first
-	TextLeft    int           `json:"texts_left_today"`
-	PactRoom    int           `json:"pacts_you_can_still_join"` // -1 = no limit
-	MaxPacts    int           `json:"max_pacts"`
-	Proposals   []Offer       `json:"offers_to_me"`
-	Pacts       []MyPact      `json:"my_pacts"` // active only
-	Binding     bool          `json:"pacts_are_binding"`
-	NoticeH     float64       `json:"withdraw_notice_h"`
-	MaxPactH    float64       `json:"max_pact_h"`
-	Stance      string        `json:"current_stance,omitempty"`
-	Stances     []string      `json:"stances,omitempty"`
-	SelfMade    bool          `json:"-"`
-	NPlayers    int           `json:"-"` // number of players
-	Notes       string        `json:"my_notes"`
-	Lessons     []string      `json:"lessons_from_past_games"`
-	Betraying   []int         `json:"currently_betraying"`
+	T           float64          `json:"hour"`
+	MaxH        float64          `json:"game_ends_at_hour"`
+	VictoryOre  float64          `json:"victory_ore"`
+	Me          int              `json:"me"`
+	Name        string           `json:"my_name"`
+	Persona     string           `json:"persona"`
+	MyRep       *history.Profile `json:"-"` // my own record over recent games (for the diplomacy network)
+	Ore         float64          `json:"my_ore"`
+	OreRate     int              `json:"my_ore_rate_per_day"`
+	TotalCrew   int              `json:"my_total_crew"`
+	Cap         int              `json:"my_crew_cap"`
+	Ports       []PortSummary    `json:"my_ports"`
+	Players     []PlayerInfo     `json:"players"`
+	Threats     []Threat         `json:"threats"`
+	NewMessages []string         `json:"new_messages"` // "h52 P3 → you: …", oldest first
+	TextLeft    int              `json:"texts_left_today"`
+	PactRoom    int              `json:"pacts_you_can_still_join"` // -1 = no limit
+	MaxPacts    int              `json:"max_pacts"`
+	Proposals   []Offer          `json:"offers_to_me"`
+	Pacts       []MyPact         `json:"my_pacts"` // active only
+	Binding     bool             `json:"pacts_are_binding"`
+	NoticeH     float64          `json:"withdraw_notice_h"`
+	MaxPactH    float64          `json:"max_pact_h"`
+	Stance      string           `json:"current_stance,omitempty"`
+	Stances     []string         `json:"stances,omitempty"`
+	SelfMade    bool             `json:"-"`
+	NPlayers    int              `json:"-"` // number of players
+	Notes       string           `json:"my_notes"`
+	Lessons     []string         `json:"lessons_from_past_games"`
+	Betraying   []int            `json:"currently_betraying"`
 
 	obs   *engine.Observation
 	cfg   *engine.Config
@@ -343,6 +344,8 @@ func buildSituation(obs *engine.Observation, cfg *engine.Config, a *Agent, newMs
 	}
 	if a.Memory != nil {
 		s.Lessons = a.Memory.Lessons(a.ID, 5)
+		me := a.Memory.Profile(a.ID)
+		s.MyRep = &me
 	}
 	if s.Lessons == nil {
 		s.Lessons = []string{}

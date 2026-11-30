@@ -1,7 +1,7 @@
 <script lang="ts">
 	import WinRateChart from '$lib/components/WinRateChart.svelte';
 	import { compact, pct, secs } from '$lib/format';
-	import { agentPersona, kindOf } from '$lib/seats';
+	import { behaviourLine, kindOf, personaOf } from '$lib/seats';
 
 	let { data } = $props();
 	const p = $derived(data.profile);
@@ -13,6 +13,11 @@
 		{ label: 'Breaks at', value: p.pacts_broken ? `${Math.round(p.mean_breach_h)} h` : '–', sub: 'mean game hour' }
 	]);
 	const u = $derived(data.usage);
+	// its record over its recorded games, which its persona is read from
+	const behaviour = $derived.by(() => {
+		const p = data.profile as unknown as { games: number; betray_rate: number; reliability: number; pacts_accepted: number; pacts_refused: number };
+		return { games: p.games, betray: p.betray_rate, reliable: p.reliability, accept: (p.pacts_accepted + 1) / (p.pacts_accepted + p.pacts_refused + 2) };
+	});
 </script>
 
 <svelte:head><title>{data.agent} · Tidebound</title></svelte:head>
@@ -21,7 +26,7 @@
 	<a href="/agents" class="text-sm text-muted hover:text-ink">← Agents</a>
 	<h1 class="text-xl font-semibold">{data.agent}</h1>
 	<span class="rounded bg-raised px-2 py-0.5 text-xs text-muted">{kindOf(data.agent)}</span>
-	{#if agentPersona(data.agent)}<span class="rounded bg-raised px-2 py-0.5 text-xs text-muted" title="The style its diplomacy network started from">{agentPersona(data.agent)} persona</span>{/if}
+	{#if kindOf(data.agent) === 'agent'}<span class="rounded bg-raised px-2 py-0.5 text-xs text-muted" title="Read from how it has played: {behaviourLine(behaviour)}">{personaOf(behaviour)} persona</span>{/if}
 	<a href="/games?agent={encodeURIComponent(data.agent)}" class="ml-auto text-sm text-accent hover:underline">All games →</a>
 </div>
 
