@@ -12,12 +12,17 @@ import (
 // lose, and the middle changes a little with each place.
 var PlaceRewards = []float64{1, 0.6, 0.4, 0.2, 0.1, -0.1, -0.2, -0.4, -0.6, -1}
 
-// Places ranks every seat of a finished game (1 = best). Ore never decides a
-// place:
+// Places ranks every seat of a finished game (1 = best):
 //
 //   - the winner is 1st;
-//   - then the players still alive, by ports held;
+//   - then the players still alive, by ore (how close they came to winning:
+//     the game's own measure, which also decides a game that runs out of
+//     time), ports breaking ties;
 //   - then the eliminated players, those knocked out later ahead of earlier.
+//
+// The reward is the fixed place table, never ore itself. (Ranking survivors
+// by ports alone taught agents to hoard ports and stop collecting ore, so
+// they stopped winning.)
 //
 // Seats level on all of that share a place (the best one of their group);
 // PlacementRewards gives them the average reward of the places they cover.
@@ -43,11 +48,11 @@ func rankOrder(g *engine.Game) ([]int, func(int) [3]float64) {
 		case r != nil && r.Winner == s:
 			return [3]float64{2, 0, 0}
 		case g.Players[s].Alive:
-			ports := 0.0
-			if r != nil && s < len(r.Ports) {
-				ports = float64(r.Ports[s])
+			ore, ports := 0.0, 0.0
+			if r != nil && s < len(r.Ports) && s < len(r.Ore) {
+				ore, ports = r.Ore[s], float64(r.Ports[s])
 			}
-			return [3]float64{1, ports, 0}
+			return [3]float64{1, ore, ports}
 		default:
 			return [3]float64{0, 0, g.Players[s].EliminatedAt}
 		}

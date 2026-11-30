@@ -160,3 +160,21 @@ func TestJobsAndArchives(t *testing.T) {
 		t.Fatal("missing archive loaded")
 	}
 }
+
+func TestTrainingLock(t *testing.T) {
+	s := testDB(t)
+	ctx := context.Background()
+	rel, ok, err := s.TrainingLock(ctx)
+	if err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if _, ok2, err := s.TrainingLock(ctx); err != nil || ok2 {
+		t.Fatal("a second trainer got the lock", err)
+	}
+	rel()
+	rel2, ok3, err := s.TrainingLock(ctx)
+	if err != nil || !ok3 {
+		t.Fatal("lock not released", err)
+	}
+	rel2()
+}

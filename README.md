@@ -286,8 +286,12 @@ play. Reputations come from the last few hundred training games.
 |---|---|---|---|---|---|---|---|---|---|---|
 | Reward | +1 | +0.6 | +0.4 | +0.2 | +0.1 | −0.1 | −0.2 | −0.4 | −0.6 | −1 |
 
-The winner is 1st, then players still alive by ports held, then the
-eliminated, those knocked out later ahead of earlier. Level seats share the
+The winner is 1st, then players still alive by ore (how close they came to
+winning; ports break ties), then the eliminated, those knocked out later
+ahead of earlier. Ore only orders the places; the reward is the fixed table.
+(Ranking survivors by ports instead taught agents to hoard ports and stop
+collecting ore: after about 50k games they won 1 of 40 games against their
+own earlier versions.) Level seats share the
 average of the places they cover. Smaller games stretch the same curve
 (1st +1, last −1). Checks report the same place reward ("score_vs_*": 50% =
 the same average place reward).
@@ -309,6 +313,18 @@ saved in `nets` per model (weights for the latest and every 250th); a
 restarted worker continues from the latest. When an agent has no networks of
 its own yet, it starts from the shared ones trained before agents had their
 own.
+
+**Guard:** if the agents win clearly less than the networks they started the
+run with (under 35% on average over the last 3 checks), the run stops,
+every agent goes back to its best checked networks of the run (or its
+start), those are saved as the latest versions, and the Learning page says
+so. Only one worker can train on a database at a time (a Postgres advisory
+lock).
+
+**Rolling back by hand:** `go run ./cmd/tideworker -rollback-to 2250` stores
+every agent's networks as they were at that version (weights are kept every
+250 versions) as their latest, then exits; restart the worker to train from
+there.
 
 Played games (**Runs → Play**) use each agent's networks close to their best
 choices (`tideworker -play-temp`, default 0.3) and don't train them; with

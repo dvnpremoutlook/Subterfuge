@@ -28,25 +28,27 @@ func TestPlaceRewardTable(t *testing.T) {
 	}
 }
 
-func TestPlacesIgnoreOre(t *testing.T) {
-	// seat 2 wins; seats 0, 3 alive with 5 and 2 ports; seat 1 died at 50h, seat 4 at 10h
-	g := fakeGame(2, []bool{true, false, true, true, false}, []int{5, 0, 9, 2, 0}, []float64{0, 50, 0, 0, 10})
-	g.Result.Ore = []float64{0, 999, 0, 999, 999} // must not matter
-	want := []int{2, 4, 1, 3, 5}
+func TestPlacesBySurvivalThenOre(t *testing.T) {
+	// seat 2 wins; seats 0, 3 alive, seat 3 with more ore (and fewer ports);
+	// seat 1 died at 50h, seat 4 at 10h (their ore doesn't count)
+	g := fakeGame(2, []bool{true, false, true, true, false}, []int{9, 0, 9, 2, 0}, []float64{0, 50, 0, 0, 10})
+	g.Result.Ore = []float64{40, 999, 0, 120, 999}
+	want := []int{3, 4, 1, 2, 5}
 	for s, p := range Places(g) {
 		if p != want[s] {
 			t.Fatalf("places %v, want %v", Places(g), want)
 		}
 	}
 	r := PlacementRewards(g)
-	if r[2] != 1 || r[4] != -1 || !(r[0] > r[3] && r[3] > r[1]) {
+	if r[2] != 1 || r[4] != -1 || !(r[3] > r[0] && r[0] > r[1]) {
 		t.Fatalf("rewards %v", r)
 	}
 }
 
 func TestLevelSeatsShareReward(t *testing.T) {
-	// no winner, two survivors with equal ports: they share 1st and 2nd
+	// no winner, two survivors with equal ore and ports: they share 1st and 2nd
 	g := fakeGame(-1, []bool{true, true, false}, []int{4, 4, 0}, []float64{0, 0, 30})
+	g.Result.Ore = []float64{50, 50, 0}
 	r := PlacementRewards(g)
 	if r[0] != r[1] || math.Abs(r[0]-(PlaceReward(1, 3)+PlaceReward(2, 3))/2) > 1e-9 || r[2] != -1 {
 		t.Fatalf("rewards %v", r)

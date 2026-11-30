@@ -58,6 +58,8 @@
 		if (climbing) return { word: 'Starting to improve', tone: 'text-good border-good/50', detail: 'Better than earlier in this run, not yet clearly ahead of the untrained networks.' };
 		return { word: 'No clear change yet', tone: 'text-muted border-line', detail: 'Within the noise so far. Give it more games.' };
 	});
+	// the guard stopped this run and put the agents back on their best networks
+	const guarded = $derived(checks.find((c) => c.metrics.eval?.guard_restored !== undefined));
 	const pct = (v: number | undefined) => (v === undefined ? '–' : `${Math.round(v * 100)}%`);
 
 	// --- progress of the selected run
@@ -158,6 +160,13 @@
 {#if !run}
 	<div class="card p-6 text-sm text-muted">No training runs yet. Start one on the <a class="text-accent hover:underline" href="/runs">Runs</a> page.</div>
 {:else}
+	{#if guarded}
+		<div class="mb-4 rounded-lg border border-warn/50 bg-warn/10 p-4 text-sm">
+			<b class="text-warn">Training stopped itself.</b> After {compact(guarded.games)} games the agents were winning clearly less than at
+			the start of this run, so every agent went back to its best checked networks (update {guarded.metrics.eval?.guard_restored} of this
+			run) and those were saved as the latest. Check the charts below for when it went wrong before starting another run.
+		</div>
+	{/if}
 	<!-- verdict + progress -->
 	<div class="mb-6 grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
 		<section class="card p-5">

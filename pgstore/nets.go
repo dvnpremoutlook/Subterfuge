@@ -29,6 +29,26 @@ func (s *Store) LatestNet(ctx context.Context, model string) (*learner.Net, erro
 	return &n, nil
 }
 
+// NetAt is a model's latest stored weights at or before version (weights are
+// kept for the latest version and every 250th), or nil if there are none.
+func (s *Store) NetAt(ctx context.Context, model string, version int) (*learner.Net, error) {
+	var raw []byte
+	err := s.Pool.QueryRow(ctx, `SELECT data FROM nets WHERE model = $1 AND data IS NOT NULL AND version <= $2
+		ORDER BY version DESC LIMIT 1`, model, version).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var n learner.Net
+	if err := json.Unmarshal(raw, &n); err != nil {
+		return nil, err
+	}
+	n.Model = model
+	return &n, nil
+}
+
 // LatestVersion is a model's highest recorded version (0 if none), so a
 // restarted model keeps numbering upward.
 func (s *Store) LatestVersion(ctx context.Context, model string) (int, error) {
@@ -77,4 +97,25 @@ func (s *Store) SaveEval(ctx context.Context, jobID int64, games int, data map[s
 	raw, _ := json.Marshal(data)
 	_, err := s.Pool.Exec(ctx, `INSERT INTO evals (job_id, games, data) VALUES ($1, $2, $3)`, job, games, raw)
 	return err
+}
+
+// trainingLock is the advisory lock key held while a worker trains.
+const trainingLock = 7140_2026
+
+// TrainingLock takes the database-wide training lock on its own connection,
+// so only one worker trains (and writes networks) at a time. ok is false if
+// another worker holds it; release frees it.
+func (s *Store) TrainingLock(ctx context.Context) (release func(), ok bool, err error) {
+	conn, err := s.Pool.Acquire(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, trainingLock).Scan(&ok); err != nil || !ok {
+		conn.Release()
+		return nil, false, err
+	}
+	return func() {
+		_, _ = conn.Exec(context.Background(), `SELECT pg_advisory_unlock($1)`, trainingLock)
+		conn.Release()
+	}, true, nil
 }
