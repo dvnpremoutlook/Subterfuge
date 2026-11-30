@@ -51,6 +51,7 @@ func main() {
 	trainParallel := flag.Int("train-parallel", runtime.NumCPU(), "training games at once (CPU cores to use)")
 	exportNets := flag.String("export-nets", "", "write the latest networks (both models) to this JSON file and exit")
 	importNets := flag.String("import-nets", "", "store the networks from this JSON file (from -export-nets) as the latest versions and exit")
+	rollbackTo := flag.Int("rollback-to", 0, "store every agent's networks as they were at this version (or the nearest kept one before it) as their latest versions and exit")
 	flag.Parse()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -60,6 +61,12 @@ func main() {
 		log.Fatal(err)
 	}
 	defer s.Close()
+	if *rollbackTo > 0 {
+		if err := rollback(ctx, s, *rollbackTo); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if *exportNets != "" || *importNets != "" {
 		if err := netsFile(ctx, s, *exportNets, *importNets); err != nil {
 			log.Fatal(err)
@@ -197,6 +204,14 @@ type trainers struct {
 // train runs a training job: fast self-play games, no LLM, nothing recorded
 // but the networks (every update) and the job's progress.
 func train(ctx context.Context, s *pgstore.Store, j *pgstore.Job, nets trainers) error {
+	release, ok, err := s.TrainingLock(ctx)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New("another worker is training on this database; run one training worker at a time")
+	}
+	defer release()
 	p := j.Params
 	t := *p.Train
 	cfg := engine.DefaultConfig()
@@ -243,9 +258,23 @@ func train(ctx context.Context, s *pgstore.Store, j *pgstore.Job, nets trainers)
 	if sp.EvalEvery == 0 {
 		sp.EvalEvery = 25
 	}
-	err := sp.Run(jobCtx, nets.agents)
+	err = sp.Run(jobCtx, nets.agents)
 	if errors.Is(err, context.Canceled) && ctx.Err() == nil {
 		return nil // the job was cancelled from the UI
+	}
+	if errors.Is(err, arena.ErrRegressed) {
+		// the guard put every agent back on its best networks: store them as
+		// the latest versions, so a restart continues from there
+		for _, a := range arena.AgentNames() {
+			b := nets.agents[a]
+			for _, tr := range []*learner.Trainer{b.Tactics, b.Diplomacy} {
+				n := tr.Snapshot()
+				if serr := s.SaveNet(ctx, n, j.ID, 0, &learner.Metrics{Model: n.Model, Version: n.Version, Games: n.Games}); serr != nil {
+					return fmt.Errorf("%v (and saving the restored networks failed: %v)", err, serr)
+				}
+			}
+		}
+		log.Printf("job %d stopped: %v", j.ID, err)
 	}
 	return err
 }
@@ -417,6 +446,50 @@ func envOr(k, def string) string {
 	return def
 }
 
+// rollback stores all 20 models' weights from version v (or the nearest kept
+// one before it: weights are kept every 250 versions) as their next
+// versions. Every model is checked before anything is written.
+func rollback(ctx context.Context, s *pgstore.Store, v int) error {
+	type item struct {
+		spec learner.Spec
+		n    *learner.Net
+		next int
+	}
+	var items []item
+	for _, a := range arena.AgentNames() {
+		for _, spec := range []learner.Spec{learner.TacticsSpec().ForAgent(a), diplomat.DiplomacySpec().ForAgent(a)} {
+			n, err := s.NetAt(ctx, spec.Model, v)
+			if err != nil {
+				return err
+			}
+			if n == nil {
+				return fmt.Errorf("%s: no weights kept at or before version %d", spec.Model, v)
+			}
+			from := n.Version
+			if up, ok := spec.Upgrade(n, 1); ok {
+				n = up
+			}
+			if err := n.Validate(spec); err != nil {
+				return fmt.Errorf("%s v%d: %v", spec.Model, from, err)
+			}
+			latest, err := s.LatestVersion(ctx, spec.Model)
+			if err != nil {
+				return err
+			}
+			log.Printf("%s: v%d (%d games) becomes v%d", spec.Model, from, n.Games, latest+1)
+			items = append(items, item{spec, n, latest + 1})
+		}
+	}
+	for _, it := range items {
+		it.n.Model, it.n.Version = it.spec.Model, it.next
+		if err := s.SaveNet(ctx, it.n, 0, 0, &learner.Metrics{Model: it.spec.Model, Version: it.next, Games: it.n.Games}); err != nil {
+			return err
+		}
+	}
+	log.Printf("rolled back %d networks to version %d; restart the worker to train from there", len(items), v)
+	return nil
+}
+
 // netsFile moves trained networks between databases (train on a big cloud
 // machine, play at home): export writes every agent's latest networks;
 // import stores them as each model's next version.
@@ -454,12 +527,16 @@ func netsFile(ctx context.Context, s *pgstore.Store, export, imp string) error {
 	}
 	for _, m := range models {
 		n := in[m.Model]
-		if up, ok := m.Upgrade(n, 1); n != nil && ok {
+		if up, ok := m.Upgrade(n, 1); ok {
 			n = up
 		}
-		if n == nil || !n.Compatible(m) {
-			return fmt.Errorf("%s: no compatible %s network in the file", imp, m.Model)
+		if err := n.Validate(m); err != nil {
+			return fmt.Errorf("%s: no usable %s network in the file: %v", imp, m.Model, err)
 		}
+		in[m.Model] = n
+	}
+	for _, m := range models { // all checked: now store them
+		n := in[m.Model]
 		v, err := s.LatestVersion(ctx, m.Model)
 		if err != nil {
 			return err

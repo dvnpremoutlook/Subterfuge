@@ -2,6 +2,8 @@ package arena
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"math/rand"
 	"runtime"
 	"sync"
@@ -34,6 +36,14 @@ type SelfPlay struct {
 	LeagueSize  int // past versions kept (default 8)
 	EvalEvery   int // updates between evaluations (default 25; 0 = never)
 	EvalGames   int // games per evaluation opponent (default 24)
+	// The guard stops a run whose agents have clearly got worse: when wins
+	// against the run's start average below GuardBelow over the last
+	// GuardChecks checks, every agent goes back to its best checked
+	// networks (or the run's start) and Run returns an ErrRegressed error.
+	// Defaults 3 and 0.35 (about 70 games: clearly below even); GuardBelow
+	// < 0 turns it off.
+	GuardChecks int
+	GuardBelow  float64
 	Seed        int64
 	Cfg         *engine.Config // nil = default rules
 
@@ -44,7 +54,16 @@ type SelfPlay struct {
 	OnGame   func(done int) error
 }
 
+// ErrRegressed is returned (wrapped) when the guard stopped a run.
+var ErrRegressed = errors.New("training made the agents worse")
+
 func (sp *SelfPlay) defaults() {
+	if sp.GuardChecks <= 0 {
+		sp.GuardChecks = 3
+	}
+	if sp.GuardBelow == 0 {
+		sp.GuardBelow = 0.35
+	}
 	if sp.Parallel <= 0 {
 		sp.Parallel = runtime.NumCPU()
 	}
@@ -303,6 +322,9 @@ func (sp *SelfPlay) Run(ctx context.Context, brains map[string]*Brains) error {
 	mem := &rolling{}
 	start := freshAll()
 	first := snapshotAll(brains) // where this run started, to measure it by
+	// guard: recent wins against the start, and the best networks checked
+	best, bestAvg, bestAt := first, 0.5, 0
+	var guard []float64
 	var (
 		leagueMu sync.Mutex
 		league   []nets
@@ -387,15 +409,41 @@ func (sp *SelfPlay) Run(ctx context.Context, brains map[string]*Brains) error {
 			leagueMu.Unlock()
 		}
 		var eval map[string]float64
+		var regressed error
 		if sp.EvalEvery > 0 && updates%sp.EvalEvery == 0 {
 			snap := mem.snapshot()
-			eval = sp.Evaluate(ctx, snapshotAll(brains), start, first, leagueNow(), snap, rng.Int63())
+			cur := snapshotAll(brains)
+			eval = sp.Evaluate(ctx, cur, start, first, leagueNow(), snap, rng.Int63())
 			Behaviour(eval, snap)
+			if v, ok := eval["win_vs_run_start"]; ok {
+				guard = append(guard, v)
+				if n := sp.GuardChecks; len(guard) >= n {
+					avg := 0.0
+					for _, x := range guard[len(guard)-n:] {
+						avg += x / float64(n)
+					}
+					if avg > bestAvg { // the best networks checked so far
+						best, bestAvg, bestAt = cur, avg, updates
+					}
+					if sp.GuardBelow >= 0 && avg < sp.GuardBelow {
+						for a, b := range brains {
+							b.Tactics.Restore(best[a].tac)
+							b.Diplomacy.Restore(best[a].dip)
+						}
+						eval["guard_restored"] = float64(bestAt)
+						regressed = fmt.Errorf("%w: won %.0f%% against this run's start over the last %d checks; "+
+							"restored the networks from update %d of this run", ErrRegressed, 100*avg, n, bestAt)
+					}
+				}
+			}
 		}
 		if sp.OnUpdate != nil {
 			if err := sp.OnUpdate(ups, eval); err != nil {
 				return err
 			}
+		}
+		if regressed != nil {
+			return regressed
 		}
 	}
 	return ctx.Err()

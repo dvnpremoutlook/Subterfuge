@@ -3,6 +3,7 @@ package arena
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -168,4 +169,35 @@ func TestSelfPlayTrainsAndEvaluates(t *testing.T) {
 		}
 	}
 	t.Logf("%d games of %.0f h in %v; eval %v", games, cfg.MaxHours, time.Since(start).Round(time.Millisecond), eval)
+}
+
+// TestGuardRestores: when the agents fall clearly below the run's start, the
+// run stops and every agent is back on its starting networks, as a new version.
+func TestGuardRestores(t *testing.T) {
+	brains := trainers()
+	before := brains["agent-4"].Tactics.Snapshot()
+	cfg := engine.DefaultConfig()
+	cfg.MaxHours = 80
+	var restored float64
+	sp := &SelfPlay{Games: 16, Batch: 8, Parallel: 4, EvalEvery: 1, EvalGames: 2, Seed: 5, Cfg: cfg,
+		GuardChecks: 1, GuardBelow: 1.01, // anything counts as worse
+		OnUpdate: func(u []Update, e map[string]float64) error {
+			if v, ok := e["guard_restored"]; ok {
+				restored = v + 1
+			}
+			return nil
+		}}
+	err := sp.Run(context.Background(), brains)
+	if !errors.Is(err, ErrRegressed) || restored != 1 {
+		t.Fatalf("err %v, restored %v", err, restored)
+	}
+	after := brains["agent-4"].Tactics.Snapshot()
+	if after.Version != 2 || after.Games != before.Games {
+		t.Fatalf("restored version %d games %d", after.Version, after.Games)
+	}
+	for i := range before.Heads[0].Lin {
+		if before.Heads[0].Lin[i] != after.Heads[0].Lin[i] {
+			t.Fatal("weights not restored")
+		}
+	}
 }

@@ -72,6 +72,16 @@ func NewTrainer(spec Spec, n *Net, cfg Config) *Trainer {
 	return &Trainer{Cfg: cfg.withDefaults(), Spec: spec, net: n}
 }
 
+// Restore replaces the live network with a copy of n (an earlier version of
+// this model) as the next version; the optimizer restarts.
+func (t *Trainer) Restore(n *Net) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	c := n.Clone()
+	c.Model, c.Version = t.Spec.Model, t.net.Version+1 // a new version, so the restored weights are the latest
+	t.net, t.m, t.v, t.t = c, nil, nil, 0
+}
+
 // Snapshot returns a copy of the current network for one game.
 func (t *Trainer) Snapshot() *Net {
 	t.mu.Lock()
@@ -116,6 +126,9 @@ type sample struct {
 	st Step
 	z  float64 // its seat's reward against its game's table, in standard deviations
 	w  float64 // 1 / steps of its seat / seats in batch
+	// adv is z minus the value head's estimate before this update, fixed for
+	// all its epochs (PPO's advantages don't move while the critic learns)
+	adv float64
 }
 
 // Learn updates the network from a batch of finished games (PPO with a
@@ -155,7 +168,7 @@ func (t *Trainer) Learn(games []Game) (Metrics, *Net) {
 				z = math.Max(-3, math.Min(3, (s.Reward-mean)/sd))
 			}
 			for _, st := range s.Steps {
-				samples = append(samples, sample{st, z, 1 / float64(len(s.Steps))})
+				samples = append(samples, sample{st: st, z: z, w: 1 / float64(len(s.Steps))})
 			}
 		}
 	}
@@ -187,6 +200,11 @@ func (t *Trainer) Learn(games []Game) (Metrics, *Net) {
 		met.Heuristic[name] /= float64(k)
 	}
 	H := len(n.Heads)
+	for i := range samples {
+		s := &samples[i]
+		v, _ := n.Values[s.st.Head].forward(meanOption(s.st.Options))
+		s.adv = math.Max(-3, math.Min(3, s.z-v))
+	}
 	for epoch := 0; epoch < t.Cfg.Epochs; epoch++ {
 		type part struct {
 			g       []*grad
@@ -219,7 +237,7 @@ func (t *Trainer) Learn(games []Game) (Metrics, *Net) {
 					vn := n.Values[h]
 					mo := meanOption(s.st.Options)
 					v, vh := vn.forward(mo)
-					adv := math.Max(-3, math.Min(3, s.z-v))
+					adv := s.adv
 					pt.vloss += (s.z - v) * (s.z - v) * s.w
 					pt.g[H+h].add(vn, mo, vh, 0.5*(s.z-v)*s.w) // ascent on -½(z−v)²
 					ratio := p[s.st.Chosen] / math.Max(1e-8, s.st.P)

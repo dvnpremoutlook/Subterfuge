@@ -301,3 +301,32 @@ func TestMigrateTacticsV0(t *testing.T) {
 		t.Fatalf("fresh escort head should follow its hint: %v", p)
 	}
 }
+
+func TestValidate(t *testing.T) {
+	spec := TacticsSpec()
+	if err := New(spec, 1).Validate(spec); err != nil {
+		t.Fatal(err)
+	}
+	var nilNet *Net
+	bad := map[string]func(n *Net){
+		"nil value head": func(n *Net) { n.Values[1] = nil },
+		"short lin":      func(n *Net) { n.Heads[2].Lin = n.Heads[2].Lin[:3] },
+		"short row":      func(n *Net) { n.Values[0].W[5] = n.Values[0].W[5][:1] },
+		"non-finite":     func(n *Net) { n.Heads[0].Out[3] = math.NaN() },
+		"missing head":   func(n *Net) { n.Heads = n.Heads[:2] },
+		"other revision": func(n *Net) { n.Rev = 7 },
+	}
+	for name, breakIt := range bad {
+		n := New(spec, 1)
+		breakIt(n)
+		if n.Validate(spec) == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if nilNet.Validate(spec) == nil || nilNet.Compatible(spec) || spec.CanUpgrade(nilNet) {
+		t.Fatal("a nil network must be rejected")
+	}
+	if _, ok := spec.Upgrade(nilNet, 1); ok {
+		t.Fatal("upgraded nil")
+	}
+}

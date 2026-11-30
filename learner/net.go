@@ -15,6 +15,7 @@ package learner
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"math/rand"
 
@@ -175,15 +176,51 @@ func (n *Net) Clone() *Net {
 // Compatible reports whether the network matches spec's heads and features
 // (a stored network from older code may not).
 func (n *Net) Compatible(spec Spec) bool {
+	if n == nil {
+		return false
+	}
 	if n.Model != "" && n.Model != spec.Model || n.Rev != spec.Rev || len(n.Heads) != len(spec.Heads) || len(n.Values) != len(spec.Heads) {
 		return false
 	}
 	for h, hn := range n.Heads {
-		if hn.In != len(spec.Heads[h].Features) || len(hn.W) != Hidden {
+		if hn == nil || hn.In != len(spec.Heads[h].Features) || len(hn.W) != Hidden {
 			return false
 		}
 	}
 	return true
+}
+
+// Validate checks that n fits spec completely (every policy and value head,
+// every weight array, all values finite), without panicking on a malformed
+// network.
+func (n *Net) Validate(spec Spec) error {
+	if n == nil {
+		return fmt.Errorf("no network")
+	}
+	if !n.Compatible(spec) {
+		return fmt.Errorf("%s: network does not fit the model (revision %d, want %d)", spec.Model, n.Rev, spec.Rev)
+	}
+	for _, group := range [][]*HeadNet{n.Heads, n.Values} {
+		for h, hn := range group {
+			in := len(spec.Heads[h].Features)
+			if hn == nil || hn.In != in || len(hn.Lin) != in || len(hn.B) != Hidden || len(hn.Out) != Hidden || len(hn.W) != Hidden {
+				return fmt.Errorf("%s: head %s is malformed", spec.Model, spec.Heads[h].Name)
+			}
+			vals := append(append(append([]float64(nil), hn.Lin...), hn.B...), hn.Out...)
+			for _, row := range hn.W {
+				if len(row) != in {
+					return fmt.Errorf("%s: head %s is malformed", spec.Model, spec.Heads[h].Name)
+				}
+				vals = append(vals, row...)
+			}
+			for _, v := range vals {
+				if math.IsNaN(v) || math.IsInf(v, 0) {
+					return fmt.Errorf("%s: head %s has a non-finite weight", spec.Model, spec.Heads[h].Name)
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // CanUpgrade reports whether n is an earlier revision Upgrade can migrate.
@@ -204,7 +241,7 @@ func (s Spec) from(n *Net) *Spec {
 // new heads start fresh, imitating their hint. Version and games carry on.
 func (s Spec) Upgrade(n *Net, seed int64) (*Net, bool) {
 	old := s.from(n)
-	if old == nil {
+	if old == nil || n.Validate(*old) != nil {
 		return nil, false
 	}
 	out := New(s, seed)
