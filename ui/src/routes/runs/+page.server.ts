@@ -11,7 +11,14 @@ export const load: PageServerLoad = async () => {
 			(SELECT coalesce(sum(t.prompt_tokens + t.completion_tokens), 0) FROM turns t JOIN games g ON g.id = t.game_id
 				WHERE g.job_id = j.id)::float8 AS tokens
 		FROM jobs j ORDER BY j.id DESC LIMIT 100`;
-	return { jobs };
+	// Workers seen in the last 30 s, and whether their LLM answers.
+	const workers = await sql`
+		SELECT w.name, w.job_id::int, w.cores, w.llm_url, w.llm_model, w.llm_ok, w.llm_error,
+			extract(epoch FROM now() - w.llm_checked_at)::float8 AS checked_ago,
+			(j.params ? 'train') AS training
+		FROM workers w LEFT JOIN jobs j ON j.id = w.job_id
+		WHERE w.seen_at > now() - interval '30 seconds' ORDER BY w.name`.catch(() => []); // before migration 007
+	return { jobs, workers };
 };
 
 // A fresh seed range per run, so runs do not replay the same maps.
@@ -32,6 +39,10 @@ export const actions: Actions = {
 		const f = await request.formData();
 		const games = Number(f.get('games'));
 		const voice = f.get('voice') === 'on';
+		if (voice) {
+			const [ok] = await sql`SELECT 1 FROM workers WHERE llm_ok AND seen_at > now() - interval '30 seconds'`.catch(() => []);
+			if (!ok) return fail(400, { play: true, error: 'No worker can reach an LLM right now, so the voice is off. Untick it, or start the model server (see above).', games });
+		}
 		if (!Number.isInteger(games) || games < 1 || games > 10000)
 			return fail(400, { play: true, error: 'Games must be a whole number from 1 to 10000.', games });
 		const params = { seats: AGENTS, games, seed: newSeed(), reflect: voice, voice, frame_every_h: 6 };

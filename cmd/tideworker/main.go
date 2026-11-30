@@ -22,6 +22,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -91,6 +92,10 @@ func main() {
 		}
 		return l
 	}
+	// heartbeat: report in, and check the LLM, so the Runs page knows when
+	// the voice can be used
+	var current atomic.Int64
+	go heartbeat(ctx, s, *name, *trainParallel, mkLLM("agent"), &current)
 	log.Printf("worker %q waiting for jobs", *name)
 	for ctx.Err() == nil {
 		j, err := s.ClaimJob(ctx, *name)
@@ -107,6 +112,7 @@ func main() {
 			}
 			continue
 		}
+		current.Store(j.ID)
 		if j.Params.Train != nil {
 			log.Printf("job %d: training, %d games", j.ID, j.Params.Games)
 			err = train(ctx, s, j, nets)
@@ -123,6 +129,33 @@ func main() {
 			log.Printf("job %d failed: %v", j.ID, err)
 		}
 		_ = s.FinishJob(context.Background(), j.ID, err)
+		current.Store(0)
+	}
+}
+
+// heartbeat reports the worker every 5 s and checks its LLM every 15 s.
+func heartbeat(ctx context.Context, s *pgstore.Store, name string, cores int, l *diplomat.LLM, job *atomic.Int64) {
+	st := pgstore.WorkerStatus{Name: name, Cores: cores, LLMURL: l.URL, LLMModel: l.Model}
+	var lastCheck time.Time
+	for {
+		if time.Since(lastCheck) >= 15*time.Second {
+			c, cancel := context.WithTimeout(ctx, 5*time.Second)
+			err := l.Ready(c)
+			cancel()
+			st.LLMOK, st.LLMError, st.Checked, lastCheck = err == nil, "", time.Now(), time.Now()
+			if err != nil {
+				st.LLMError = err.Error()
+			}
+		}
+		st.JobID = job.Load()
+		if err := s.ReportWorker(ctx, st); err != nil && ctx.Err() == nil {
+			log.Printf("heartbeat: %v", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(5 * time.Second):
+		}
 	}
 }
 

@@ -258,6 +258,11 @@ best choices in half the seats against the scripted baseline and against
 the untrained networks. Each version is saved in `nets`, per model; a
 restarted worker continues from the latest.
 
+The **Runs** page says when the LLM is used (training: never; playing:
+only with the voice) and shows each worker's status: workers report in every
+few seconds and check their model server, and the voice option is off
+whenever no worker can reach one.
+
 Played games (**Runs → Play**) are recorded for watching, with or without the
 voice, and the networks learn from them too (`tideworker -learn=false` to
 play without learning). The **Learning** page shows the strength over
