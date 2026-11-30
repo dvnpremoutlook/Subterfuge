@@ -356,12 +356,11 @@ type Update struct {
 	Net     *learner.Net
 }
 
-// Reward is a seat's training reward: its final score (1 for a win, else up
-// to 0.5 for ore and survival). No persona is rewarded or penalised for its
-// style; how an agent treats pacts is whatever wins for it.
-func Reward(g *engine.Game, seat int) float64 {
-	return policy.Score(g.Result, seat, g.Cfg.VictoryOre)
-}
+// Reward is a seat's training reward: from +1 for 1st to -1 for last, by
+// finishing place (PlacementRewards). Ore never counts directly, and no
+// style is rewarded or penalised: how an agent treats pacts is whatever
+// gets it a better place.
+func Reward(g *engine.Game, seat int) float64 { return PlacementRewards(g)[seat] }
 
 // AgentGames is one agent's training data from one game.
 type AgentGames struct{ Tactics, Diplomacy learner.Game }
@@ -369,10 +368,7 @@ type AgentGames struct{ Tactics, Diplomacy learner.Game }
 // LearnGames turns a finished game into training data for each agent's own
 // networks: its seat's recorded decisions, judged against all seats' rewards.
 func LearnGames(g *engine.Game, seats []engine.Bot) map[string]AgentGames {
-	var all []float64
-	for i := range seats {
-		all = append(all, Reward(g, i))
-	}
+	all := PlacementRewards(g)
 	out := map[string]AgentGames{}
 	for i, b := range seats {
 		a, ok := b.(*diplomat.Agent)

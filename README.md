@@ -238,8 +238,8 @@ its own seat, so the agents can grow apart; plus an optional LLM voice:
   and the persona it currently matches supplies its diplomacy hint (a fresh
   network imitates the hint and the hand-written tactics, so both start at
   their strength and learn from there; "forming" agents get the
-  strategist's). The reward is the game score only, so an agent's style is
-  whatever wins for it. The Learning page shows each agent's persona at its
+  strategist's). The reward is the finishing place only (below), so an
+  agent's style is whatever places it higher. The Learning page shows each agent's persona at its
   first check and now.
   This changed the diplomacy network's inputs, so stored diplomacy networks
   start fresh once (the worker logs it; versions keep counting), while the
@@ -260,6 +260,18 @@ the checks. Each seat is played by its agent's current networks (about 80%)
 or one of its own past versions from a league (about 20%, one saved every 10
 updates, up to 8), so it can't win by exploiting only the others' current
 play. Reputations come from the last few hundred training games.
+
+**Reward: finishing place** (`arena/reward.go`). Ore never counts directly:
+
+| Place | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Reward | +1 | +0.6 | +0.4 | +0.2 | +0.1 | −0.1 | −0.2 | −0.4 | −0.6 | −1 |
+
+The winner is 1st, then players still alive by ports held, then the
+eliminated, those knocked out later ahead of earlier. Level seats share the
+average of the places they cover. Smaller games stretch the same curve
+(1st +1, last −1). Checks report the same place reward ("score_vs_*": 50% =
+the same average place reward).
 
 Every agent's networks learn with PPO and a value baseline: every 32 games,
 each decision is credited with how its seat finished against the table (in
