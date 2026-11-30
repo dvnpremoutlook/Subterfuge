@@ -42,17 +42,13 @@ func selfModel(t *testing.T, sawVoice *atomic.Bool) *httptest.Server {
 	}))
 }
 
-func trainers() (*learner.Trainer, *learner.Trainer) {
-	return learner.NewTrainer(learner.TacticsSpec(), nil, learner.Config{}),
-		learner.NewTrainer(diplomat.DiplomacySpec(), nil, learner.Config{})
-}
+func trainers() map[string]*Brains { return NewAgentBrains(learner.Config{}) }
 
 func TestAgentsPlayBothNetworksWithAVoice(t *testing.T) {
 	var saw atomic.Bool
 	srv := selfModel(t, &saw)
 	defer srv.Close()
-	tac, dip := trainers()
-	r := New(Options{Reflect: true, Tactics: tac, Diplomacy: dip, Voice: true, LLM: func(p string) *diplomat.LLM {
+	r := New(Options{Reflect: true, Agents: trainers(), Voice: true, LLM: func(p string) *diplomat.LLM {
 		l := diplomat.NewLLM(p)
 		l.URL, l.Timeout = srv.URL+"/v1", 5*time.Second
 		return l
@@ -86,16 +82,23 @@ func TestAgentsPlayBothNetworksWithAVoice(t *testing.T) {
 		t.Fatalf("identity not rewritten: %q", got)
 	}
 	ups := r.Learn(g, seats)
-	if len(ups) != 2 || ups[0].Metrics.Model != "tactics" || ups[1].Metrics.Model != "diplomacy" {
-		t.Fatalf("updates: %+v", ups)
+	if len(ups) != 20 { // each agent's own tactics and diplomacy
+		t.Fatalf("%d updates, want 20", len(ups))
 	}
+	models := map[string]bool{}
 	for _, u := range ups {
-		if u.Metrics.Seats != 10 || u.Net.Version != 1 {
+		models[u.Metrics.Model] = true
+		if u.Metrics.Seats != 1 || u.Net.Version != 1 {
 			t.Fatalf("%s update: %+v", u.Metrics.Model, u.Metrics)
 		}
 	}
-	if s := ups[1].Metrics.Steps; s["stance"] == 0 || s["propose"] == 0 {
-		t.Fatalf("diplomacy decisions missing: %v", s)
+	if !models["tactics/agent-1"] || !models["diplomacy/agent-10"] {
+		t.Fatalf("models: %v", models)
+	}
+	for _, u := range ups {
+		if u.Metrics.Model == "diplomacy/agent-2" && (u.Metrics.Steps["stance"] == 0 || u.Metrics.Steps["propose"] == 0) {
+			t.Fatalf("diplomacy decisions missing: %v", u.Metrics.Steps)
+		}
 	}
 	if AgentPersona("agent-1") != "loyal" || AgentPersona("agent-4") != "strategist" || AgentPersona("agent-5") != "loyal" {
 		t.Fatal("personas not assigned by agent number")
@@ -106,8 +109,7 @@ func TestAgentsPlayBothNetworksWithAVoice(t *testing.T) {
 }
 
 func TestAgentsWithoutVoiceNeedNoLLM(t *testing.T) {
-	tac, dip := trainers()
-	r := New(Options{Tactics: tac, Diplomacy: dip, LLM: func(string) *diplomat.LLM {
+	r := New(Options{Agents: trainers(), LLM: func(string) *diplomat.LLM {
 		t.Fatal("no LLM should be built without a voice")
 		return nil
 	}})
@@ -123,13 +125,20 @@ func TestAgentsWithoutVoiceNeedNoLLM(t *testing.T) {
 			t.Fatalf("text without a voice: %+v", m)
 		}
 	}
-	if len(r.Learn(g, seats)) != 2 {
-		t.Fatal("expected updates for both models")
+	if len(r.Learn(g, seats)) != 20 {
+		t.Fatal("expected updates for every agent's two models")
+	}
+	// played close to their best (temperature below 1): nothing to learn from
+	r.Opt.Temp = 0.3
+	g, seats, _ = r.Setup(AgentNames(), 7, cfg)
+	g.Run()
+	if len(r.Learn(g, seats)) != 0 {
+		t.Fatal("games played at low temperature should not train")
 	}
 }
 
 func TestSelfPlayTrainsAndEvaluates(t *testing.T) {
-	tac, dip := trainers()
+	brains := trainers()
 	cfg := engine.DefaultConfig()
 	cfg.MaxHours = 120
 	var updates, games int
@@ -138,8 +147,8 @@ func TestSelfPlayTrainsAndEvaluates(t *testing.T) {
 	sp := &SelfPlay{Games: 16, Batch: 8, Parallel: 4, LeagueEvery: 1, EvalEvery: 2, EvalGames: 4, Seed: 3, Cfg: cfg,
 		OnUpdate: func(u []Update, e map[string]float64) error {
 			updates++
-			if len(u) != 2 || u[0].Net.Version != updates || u[1].Net.Version != updates {
-				t.Fatalf("update %d: %+v", updates, u)
+			if len(u) != 20 || u[0].Net.Version != updates || u[19].Net.Version != updates {
+				t.Fatalf("update %d: %d models", updates, len(u))
 			}
 			if e != nil {
 				eval = e
@@ -147,13 +156,13 @@ func TestSelfPlayTrainsAndEvaluates(t *testing.T) {
 			return nil
 		},
 		OnGame: func(n int) error { games = n; return nil }}
-	if err := sp.Run(context.Background(), tac, dip); err != nil {
+	if err := sp.Run(context.Background(), brains); err != nil {
 		t.Fatal(err)
 	}
 	if updates != 2 || games != 16 {
 		t.Fatalf("%d updates, %d games", updates, games)
 	}
-	for _, k := range []string{"win_vs_start", "score_vs_start", "win_vs_past", "score_vs_past", "pacts_per_game"} {
+	for _, k := range []string{"win_vs_start", "score_vs_start", "win_vs_past", "score_vs_past", "pacts_per_game", "agent_win/agent-3"} {
 		if _, ok := eval[k]; !ok {
 			t.Fatalf("evaluation missing %s: %v", k, eval)
 		}

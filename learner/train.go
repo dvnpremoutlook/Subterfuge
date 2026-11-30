@@ -8,16 +8,21 @@ import (
 
 // Config tunes training.
 type Config struct {
-	LR       float64 // Adam learning rate (default 1e-2)
-	Entropy  float64 // entropy bonus (default 0.01)
-	ClipNorm float64 // gradient norm clip (default 1)
-	Epochs   int     // PPO passes over each batch (default 3)
-	Clip     float64 // PPO ratio clip (default 0.2)
+	LR      float64 // Adam learning rate (default 1e-2)
+	Entropy float64 // exploration bonus (default 0.01), only below the floor
+	// EntropyFloor: the bonus applies only to decisions whose entropy is
+	// below this share of the maximum, ln(options) (default 0.6). A constant
+	// bonus wins against a noisy reward signal and drifts choices to
+	// uniform; the floor only stops them from becoming too certain.
+	EntropyFloor float64
+	ClipNorm     float64 // gradient norm clip (default 1)
+	Epochs       int     // PPO passes over each batch (default 3)
+	Clip         float64 // PPO ratio clip (default 0.2)
 }
 
 func (c Config) withDefaults() Config {
 	if c.LR <= 0 {
-		c.LR = 1e-2
+		c.LR = 3e-3
 	}
 	if c.Entropy <= 0 {
 		c.Entropy = 0.01
@@ -30,6 +35,9 @@ func (c Config) withDefaults() Config {
 	}
 	if c.Clip <= 0 {
 		c.Clip = 0.2
+	}
+	if c.EntropyFloor <= 0 {
+		c.EntropyFloor = 0.6
 	}
 	return c
 }
@@ -201,6 +209,7 @@ func (t *Trainer) Learn(games []Game) (Metrics, *Net) {
 						}
 					}
 					pt.ent[t.Spec.Heads[h].Name] += ent
+					floor := t.Cfg.EntropyFloor * math.Log(float64(len(s.st.Options)))
 					// value baseline (the estimate is not differentiated through the policy term)
 					vn := n.Values[h]
 					mo := meanOption(s.st.Options)
@@ -222,7 +231,7 @@ func (t *Trainer) Learn(games []Game) (Metrics, *Net) {
 							}
 							c *= ratio * adv
 						}
-						if p[j] > 0 {
+						if p[j] > 0 && ent < floor {
 							c += t.Cfg.Entropy * -p[j] * (math.Log(p[j]) + ent)
 						}
 						c *= s.w

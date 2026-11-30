@@ -35,9 +35,7 @@ func TestAgentsLearnAndRemember(t *testing.T) {
 		json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": text}}}})
 	}))
 	defer srv.Close()
-	tac := learner.NewTrainer(learner.TacticsSpec(), nil, learner.Config{})
-	dip := learner.NewTrainer(diplomat.DiplomacySpec(), nil, learner.Config{})
-	r := arena.New(arena.Options{Reflect: true, Tactics: tac, Diplomacy: dip, Voice: true, LLM: func(p string) *diplomat.LLM {
+	r := arena.New(arena.Options{Reflect: true, Agents: arena.NewAgentBrains(learner.Config{}), Voice: true, LLM: func(p string) *diplomat.LLM {
 		l := diplomat.NewLLM(p)
 		l.URL, l.Timeout = srv.URL+"/v1", 5*time.Second
 		return l
@@ -48,7 +46,7 @@ func TestAgentsLearnAndRemember(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, spec := range []learner.Spec{learner.TacticsSpec(), diplomat.DiplomacySpec()} {
+	for _, spec := range []learner.Spec{learner.TacticsSpec().ForAgent("agent-1"), diplomat.DiplomacySpec().ForAgent("agent-7")} {
 		var versions, withData int
 		if err := s.Pool.QueryRow(ctx, `SELECT count(*), count(data) FROM nets WHERE model = $1`, spec.Model).Scan(&versions, &withData); err != nil {
 			t.Fatal(err)

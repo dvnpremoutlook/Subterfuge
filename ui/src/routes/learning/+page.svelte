@@ -3,16 +3,13 @@
 	import LineChart from '$lib/components/LineChart.svelte';
 	import StatusBadge from '$lib/components/StatusBadge.svelte';
 	import { ago, compact, duration } from '$lib/format';
-	import { SEAT_COLORS } from '$lib/seats';
+	import { agentPersona, SEAT_COLORS } from '$lib/seats';
 
 	let { data } = $props();
-	type Eval = { win_vs_start?: number; score_vs_start?: number; win_vs_past?: number; score_vs_past?: number; betrayals_per_game?: number; pacts_per_game?: number; eval_games?: number };
-	type M = { heuristic?: Record<string, number>; eval?: Eval; value_loss?: number; kl?: number; entropy?: Record<string, number> };
-	type Row = { model: string; version: number; games: number; created_at: string; metrics: M };
-	const rows = $derived(data.updates as unknown as Row[]);
-	const tac = $derived(rows.filter((r) => r.model === 'tactics'));
-	const dip = $derived(rows.filter((r) => r.model === 'diplomacy'));
-	const checks = $derived(tac.filter((r) => r.metrics.eval?.win_vs_start !== undefined));
+	type Eval = { win_vs_start?: number; score_vs_start?: number; win_vs_past?: number; score_vs_past?: number; betrayals_per_game?: number; pacts_per_game?: number; eval_games?: number } & Record<string, number | undefined>;
+	// a check as the charts read it (same shape as before: metrics.eval)
+	type Check = { games: number; metrics: { eval: Eval } };
+	const checks = $derived((data.checks as unknown as { games: number; data: Eval }[]).filter((c) => c.data?.win_vs_start !== undefined).map((c) => ({ games: c.games, metrics: { eval: c.data } }) as Check));
 	const run = $derived(data.run);
 	const running = $derived(run?.status === 'running');
 
@@ -24,12 +21,12 @@
 
 	// --- the verdict: average the last few checks to steady the numbers
 	const LAST = 3;
-	function recent(key: keyof Eval) {
+	function recent(key: string) {
 		const vals = checks.slice(-LAST).map((r) => r.metrics.eval?.[key]).filter((v): v is number => typeof v === 'number');
 		return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : undefined;
 	}
 	// games behind a measure's average over the last checks that have it
-	const gamesFor = (key: keyof Eval) =>
+	const gamesFor = (key: string) =>
 		checks
 			.filter((r) => typeof r.metrics.eval?.[key] === 'number')
 			.slice(-LAST)
@@ -69,7 +66,7 @@
 
 	// --- charts: one question each
 	const xs = $derived(checks.map((r) => r.games));
-	const series = (key: keyof Eval, name: string, color: string) => [{ name, color, values: checks.map((r) => r.metrics.eval?.[key] ?? null) }];
+	const series = (key: string, name: string, color: string) => [{ name, color, values: checks.map((r) => r.metrics.eval?.[key] ?? null) }];
 
 	// --- moving away from the hints: first update vs the latest few
 	const HEADS: [string, string, string][] = [
@@ -81,13 +78,29 @@
 		['tactics', 'rig', 'Building rigs'],
 		['tactics', 'hire', 'Hiring specialists']
 	];
+	type Drift = { base: string; head: string; start: number | null; now: number | null };
 	function hint(model: string, head: string) {
-		const list = (model === 'tactics' ? tac : dip).filter((r) => r.metrics.heuristic?.[head] !== undefined);
-		if (!list.length) return null;
-		const at = (r: Row) => r.metrics.heuristic![head];
-		const tail = list.slice(-5);
-		return { start: at(list[0]), now: tail.reduce((a, r) => a + at(r), 0) / tail.length };
+		const d = (data.drift as unknown as Drift[]).find((x) => x.base === model && x.head === head);
+		return d && d.start !== null && d.now !== null ? { start: d.start, now: d.now } : null;
 	}
+
+	// each agent's own networks, and its win rate (playing its current
+	// networks) over the last few checks
+	type AgentRow = { agent: string; base: string; version: number; games: number; heuristic: Record<string, number> | null };
+	const agentRows = $derived.by(() => {
+		const rows = data.agents as unknown as AgentRow[];
+		const names = [...new Set(rows.map((r) => r.agent))].sort((a, b) => Number(a.split('-')[1]) - Number(b.split('-')[1]));
+		const avg = (h: Record<string, number> | null | undefined) => {
+			const v = Object.values(h ?? {});
+			return v.length ? v.reduce((a, b) => a + b, 0) / v.length : undefined;
+		};
+		return names.map((a) => {
+			const t = rows.find((r) => r.agent === a && r.base === 'tactics');
+			const d = rows.find((r) => r.agent === a && r.base === 'diplomacy');
+			return { agent: a, version: Math.max(t?.version ?? 0, d?.version ?? 0), games: t?.games ?? d?.games ?? 0,
+				wins: recent('agent_win/' + a), hintTac: avg(t?.heuristic), hintDip: avg(d?.heuristic) };
+		});
+	});
 
 	// --- how they play
 	const first = $derived(checks[0]?.metrics.eval);
@@ -172,7 +185,7 @@
 			</section>
 			<section class="card min-w-0 p-4">
 				<h2 class="font-semibold">Still improving?</h2>
-				<p class="mb-3 text-xs text-muted">Share of games won against an earlier version of themselves (a few hundred games back). Above the line, the latest version is stronger.</p>
+				<p class="mb-3 text-xs text-muted">Share of games won against a mix of each agent's own earlier versions (up to 8, saved every 10 updates). Above the line, the latest versions are stronger.</p>
 				<LineChart {xs} series={series('win_vs_past', 'wins', SEAT_COLORS[2])} xLabel="games" fmt={(v) => `${Math.round(v * 100)}%`} ref={{ value: 0.5, label: 'same strength' }} legend={false} />
 			</section>
 		</div>
@@ -222,18 +235,33 @@
 		</section>
 	</div>
 
-	<details class="card mt-6 p-4 text-sm">
-		<summary class="cursor-pointer font-semibold">Training details</summary>
-		<dl class="mt-3 grid gap-x-6 gap-y-2 text-xs sm:grid-cols-2">
-			<div><dt class="text-muted">Updates in this run</dt><dd>tactics {tac.at(-1)?.version ?? '–'}, diplomacy {dip.at(-1)?.version ?? '–'} (version numbers; one update per {run.batch} games)</dd></div>
-			<div><dt class="text-muted">Score share vs untrained / earlier</dt><dd>{pct(recent('score_vs_start'))} / {pct(recent('score_vs_past'))} (ore and survival, not just wins)</dd></div>
-			<div><dt class="text-muted">Value loss (tactics / diplomacy)</dt><dd>{tac.at(-1)?.metrics.value_loss?.toFixed(3) ?? '–'} / {dip.at(-1)?.metrics.value_loss?.toFixed(3) ?? '–'}: how well they predict how a game will go; lower is better</dd></div>
-			<div><dt class="text-muted">Step size (KL, tactics / diplomacy)</dt><dd>{tac.at(-1)?.metrics.kl?.toFixed(4) ?? '–'} / {dip.at(-1)?.metrics.kl?.toFixed(4) ?? '–'}: how much each update changes them; around 0.001–0.02 is healthy</dd></div>
-		</dl>
-		{#if data.current.length}
-			<p class="mt-3 text-xs text-muted">
-				Agents play with: {#each data.current as c, i}{i ? ', ' : ''}{c.model} v{c.version} ({compact(c.games)} games{c.job_id ? `, run #${c.job_id}` : ', imported'}){/each}.
-			</p>
+	<section class="card mt-6 min-w-0 p-4">
+		<h2 class="font-semibold">Each agent</h2>
+		<p class="mb-3 text-xs text-muted">
+			Every agent has its own two networks and learns only from its own seat, so they can grow apart. Wins: share of check games an agent
+			won while playing its current networks (half the seats are opponents, so 10% is a fair share). Hint match: how much of its play still
+			follows its starting hints (lower = more its own).
+		</p>
+		{#if agentRows.length}
+			<div class="overflow-x-auto">
+				<table class="w-full text-sm">
+					<thead class="border-b border-line"><tr><th class="th">Agent</th><th class="th">Persona</th><th class="th text-right">Updates</th><th class="th text-right">Wins in checks</th><th class="th text-right">Diplomacy hint match</th><th class="th text-right">Tactics hint match</th></tr></thead>
+					<tbody>
+						{#each agentRows as a}
+							<tr class="border-b border-line/60 last:border-0">
+								<td class="td"><a class="text-accent hover:underline" href="/agents/{a.agent}">{a.agent}</a></td>
+								<td class="td text-muted">{agentPersona(a.agent)}</td>
+								<td class="td text-right text-muted">{a.version}</td>
+								<td class="td text-right">{pct(a.wins)}</td>
+								<td class="td text-right">{pct(a.hintDip)}</td>
+								<td class="td text-right">{pct(a.hintTac)}</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+		{:else}
+			<p class="text-sm text-muted">This run trained the older shared networks (before each agent had its own).</p>
 		{/if}
-	</details>
+	</section>
 {/if}

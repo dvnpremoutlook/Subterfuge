@@ -188,3 +188,33 @@ func TestValueLearns(t *testing.T) {
 		t.Fatalf("value loss %.3f -> %.3f; V(good) %.2f, V(bad) %.2f", first, last, vGood, vBad)
 	}
 }
+
+// TestNoDriftToUniform: with rewards that are pure noise (as most single
+// decisions look), the exploration bonus must not push a confident head to
+// choosing at random (what happened with a constant bonus).
+func TestNoDriftToUniform(t *testing.T) {
+	tr := NewTrainer(TacticsSpec(), nil, Config{})
+	rng := rand.New(rand.NewSource(12))
+	opts := [][]float64{option(map[string]float64{"heuristic": 1}), option(map[string]float64{"rig": 1}),
+		option(map[string]float64{"dormant": 1}), option(map[string]float64{"noop": 1})}
+	for batch := 0; batch < 300; batch++ {
+		net := tr.Snapshot()
+		var games []Game
+		for g := 0; g < 4; g++ {
+			var seats []Seat
+			for s := 0; s < 10; s++ {
+				sm := &Sampler{Net: net, Rng: rng}
+				for k := 0; k < 20; k++ {
+					sm.Pick(policy.HeadAttack, opts)
+				}
+				seats = append(seats, Seat{Steps: sm.Steps, Reward: rng.Float64()})
+			}
+			games = append(games, Game{Seats: seats})
+		}
+		tr.Learn(games)
+	}
+	p := tr.Snapshot().Probs(int(policy.HeadAttack), opts)
+	if p[0] < 0.5 {
+		t.Fatalf("noise drifted the head away from its hint: p(hint) = %.2f (%v)", p[0], p)
+	}
+}
