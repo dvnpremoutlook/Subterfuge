@@ -175,6 +175,9 @@ func main() {
 			log.Printf("job %d failed: %v", j.ID, err)
 		}
 		_ = s.FinishJob(context.Background(), j.ID, err)
+		if s.JobStatus(context.Background(), j.ID) == "paused" {
+			log.Printf("job %d paused after %d games (resume it on the Runs page)", j.ID, s.JobGamesDone(context.Background(), j.ID))
+		}
 		current.Store(0)
 	}
 }
@@ -404,7 +407,7 @@ func run(ctx context.Context, s *pgstore.Store, j *pgstore.Job, parallel int, mk
 	// finish out of order, so a resumed job may replay or skip a few seeds.
 feed:
 	for i := j.GamesDone; i < p.Games; i++ {
-		if s.JobCancelled(ctx, j.ID) {
+		if s.JobStopped(ctx, j.ID) {
 			cancel()
 		}
 		select {

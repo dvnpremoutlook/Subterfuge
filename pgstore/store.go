@@ -305,27 +305,49 @@ func (s *Store) AddJob(ctx context.Context, label string, p JobParams) (int64, e
 }
 
 // JobGameDone bumps a job's progress and reports whether it was cancelled.
-func (s *Store) JobGameDone(ctx context.Context, id int64) (cancelled bool, err error) {
+func (s *Store) JobGameDone(ctx context.Context, id int64) (stop bool, err error) {
 	var st string
 	err = s.Pool.QueryRow(ctx, `UPDATE jobs SET games_done = games_done + 1 WHERE id = $1 RETURNING status`, id).Scan(&st)
-	return st == "cancelled", err
+	return st == "cancelled" || st == "paused", err
 }
 
-// JobCancelled reports whether a job was cancelled.
-func (s *Store) JobCancelled(ctx context.Context, id int64) bool {
+// JobStopped reports whether a job was cancelled or paused (its worker
+// should stop it).
+func (s *Store) JobStopped(ctx context.Context, id int64) bool {
 	var st string
 	_ = s.Pool.QueryRow(ctx, `SELECT status FROM jobs WHERE id = $1`, id).Scan(&st)
-	return st == "cancelled"
+	return st == "cancelled" || st == "paused"
 }
 
-// FinishJob marks a job done or failed (a cancelled job stays cancelled).
+// JobStatus is a job's current status.
+func (s *Store) JobStatus(ctx context.Context, id int64) string {
+	var st string
+	_ = s.Pool.QueryRow(ctx, `SELECT status FROM jobs WHERE id = $1`, id).Scan(&st)
+	return st
+}
+
+// FinishJob marks a job done or failed. A cancelled job stays cancelled and
+// a paused one stays paused (to be resumed later).
 func (s *Store) FinishJob(ctx context.Context, id int64, jobErr error) error {
 	st, msg := "done", ""
 	if jobErr != nil {
 		st, msg = "failed", jobErr.Error()
 	}
-	_, err := s.Pool.Exec(ctx, `UPDATE jobs SET status = CASE WHEN status = 'cancelled' THEN status ELSE $2 END,
-		error = nullif($3, ''), finished_at = now() WHERE id = $1`, id, st, msg)
+	_, err := s.Pool.Exec(ctx, `UPDATE jobs SET status = CASE WHEN status IN ('cancelled', 'paused') THEN status ELSE $2 END,
+		error = nullif($3, ''), finished_at = CASE WHEN status = 'paused' THEN NULL ELSE now() END WHERE id = $1`, id, st, msg)
+	return err
+}
+
+// PauseJob pauses a queued or running job; its worker stops it after the
+// game in progress. ResumeJob queues a paused job again.
+func (s *Store) PauseJob(ctx context.Context, id int64) error {
+	_, err := s.Pool.Exec(ctx, `UPDATE jobs SET status = 'paused' WHERE id = $1 AND status IN ('queued', 'running')`, id)
+	return err
+}
+
+// ResumeJob queues a paused job again; it continues from its games done.
+func (s *Store) ResumeJob(ctx context.Context, id int64) error {
+	_, err := s.Pool.Exec(ctx, `UPDATE jobs SET status = 'queued', error = NULL WHERE id = $1 AND status = 'paused'`, id)
 	return err
 }
 
@@ -338,4 +360,11 @@ func (s *Store) ResetStale(ctx context.Context, worker string) error {
 	}
 	_, err := s.Pool.Exec(ctx, `UPDATE jobs SET status = 'queued' WHERE status = 'running' AND worker = $1`, worker)
 	return err
+}
+
+// JobGamesDone is how many games a job has finished.
+func (s *Store) JobGamesDone(ctx context.Context, id int64) int {
+	var n int
+	_ = s.Pool.QueryRow(ctx, `SELECT games_done FROM jobs WHERE id = $1`, id).Scan(&n)
+	return n
 }
