@@ -123,7 +123,7 @@ func TestJobsAndArchives(t *testing.T) {
 		t.Fatal("not cancelled yet")
 	}
 	s.Pool.Exec(ctx, `UPDATE jobs SET status='cancelled' WHERE id=$1`, id)
-	if !s.JobCancelled(ctx, id) {
+	if !s.JobStopped(ctx, id) {
 		t.Fatal("cancel not seen")
 	}
 	s.FinishJob(ctx, id, nil)
@@ -177,4 +177,39 @@ func TestTrainingLock(t *testing.T) {
 		t.Fatal("lock not released", err)
 	}
 	rel2()
+}
+
+// A paused job stops its worker, stays paused when the worker finishes it,
+// and Resume queues it again from its games done.
+func TestPauseResume(t *testing.T) {
+	s := testDB(t)
+	ctx := context.Background()
+	id, err := s.AddJob(ctx, "p", JobParams{Seats: []string{"greedy", "random"}, Games: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j, _ := s.ClaimJob(ctx, "w1"); j == nil || j.ID != id {
+		t.Fatal("not claimed")
+	}
+	s.JobGameDone(ctx, id)
+	if err := s.PauseJob(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if stop, _ := s.JobGameDone(ctx, id); !stop || !s.JobStopped(ctx, id) {
+		t.Fatal("pause not seen by the worker")
+	}
+	s.FinishJob(ctx, id, nil)
+	if st := s.JobStatus(ctx, id); st != "paused" {
+		t.Fatalf("finished paused job became %s", st)
+	}
+	if j, _ := s.ClaimJob(ctx, "w1"); j != nil {
+		t.Fatal("a paused job was claimed")
+	}
+	if err := s.ResumeJob(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	j, _ := s.ClaimJob(ctx, "w2")
+	if j == nil || j.ID != id || j.GamesDone != 2 {
+		t.Fatalf("resume: %+v", j)
+	}
 }

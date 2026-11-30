@@ -123,9 +123,16 @@
 					</td>
 					<td class="td text-xs whitespace-nowrap text-faint">{ago(j.created_at)}{#if j.started_at}<br />ran {duration(j.started_at, j.finished_at)}{/if}</td>
 					<td class="td text-right">
-						{#if j.status === 'queued' || j.status === 'running'}
-							<form method="POST" action="?/cancel" use:enhance><input type="hidden" name="id" value={j.id} /><button class="btn text-xs">Stop</button></form>
-						{/if}
+						<div class="flex justify-end gap-1">
+							{#if j.status === 'queued' || j.status === 'running'}
+								<form method="POST" action="?/pause" use:enhance><input type="hidden" name="id" value={j.id} /><button class="btn text-xs" title="Stop after the game in progress; resume later from where it stopped">Pause</button></form>
+							{:else if j.status === 'paused'}
+								<form method="POST" action="?/resume" use:enhance><input type="hidden" name="id" value={j.id} /><button class="btn text-xs" title="Queue it again to continue from {j.games_done} games">Resume</button></form>
+							{/if}
+							{#if j.status === 'queued' || j.status === 'running' || j.status === 'paused'}
+								<form method="POST" action="?/cancel" use:enhance><input type="hidden" name="id" value={j.id} /><button class="btn text-xs" title="Stop for good">Stop</button></form>
+							{/if}
+						</div>
 					</td>
 				</tr>
 			{:else}

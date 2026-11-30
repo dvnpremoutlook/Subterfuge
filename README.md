@@ -342,6 +342,13 @@ with its interval, and shows on the Learning page. By hand:
 `go run ./cmd/tideworker -bench latest:1500` (sides: `latest`, `fresh` or
 a version).
 
+**Pausing:** **Pause** on the Runs page stops a run (training or play)
+after the games in progress; nothing trained is lost, since every update is
+saved (at most the last batch, about 32 games, was played but not yet learned
+from). **Resume** queues it to continue from its games done;
+**Stop** ends it for good. A resumed training run measures its checks, guard
+and end-of-run benchmark from where it resumed.
+
 **Rolling back by hand:** `go run ./cmd/tideworker -rollback-to 2250` stores
 every agent's networks as they were at that version (weights are kept every
 250 versions) as their latest, then exits; restart the worker to train from

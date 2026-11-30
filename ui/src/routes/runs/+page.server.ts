@@ -52,7 +52,19 @@ export const actions: Actions = {
 	cancel: async ({ request }) => {
 		const id = Number((await request.formData()).get('id'));
 		await sql`UPDATE jobs SET status = 'cancelled', finished_at = coalesce(finished_at, now())
-			WHERE id = ${id} AND status IN ('queued', 'running')`;
+			WHERE id = ${id} AND status IN ('queued', 'running', 'paused')`;
 		return { cancelled: id };
+	},
+	// the worker stops a paused run after the game in progress (training saves
+	// every agent's networks every update); resume queues it to continue
+	pause: async ({ request }) => {
+		const id = Number((await request.formData()).get('id'));
+		await sql`UPDATE jobs SET status = 'paused' WHERE id = ${id} AND status IN ('queued', 'running')`;
+		return { paused: id };
+	},
+	resume: async ({ request }) => {
+		const id = Number((await request.formData()).get('id'));
+		await sql`UPDATE jobs SET status = 'queued', error = NULL WHERE id = ${id} AND status = 'paused'`;
+		return { resumed: id };
 	}
 };
