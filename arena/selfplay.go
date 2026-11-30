@@ -382,8 +382,9 @@ func (sp *SelfPlay) Evaluate(ctx context.Context, cur, start, first nets, league
 				continue
 			}
 			games++
+			rewards := PlacementRewards(p.g)
 			for s, k := range p.kinds {
-				sc := policy.Score(p.g.Result, s, p.g.Cfg.VictoryOre)
+				sc := rewards[s]
 				name := p.g.Players[s].Name
 				if k == seatCurrent {
 					scoreCur += sc
@@ -412,8 +413,8 @@ func (sp *SelfPlay) Evaluate(ctx context.Context, cur, start, first nets, league
 		}
 		allGames += games
 		out["win_vs_"+opp.name] = wins / games
-		if nCur > 0 && nOpp > 0 && scoreCur+scoreOpp > 0 {
-			out["score_vs_"+opp.name] = (scoreCur / nCur) / (scoreCur/nCur + scoreOpp/nOpp)
+		if nCur > 0 && nOpp > 0 { // 1/2 = the same average place reward; 1 = +1 against -1
+			out["score_vs_"+opp.name] = 0.5 + (scoreCur/nCur-scoreOpp/nOpp)/4
 		}
 	}
 	out["eval_games"] = float64(sp.EvalGames) // per opponent, for the margin of error
