@@ -39,22 +39,26 @@ func (s *Store) LatestVersion(ctx context.Context, model string) (int, error) {
 
 // SaveNet stores a training update: the metrics always, the weights as the
 // model's new latest (older weights are dropped except every 25th version).
-func (s *Store) SaveNet(ctx context.Context, n *learner.Net, gameID int64, m *learner.Metrics) error {
+// jobID and gameID say where it came from (0 = unknown).
+func (s *Store) SaveNet(ctx context.Context, n *learner.Net, jobID, gameID int64, m *learner.Metrics) error {
 	data, _ := json.Marshal(n)
 	met, _ := json.Marshal(m)
-	var game any
+	var game, job any
 	if gameID > 0 {
 		game = gameID
+	}
+	if jobID > 0 {
+		job = jobID
 	}
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `INSERT INTO nets (model, version, game_id, games, data, metrics) VALUES ($1, $2, $3, $4, $5, $6)
-		ON CONFLICT (model, version) DO UPDATE SET game_id = EXCLUDED.game_id, games = EXCLUDED.games,
-		data = EXCLUDED.data, metrics = EXCLUDED.metrics, created_at = now()`,
-		n.Model, n.Version, game, n.Games, data, met); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO nets (model, version, job_id, game_id, games, data, metrics) VALUES ($1, $2, $3, $4, $5, $6, $7)
+		ON CONFLICT (model, version) DO UPDATE SET job_id = EXCLUDED.job_id, game_id = EXCLUDED.game_id,
+		games = EXCLUDED.games, data = EXCLUDED.data, metrics = EXCLUDED.metrics, created_at = now()`,
+		n.Model, n.Version, job, game, n.Games, data, met); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE nets SET data = NULL WHERE model = $1 AND version < $2 AND version % 25 <> 0

@@ -364,6 +364,7 @@ func (sp *SelfPlay) Evaluate(ctx context.Context, cur, start netPair, league []n
 			out["score_vs_"+opp.name] = (scoreCur / nCur) / (scoreCur/nCur + scoreOpp/nOpp)
 		}
 	}
+	out["eval_games"] = float64(sp.EvalGames) // per opponent, for the margin of error
 	if allGames > 0 {
 		out["betrayals_per_game"] = breaks / allGames
 		out["pacts_per_game"] = pacts / allGames

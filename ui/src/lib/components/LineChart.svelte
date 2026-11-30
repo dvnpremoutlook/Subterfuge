@@ -7,8 +7,20 @@
 		series,
 		xLabel,
 		fmt = (v: number) => v.toFixed(2),
-		max = 1
-	}: { xs: number[]; series: Series[]; xLabel: string; fmt?: (v: number) => string; max?: number } = $props();
+		max = 1,
+		ref = undefined,
+		legend = true
+	}: {
+		xs: number[];
+		series: Series[];
+		xLabel: string;
+		fmt?: (v: number) => string;
+		max?: number;
+		/** A dashed reference line, e.g. 50% = "no better". */
+		ref?: { value: number; label: string };
+		/** Hide the legend for a single series (the heading names it). */
+		legend?: boolean;
+	} = $props();
 
 	let width = $state(600);
 	let box: HTMLDivElement;
@@ -60,7 +72,7 @@
 </script>
 
 <div bind:this={box} class="relative w-full">
-	<div class="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+	<div class="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted" class:hidden={!legend}>
 		{#each series as s}<span class="inline-flex items-center gap-1.5"><span class="h-0.5 w-4 rounded" style="background:{s.color}"></span>{s.name}</span>{/each}
 	</div>
 	<svg {width} height={H} role="img" aria-label="{series.map((s) => s.name).join(', ')} by {xLabel}" onpointermove={move} onpointerleave={() => (hover = null)}>
@@ -68,8 +80,17 @@
 			<line x1={L} x2={width - R} y1={y(t)} y2={y(t)} stroke="#2a3846" stroke-width="1" />
 			<text x={L - 6} y={y(t) + 4} text-anchor="end" class="fill-muted text-[11px]">{fmt(t)}</text>
 		{/each}
+		{#if ref}
+			<line x1={L} x2={width - R} y1={y(ref.value)} y2={y(ref.value)} stroke="#93a4b5" stroke-dasharray="4 4" stroke-width="1" />
+			<text x={width - R - 4} y={y(ref.value) - 5} text-anchor="end" class="fill-muted text-[11px]">{ref.label}</text>
+		{/if}
 		{#each series as s}
 			<path d={path(s.values)} fill="none" stroke={s.color} stroke-width="2" stroke-linejoin="round" />
+			{#if xs.length <= 60}
+				{#each s.values as v, i}
+					{#if v !== null}<circle cx={x(i)} cy={y(v)} r="3" fill={s.color} stroke="#17212b" stroke-width="1.5" />{/if}
+				{/each}
+			{/if}
 		{/each}
 		{#each labels as l}<text x={l.x} y={l.y} class="fill-ink text-[11px]">{l.name}</text>{/each}
 		<text x={L} y={H - 8} class="fill-muted text-[11px]">{xLabel} {xs[0]}</text>
