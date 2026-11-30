@@ -223,17 +223,27 @@ its own seat, so the agents can grow apart; plus an optional LLM voice:
 
 - **Diplomacy network** (`diplomat/netbrain.go`): four decision heads score
   every option from what the agent can see (strength, distance, threats,
-  pacts, offers, reputations) and its persona. The stance it picks for each
+  pacts, offers, reputations) and its own recent record. The stance it picks for each
   player sets the relations the tactics read (trust, fear, hostility), and
   betraying a partner lets the fleet attack them when it pays (breaking the
   pact, which goes on the record).
 - **Tactics network** (`learner/`, `policy/`): one head per decision scores
   every option, reading the relations as features.
-- **Personas:** agent-N has a fixed persona: 1, 5, 9 loyal; 2, 6, 10
-  opportunist; 3, 7 paranoid; 4, 8 strategist. It's an input to the diplomacy
-  network, and a fresh network imitates that scripted persona and the
-  hand-written tactics, so both start at their strength and learn from there.
-  Loyal agents lose a little reward for each pact they break.
+- **Personas come from behaviour:** no agent is assigned one. Each agent's
+  persona is read from its recent games (`diplomat.PersonaOf`): it breaks a
+  pact in 40%+ of games → opportunist; keeps 75%+ of its pacts and rarely
+  breaks one → loyal; turns down most offers → paranoid; otherwise
+  strategist; "forming" for its first 20 games. Its own record (how often it
+  betrays, keeps pacts, accepts offers) is an input to its diplomacy network,
+  and the persona it currently matches supplies its diplomacy hint (a fresh
+  network imitates the hint and the hand-written tactics, so both start at
+  their strength and learn from there; "forming" agents get the
+  strategist's). The reward is the game score only, so an agent's style is
+  whatever wins for it. The Learning page shows each agent's persona at its
+  first check and now.
+  This changed the diplomacy network's inputs, so stored diplomacy networks
+  start fresh once (the worker logs it; versions keep counting), while the
+  trained tactics networks are kept.
 - **At most two pacts** each (rule R-PACT-5, `max_pacts`), so agents must
   choose allies and everyone else is a target.
 - **LLM voice** (optional, Play → "LLM voice"): after the network decides, an
@@ -260,8 +270,10 @@ are already being played. An exploration bonus applies only to decisions
 that have become nearly certain (below 60% of their maximum entropy): a
 constant bonus drifted choices toward random, because single game results
 are a noisy signal. Every 25 updates, check games play every agent's best
-choices in half the seats against the untrained networks and against a mix
-of its own earlier versions; checks are stored in `evals`. Each version is
+choices in half the seats against three opponents: the untrained networks,
+the agents' networks as this run started (the clearest sign of slow
+progress) and a mix of recent versions; checks are stored in `evals`, with
+each agent's recent record (what its persona is read from). Each version is
 saved in `nets` per model (weights for the latest and every 250th); a
 restarted worker continues from the latest. When an agent has no networks of
 its own yet, it starts from the shared ones trained before agents had their
@@ -271,7 +283,7 @@ Played games (**Runs → Play**) use each agent's networks close to their best
 choices (`tideworker -play-temp`, default 0.3) and don't train them; with
 `tideworker -learn` they sample as in training and do.
 
-Speed: about 65,000 training games an hour on a desktop CPU. A GPU doesn't
+Speed: about 100,000 training games an hour on a desktop CPU. A GPU doesn't
 help: the networks are tiny and most of the time is the game simulation.
 
 #### Training on a rented machine

@@ -37,6 +37,9 @@ type Spec struct {
 	// Init are starting linear weights by feature name, applied in every head
 	// that has the feature ("heuristic" defaults to 3).
 	Init map[string]float64
+	// Rev is bumped when the meaning of the features changes without their
+	// count changing: stored networks of another revision start over.
+	Rev int
 }
 
 // TacticsSpec is the tactics model (heads indexed by policy.Head).
@@ -78,6 +81,7 @@ type HeadNet struct {
 // Net is one model's weights.
 type Net struct {
 	Model   string     `json:"model"`
+	Rev     int        `json:"rev,omitempty"` // the spec revision it was made for
 	Version int        `json:"version"`
 	Games   int        `json:"games"` // games trained on so far
 	Heads   []*HeadNet `json:"heads"`
@@ -93,7 +97,7 @@ type Net struct {
 // New returns a fresh network for spec that imitates its reference.
 func New(spec Spec, seed int64) *Net {
 	rng := rand.New(rand.NewSource(seed))
-	n := &Net{Model: spec.Model}
+	n := &Net{Model: spec.Model, Rev: spec.Rev}
 	init := spec.Init
 	if init == nil {
 		init = map[string]float64{"heuristic": 3}
@@ -155,7 +159,7 @@ func (n *Net) Clone() *Net {
 // Compatible reports whether the network matches spec's heads and features
 // (a stored network from older code may not).
 func (n *Net) Compatible(spec Spec) bool {
-	if n.Model != "" && n.Model != spec.Model || len(n.Heads) != len(spec.Heads) || len(n.Values) != len(spec.Heads) {
+	if n.Model != "" && n.Model != spec.Model || n.Rev != spec.Rev || len(n.Heads) != len(spec.Heads) || len(n.Values) != len(spec.Heads) {
 		return false
 	}
 	for h, hn := range n.Heads {

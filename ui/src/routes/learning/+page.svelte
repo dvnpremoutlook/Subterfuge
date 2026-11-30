@@ -3,7 +3,7 @@
 	import LineChart from '$lib/components/LineChart.svelte';
 	import StatusBadge from '$lib/components/StatusBadge.svelte';
 	import { ago, compact, duration } from '$lib/format';
-	import { agentPersona, SEAT_COLORS } from '$lib/seats';
+	import { behaviourLine, personaOf, SEAT_COLORS, type Behaviour } from '$lib/seats';
 
 	let { data } = $props();
 	type Eval = { win_vs_start?: number; score_vs_start?: number; win_vs_past?: number; score_vs_past?: number; betrayals_per_game?: number; pacts_per_game?: number; eval_games?: number } & Record<string, number | undefined>;
@@ -35,6 +35,10 @@
 	const marginOf = (n: number) => (n > 0 ? 1 / Math.sqrt(n) : 1);
 	const vsStart = $derived(recent('win_vs_start'));
 	const vsPast = $derived(recent('win_vs_past'));
+	// against the networks as this run started (runs before this check have none)
+	const vsRun = $derived(recent('win_vs_run_start'));
+	const nRun = $derived(gamesFor('win_vs_run_start'));
+	const marginRun = $derived(marginOf(nRun));
 	const nStart = $derived(gamesFor('win_vs_start'));
 	const nPast = $derived(gamesFor('win_vs_past'));
 	const margin = $derived(marginOf(nStart));
@@ -44,12 +48,14 @@
 		if (vsStart === undefined) return null;
 		const better = vsStart > 0.5 + margin,
 			worse = vsStart < 0.5 - margin;
-		const climbing = vsPast !== undefined && vsPast > 0.5 + marginPast,
-			slipping = vsPast !== undefined && vsPast < 0.5 - marginPast;
-		if (better && climbing) return { word: 'Improving', tone: 'text-good border-good/50', detail: 'Better than where they started, and still getting better.' };
+		// progress within the run: against its start when measured, else recent versions
+		const [prog, mProg] = vsRun !== undefined ? [vsRun, marginRun] : [vsPast, marginPast];
+		const climbing = prog !== undefined && prog > 0.5 + mProg,
+			slipping = prog !== undefined && prog < 0.5 - mProg;
+		if (better && climbing) return { word: 'Improving', tone: 'text-good border-good/50', detail: 'Better than the untrained networks, and better than at the start of this run.' };
 		if (better) return { word: 'Better, levelling off', tone: 'text-good border-good/50', detail: 'Clearly better than where they started; the last few hundred games added little. More games or a tweak to training may be needed.' };
-		if (slipping || worse) return { word: 'Slipping', tone: 'text-warn border-warn/50', detail: 'They currently do worse than an earlier version or than the start. Early on this is often noise or exploration; if it lasts, training needs a look.' };
-		if (climbing) return { word: 'Starting to improve', tone: 'text-good border-good/50', detail: 'Beating their earlier selves, not yet clearly ahead of the start.' };
+		if (slipping || worse) return { word: 'Slipping', tone: 'text-warn border-warn/50', detail: 'They currently do worse than earlier in this run or than the untrained networks. Early on this is often noise or exploration; if it lasts, training needs a look.' };
+		if (climbing) return { word: 'Starting to improve', tone: 'text-good border-good/50', detail: 'Better than earlier in this run, not yet clearly ahead of the untrained networks.' };
 		return { word: 'No clear change yet', tone: 'text-muted border-line', detail: 'Within the noise so far. Give it more games.' };
 	});
 	const pct = (v: number | undefined) => (v === undefined ? '–' : `${Math.round(v * 100)}%`);
@@ -98,9 +104,18 @@
 			const t = rows.find((r) => r.agent === a && r.base === 'tactics');
 			const d = rows.find((r) => r.agent === a && r.base === 'diplomacy');
 			return { agent: a, version: Math.max(t?.version ?? 0, d?.version ?? 0), games: t?.games ?? d?.games ?? 0,
-				wins: recent('agent_win/' + a), hintTac: avg(t?.heuristic), hintDip: avg(d?.heuristic) };
+				wins: recent('agent_win/' + a), hintTac: avg(t?.heuristic), hintDip: avg(d?.heuristic),
+				was: personaOf(behaviourAt(firstFormed(a), a)), now: personaOf(behaviourAt(checks.at(-1), a)), why: behaviourAt(checks.at(-1), a) };
 		});
 	});
+	// an agent's record as a check saw it (runs before behaviour was recorded have none)
+	function behaviourAt(c: Check | undefined, a: string): Behaviour | null {
+		const e = c?.metrics.eval;
+		if (!e || e['games/' + a] === undefined) return null;
+		return { games: e['games/' + a]!, betray: e['betray/' + a] ?? 0.5, reliable: e['reliable/' + a] ?? 0.5, accept: e['accept/' + a] ?? 0.5 };
+	}
+	// the first check at which the agent had a persona
+	const firstFormed = (a: string) => checks.find((c) => personaOf(behaviourAt(c, a)) !== 'forming');
 
 	// --- how they play
 	const first = $derived(checks[0]?.metrics.eval);
@@ -117,7 +132,7 @@
 		<h1 class="text-xl font-semibold">Learning</h1>
 		<p class="mt-1 max-w-3xl text-sm text-muted">
 			Is training making the agents better? Each training run is measured against itself: the networks play their best moves against
-			the untrained networks and against their own earlier versions.
+			the untrained networks, against the networks as this run started, and against their own recent versions.
 		</p>
 	</div>
 	{#if data.runs.length}
@@ -140,20 +155,25 @@
 					<span class="rounded-full border px-3 py-1 text-sm font-semibold {verdict.tone}">{verdict.word}</span>
 					<span class="text-sm text-muted">{verdict.detail}</span>
 				</div>
-				<div class="mt-4 grid gap-4 sm:grid-cols-2">
+				<div class="mt-4 grid gap-4 sm:grid-cols-3">
 					<div>
 						<div class="text-3xl font-semibold">{pct(vsStart)}</div>
 						<div class="text-sm">of games won against the <b>untrained</b> networks</div>
 						<div class="text-xs text-muted">50% would mean no better than where they started</div>
 					</div>
 					<div>
+						<div class="text-3xl font-semibold">{pct(vsRun)}</div>
+						<div class="text-sm">won against <b>this run's start</b></div>
+						<div class="text-xs text-muted">{vsRun === undefined ? 'not measured in this run' : 'above 50% means this run made them better'}</div>
+					</div>
+					<div>
 						<div class="text-3xl font-semibold">{pct(vsPast)}</div>
-						<div class="text-sm">won against <b>their earlier selves</b></div>
-						<div class="text-xs text-muted">{vsPast === undefined ? `starts once an earlier version is saved (after ${compact((run.batch ?? 16) * 10)} games)` : 'above 50% means still improving'}</div>
+						<div class="text-sm">won against <b>recent versions</b></div>
+						<div class="text-xs text-muted">{vsPast === undefined ? `starts once an earlier version is saved (after ${compact((run.batch ?? 16) * 10)} games)` : 'versions 10–80 updates old, so slow progress shows here last'}</div>
 					</div>
 				</div>
 				<p class="mt-3 text-xs text-faint">
-					Averages over the last few checks: {nStart} games against the untrained networks (give or take about {Math.round(margin * 100)} points){#if vsPast !== undefined}, {nPast} against earlier versions (about {Math.round(marginPast * 100)} points){/if}.
+					Averages over the last few checks: {nStart} games against the untrained networks (give or take about {Math.round(margin * 100)} points){#if vsRun !== undefined}, {nRun} against this run's start (about {Math.round(marginRun * 100)} points){/if}{#if vsPast !== undefined}, {nPast} against recent versions (about {Math.round(marginPast * 100)} points){/if}.
 					More games narrow this.
 				</p>
 			{:else}
@@ -185,8 +205,8 @@
 			</section>
 			<section class="card min-w-0 p-4">
 				<h2 class="font-semibold">Still improving?</h2>
-				<p class="mb-3 text-xs text-muted">Share of games won against a mix of each agent's own earlier versions (up to 8, saved every 10 updates). Above the line, the latest versions are stronger.</p>
-				<LineChart {xs} series={series('win_vs_past', 'wins', SEAT_COLORS[2])} xLabel="games" fmt={(v) => `${Math.round(v * 100)}%`} ref={{ value: 0.5, label: 'same strength' }} legend={false} />
+				<p class="mb-3 text-xs text-muted">Share of games won against the agents' own networks as this run started, and against a mix of recent versions (up to 8, saved every 10 updates). Above the line, the latest versions are stronger.</p>
+				<LineChart {xs} series={[...series('win_vs_run_start', "vs this run's start", SEAT_COLORS[1]), ...series('win_vs_past', 'vs recent versions', SEAT_COLORS[2])]} xLabel="games" fmt={(v) => `${Math.round(v * 100)}%`} ref={{ value: 0.5, label: 'same strength' }} legend={checks.some((c) => c.metrics.eval?.win_vs_run_start !== undefined)} />
 			</section>
 		</div>
 	{/if}
@@ -215,7 +235,7 @@
 		<section class="card p-4">
 			<h2 class="font-semibold">Finding their own play</h2>
 			<p class="mb-3 text-xs text-muted">
-				Both networks started out copying hints (the agent's persona for diplomacy, the old hand-written tactics for the fleet). Share of
+				Both networks started out copying hints (for diplomacy, the persona the agent's own recent play matches, the old hand-written tactics for the fleet). Share of
 				choices that still match the hint: at the start → now. Lower means more of their own play.
 			</p>
 			<ul class="space-y-2">
@@ -240,17 +260,20 @@
 		<p class="mb-3 text-xs text-muted">
 			Every agent has its own two networks and learns only from its own seat, so they can grow apart. Wins: share of check games an agent
 			won while playing its current networks (half the seats are opponents, so 10% is a fair share). Hint match: how much of its play still
-			follows its starting hints (lower = more its own).
+			follows its starting hints (lower = more its own). Persona: nobody is given one; it is read from how the agent has played in the
+			run's recent games (hover for the numbers), and it picks whose choices the agent's diplomacy hint shows.
 		</p>
 		{#if agentRows.length}
 			<div class="overflow-x-auto">
 				<table class="w-full text-sm">
-					<thead class="border-b border-line"><tr><th class="th">Agent</th><th class="th">Persona</th><th class="th text-right">Updates</th><th class="th text-right">Wins in checks</th><th class="th text-right">Diplomacy hint match</th><th class="th text-right">Tactics hint match</th></tr></thead>
+					<thead class="border-b border-line"><tr><th class="th">Agent</th><th class="th">Persona (first → now)</th><th class="th text-right">Updates</th><th class="th text-right">Wins in checks</th><th class="th text-right">Diplomacy hint match</th><th class="th text-right">Tactics hint match</th></tr></thead>
 					<tbody>
 						{#each agentRows as a}
 							<tr class="border-b border-line/60 last:border-0">
 								<td class="td"><a class="text-accent hover:underline" href="/agents/{a.agent}">{a.agent}</a></td>
-								<td class="td text-muted">{agentPersona(a.agent)}</td>
+								<td class="td text-muted" title={a.why ? behaviourLine(a.why) : 'not recorded in this run'}>
+									{#if a.why}{#if a.was !== a.now && a.was !== 'forming'}{a.was} → {/if}<span class="text-ink">{a.now}</span>{:else}–{/if}
+								</td>
 								<td class="td text-right text-muted">{a.version}</td>
 								<td class="td text-right">{pct(a.wins)}</td>
 								<td class="td text-right">{pct(a.hintDip)}</td>

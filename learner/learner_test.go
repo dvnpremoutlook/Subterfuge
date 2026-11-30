@@ -218,3 +218,19 @@ func TestNoDriftToUniform(t *testing.T) {
 		t.Fatalf("noise drifted the head away from its hint: p(hint) = %.2f (%v)", p[0], p)
 	}
 }
+
+// TestRevisionStartsOver: a stored network made for another revision of the
+// spec's inputs is not reused; the trainer starts fresh and keeps counting versions.
+func TestRevisionStartsOver(t *testing.T) {
+	old := New(TacticsSpec(), 1)
+	old.Version = 40
+	spec := TacticsSpec()
+	spec.Rev = 1
+	if old.Compatible(spec) {
+		t.Fatal("a network of revision 0 should not fit revision 1")
+	}
+	n := NewTrainer(spec, old, Config{}).Snapshot()
+	if n.Rev != 1 || n.Version != 40 || !n.Compatible(spec) {
+		t.Fatalf("got rev %d version %d", n.Rev, n.Version)
+	}
+}

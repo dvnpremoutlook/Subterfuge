@@ -100,8 +100,8 @@ func TestAgentsPlayBothNetworksWithAVoice(t *testing.T) {
 			t.Fatalf("diplomacy decisions missing: %v", u.Metrics.Steps)
 		}
 	}
-	if AgentPersona("agent-1") != "loyal" || AgentPersona("agent-4") != "strategist" || AgentPersona("agent-5") != "loyal" {
-		t.Fatal("personas not assigned by agent number")
+	if AgentPersona(nil, "agent-1") != diplomat.Undecided || AgentPersona(profiles{}, "agent-4") != diplomat.Undecided {
+		t.Fatal("an agent with no history should have no persona yet")
 	}
 	if Kind("agent-3") != "llm" || IsAgent("agent-11") || IsAgent("agent-x") {
 		t.Fatal("agent seat names misclassified")
@@ -162,7 +162,7 @@ func TestSelfPlayTrainsAndEvaluates(t *testing.T) {
 	if updates != 2 || games != 16 {
 		t.Fatalf("%d updates, %d games", updates, games)
 	}
-	for _, k := range []string{"win_vs_start", "score_vs_start", "win_vs_past", "score_vs_past", "pacts_per_game", "agent_win/agent-3"} {
+	for _, k := range []string{"win_vs_start", "score_vs_start", "win_vs_past", "score_vs_past", "pacts_per_game", "agent_win/agent-3", "betray/agent-3", "games/agent-1", "win_vs_run_start"} {
 		if _, ok := eval[k]; !ok {
 			t.Fatalf("evaluation missing %s: %v", k, eval)
 		}

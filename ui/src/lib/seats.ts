@@ -14,10 +14,20 @@ export const AGENTS = Array.from({ length: 10 }, (_, i) => `agent-${i + 1}`);
 export const kindOf = (agent: string) =>
 	agent.startsWith('agent-') ? 'agent' : agent.startsWith('llm-') ? 'llm' : agent.startsWith('dip-') ? 'scripted' : 'bot';
 
-// agent-N's fixed persona (arena.AgentPersona): the scripted style its
-// diplomacy network started from and is told it has.
-const PERSONAS = ['loyal', 'opportunist', 'paranoid', 'strategist'];
-export const agentPersona = (agent: string) => {
-	const n = Number(agent.replace('agent-', ''));
-	return Number.isInteger(n) && n >= 1 ? PERSONAS[(n - 1) % PERSONAS.length] : null;
+// An agent's persona, read from how it has played (mirrors
+// diplomat.PersonaOf in Go): nobody is assigned one.
+//   betray: share of games in which it broke a pact (smoothed)
+//   reliable: share of its pacts it kept (smoothed)
+//   accept: share of offered pacts it accepted (smoothed)
+export type Behaviour = { games: number; betray: number; reliable: number; accept: number };
+export const PERSONA_MIN_GAMES = 20;
+export const personaOf = (b: Behaviour | null | undefined): string => {
+	if (!b || b.games < PERSONA_MIN_GAMES) return 'forming';
+	if (b.betray >= 0.4) return 'opportunist';
+	if (b.reliable >= 0.75 && b.betray < 0.15) return 'loyal';
+	if (b.accept < 0.35) return 'paranoid';
+	return 'strategist';
 };
+// a one-line reason for the label
+export const behaviourLine = (b: Behaviour) =>
+	`over ${b.games} games: breaks a pact in ${Math.round(b.betray * 100)}% of games, keeps ${Math.round(b.reliable * 100)}% of pacts, accepts ${Math.round(b.accept * 100)}% of offers`;
