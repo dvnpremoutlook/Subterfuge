@@ -119,3 +119,17 @@ func (s *Store) TrainingLock(ctx context.Context) (release func(), ok bool, err 
 		conn.Release()
 	}, true, nil
 }
+
+// SaveBenchmark stores a benchmark between lineups a and b (jobID 0 = run by hand).
+func (s *Store) SaveBenchmark(ctx context.Context, jobID int64, a, b string, games int, result any) error {
+	var job any
+	if jobID > 0 {
+		job = jobID
+	}
+	raw, err := json.Marshal(result)
+	if err != nil {
+		return err
+	}
+	_, err = s.Pool.Exec(ctx, `INSERT INTO benchmarks (job_id, a, b, games, data) VALUES ($1, $2, $3, $4, $5)`, job, a, b, games, raw)
+	return err
+}

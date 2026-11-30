@@ -25,10 +25,11 @@ const (
 	HeadRig                // build a rig now, save crew for one, or neither
 	HeadHire               // which offered specialist to hire, or none
 	HeadEscort             // does one specialist go with a launch, or stay
+	HeadPlace              // move one specialist to another of my ports, or keep it
 	NumHeads
 )
 
-var HeadNames = []string{"attack", "rig", "hire", "escort"}
+var HeadNames = []string{"attack", "rig", "hire", "escort", "place"}
 
 // Learner makes the policy's choices when set: given one feature vector per
 // option it returns the option's index. Defence stays heuristic.
@@ -58,11 +59,13 @@ var (
 func FeatureCount(h Head) int {
 	switch h {
 	case HeadAttack:
-		return NumFeatures
+		return len(AttackFeatureNames)
 	case HeadRig:
 		return len(RigFeatureNames)
 	case HeadEscort:
 		return len(EscortFeatureNames)
+	case HeadPlace:
+		return len(PlaceFeatureNames)
 	}
 	return len(HireFeatureNames)
 }
@@ -71,11 +74,13 @@ func FeatureCount(h Head) int {
 func FeatureNamesOf(h Head) []string {
 	switch h {
 	case HeadAttack:
-		return FeatureNames
+		return AttackFeatureNames
 	case HeadRig:
 		return RigFeatureNames
 	case HeadEscort:
 		return EscortFeatureNames
+	case HeadPlace:
+		return PlaceFeatureNames
 	}
 	return HireFeatureNames
 }

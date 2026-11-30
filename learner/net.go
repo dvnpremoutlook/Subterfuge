@@ -49,18 +49,26 @@ type Spec struct {
 // TacticsSpec is the tactics model (heads indexed by policy.Head).
 //
 // Revision 1 added the escort head (specialists go along with launches) and
-// the hire head's context features; revision-0 networks migrate.
+// the hire head's context features. Revision 2 added specialist packages to
+// the attack head and the place head (moving specialists between my ports).
+// Networks of revisions 0 and 1 migrate.
 func TacticsSpec() Spec {
-	s := Spec{Model: "tactics", Rev: 1, Init: map[string]float64{"heuristic": 3, "hostility": 1}}
+	s := Spec{Model: "tactics", Rev: 2, Init: map[string]float64{"heuristic": 3, "hostility": 1}}
 	for h := policy.Head(0); h < policy.NumHeads; h++ {
 		s.Heads = append(s.Heads, HeadDef{Name: policy.HeadNames[h], Features: policy.FeatureNamesOf(h)})
 	}
+	v1 := Spec{Model: s.Model, Rev: 1, Init: s.Init, Heads: []HeadDef{
+		{Name: "attack", Features: policy.AttackFeatureNamesV1},
+		{Name: "rig", Features: policy.FeatureNamesOf(policy.HeadRig)},
+		{Name: "hire", Features: policy.FeatureNamesOf(policy.HeadHire)},
+		{Name: "escort", Features: policy.FeatureNamesOf(policy.HeadEscort)},
+	}}
 	v0 := Spec{Model: s.Model, Init: s.Init, Heads: []HeadDef{
-		{Name: "attack", Features: policy.FeatureNamesOf(policy.HeadAttack)},
+		{Name: "attack", Features: policy.AttackFeatureNamesV1},
 		{Name: "rig", Features: policy.FeatureNamesOf(policy.HeadRig)},
 		{Name: "hire", Features: policy.HireFeatureNamesV0},
 	}}
-	s.From = []Spec{v0}
+	s.From = []Spec{v1, v0}
 	return s
 }
 

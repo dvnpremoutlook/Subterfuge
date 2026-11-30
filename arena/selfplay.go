@@ -150,7 +150,9 @@ func (r *rolling) snapshot() profiles {
 }
 
 // specTally is one agent's specialist use over its check games.
-type specTally struct{ games, launched, attacks, withSpecs, relocated, lost, hired float64 }
+type specTally struct {
+	games, launched, attacks, withSpecs, packages, relocated, placed, lost, hired float64
+}
 
 // tallySpecs adds one current seat's specialist use: what its tactics
 // launched and hired, and how many of its specialists ended the game captive.
@@ -168,6 +170,8 @@ func tallySpecs(specs map[string]*specTally, hires map[string]float64, name stri
 			t.attacks += float64(st.Attacks)
 			t.withSpecs += float64(st.AttacksWithSpecs)
 			t.relocated += float64(st.Relocations)
+			t.placed += float64(st.Placements)
+			t.packages += float64(st.PackageAttacks)
 			for k, n := range st.Hires {
 				hires[k] += float64(n)
 				t.hired += float64(n)
@@ -190,8 +194,9 @@ func tallySpecs(specs map[string]*specTally, hires map[string]float64, name stri
 }
 
 // specMetrics adds, per agent and overall: specialists launched per game
-// ("spec_launch/…"), share of attacks carrying one ("spec_attacks/…"),
-// relocations and specialists lost to capture per game, hires per game, and
+// ("spec_launch/…"), share of attacks carrying one ("spec_attacks/…"; overall
+// also "spec_packages", attacks planned around one), relocations, place-head
+// moves ("spec_place/…") and specialists lost to capture per game, hires per game, and
 // each kind's share of all hires ("hire/<kind>").
 func specMetrics(out map[string]float64, specs map[string]*specTally, hires map[string]float64) {
 	var all specTally
@@ -201,6 +206,7 @@ func specMetrics(out map[string]float64, specs map[string]*specTally, hires map[
 		}
 		out["spec_launch/"+a] = t.launched / t.games
 		out["spec_reloc/"+a] = t.relocated / t.games
+		out["spec_place/"+a] = t.placed / t.games
 		out["spec_lost/"+a] = t.lost / t.games
 		out["spec_hired/"+a] = t.hired / t.games
 		if t.attacks > 0 {
@@ -211,6 +217,8 @@ func specMetrics(out map[string]float64, specs map[string]*specTally, hires map[
 		all.attacks += t.attacks
 		all.withSpecs += t.withSpecs
 		all.relocated += t.relocated
+		all.placed += t.placed
+		all.packages += t.packages
 		all.lost += t.lost
 		all.hired += t.hired
 	}
@@ -219,9 +227,11 @@ func specMetrics(out map[string]float64, specs map[string]*specTally, hires map[
 	}
 	out["spec_launch"] = all.launched / all.games
 	out["spec_reloc"] = all.relocated / all.games
+	out["spec_place"] = all.placed / all.games
 	out["spec_lost"] = all.lost / all.games
 	if all.attacks > 0 {
 		out["spec_attacks"] = all.withSpecs / all.attacks
+		out["spec_packages"] = all.packages / all.attacks
 	}
 	if all.hired > 0 {
 		for k, n := range hires {

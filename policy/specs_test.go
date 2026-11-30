@@ -13,7 +13,7 @@ import (
 type hintLearner struct{ picks map[Head]int }
 
 func (h *hintLearner) Pick(head Head, opts [][]float64) int {
-	k := map[Head]int{HeadAttack: 11, HeadRig: 4, HeadHire: 2, HeadEscort: 3}[head]
+	k := map[Head]int{HeadAttack: 11, HeadRig: 4, HeadHire: 2, HeadEscort: 3, HeadPlace: 3}[head]
 	if h.picks == nil {
 		h.picks = map[Head]int{}
 	}
@@ -74,7 +74,7 @@ func playSpecs(t *testing.T, seed int64) specGame {
 // Learned tactics take specialists along (never the Commodore), and
 // identical seeds give identical games.
 func TestSpecialistsTravel(t *testing.T) {
-	launched, withSpecs, attacks, escort := 0, 0, 0, 0
+	launched, withSpecs, attacks, escort, pkgs, placed := 0, 0, 0, 0, 0, 0
 	aboard := map[string]int{}
 	for seed := int64(1); seed <= 6; seed++ {
 		a := playSpecs(t, seed)
@@ -85,6 +85,8 @@ func TestSpecialistsTravel(t *testing.T) {
 			launched += s.SpecsLaunched
 			withSpecs += s.AttacksWithSpecs
 			attacks += s.Attacks
+			pkgs += s.PackageAttacks
+			placed += s.Placements
 		}
 		for k, n := range a.aboard {
 			aboard[k] += n
@@ -97,9 +99,9 @@ func TestSpecialistsTravel(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("escort decisions %d, specialists launched %d, attacks %d (%d with specialists), aboard %v",
-		escort, launched, attacks, withSpecs, aboard)
-	if escort == 0 || launched == 0 || withSpecs == 0 || len(aboard) == 0 {
+	t.Logf("escort decisions %d, specialists launched %d, attacks %d (%d with specialists, %d planned packages), %d placed, aboard %v",
+		escort, launched, attacks, withSpecs, pkgs, placed, aboard)
+	if escort == 0 || launched == 0 || withSpecs == 0 || len(aboard) == 0 || pkgs == 0 || placed == 0 {
 		t.Fatal("specialists never left port")
 	}
 }

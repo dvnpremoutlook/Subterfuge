@@ -37,6 +37,8 @@ type Stats struct {
 	AttacksWithSpecs int            `json:"attacks_with_specs,omitempty"` // of which carried a specialist
 	SpecsLaunched    int            `json:"specs_launched,omitempty"`     // specialists sent anywhere
 	Relocations      int            `json:"relocations,omitempty"`        // economy specialists moved to where they work
+	Placements       int            `json:"placements,omitempty"`         // specialists moved between my ports by the place head
+	PackageAttacks   int            `json:"package_attacks,omitempty"`    // attacks planned around a specialist package
 	Hires            map[string]int `json:"hires,omitempty"`              // hires by kind
 }
 
@@ -45,13 +47,27 @@ type Candidate struct {
 	Port     int       `json:"port"`
 	Src      int       `json:"src"`
 	Need     int       `json:"need"`
-	Score    float64   `json:"score"` // heuristic, lower is better
+	Specs    []int     `json:"specs,omitempty"` // a specialist package going with the crew
+	Score    float64   `json:"score"`           // heuristic, lower is better
 	Features []float64 `json:"features"`
 }
 
-// NumFeatures is the length of Candidate.Features. The last candidate a
-// Chooser sees is always "launch nothing" (feature NumFeatures-1 set).
+// NumFeatures is the length of a Chooser's candidate features (FeatureNames).
+// The last candidate is always "launch nothing" (feature NumFeatures-1 set).
+// Candidates carry AttackFeatureNames: these plus specialist features the
+// learned attack head reads (zero for a Chooser).
 const NumFeatures = 20
+
+// AttackFeatureNames are the learned attack head's features: FeatureNames,
+// then "pkg" (this attack carries a package of combat specialists from its
+// source), "pkg_specs/3" (how many), "pkg_saved/50" (crew the package saves
+// against attacking with crew alone), "def_specs/3" (specialists seen
+// defending the target).
+var AttackFeatureNames = append(append([]string(nil), FeatureNames...), "pkg", "pkg_specs/3", "pkg_saved/50", "def_specs/3")
+
+// AttackFeatureNamesV1 are the attack features before specialist packages
+// (tactics revisions 0 and 1).
+var AttackFeatureNamesV1 = FeatureNames
 
 // FeatureNames documents Candidate.Features, in order. Relation features
 // (partner..betray) describe the target port's owner (0 for dormant ports).
@@ -79,7 +95,8 @@ type Policy struct {
 	rng     *rand.Rand
 	cfg     *engine.Config
 	rigSite int
-	tac     *tactical // this check-in's specialist view (learned tactics only)
+	tac     *tactical       // this check-in's specialist view (learned tactics only)
+	placed  map[int]float64 // when the place head last considered each specialist
 }
 
 // New returns a policy playing genome g.
@@ -239,6 +256,17 @@ func (b *Policy) Act(obs *engine.Observation, o *engine.Orders) {
 		if p.Owner != engine.None {
 			need += int(G.Margin)
 		}
+		t := target{id: p.ID}
+		if learn && p.Owner != engine.None {
+			// learned tactics size attacks with the engine's own combat rules,
+			// counting the specialists seen defending the port
+			t.defCrew = p.Crew
+			if p.Kind == engine.Shipyard {
+				t.defCrew += int(6*(d/obs.ShipSpeed)/8) + 6
+			}
+			t.sized, t.defKinds, t.shieldOn, t.shield = true, defenders(p), p.ShieldOn, p.Shield
+			need = engine.CrewToTake(nil, t.defCrew, t.defKinds, t.shieldOn, t.shield, maxCrewSearch) + int(G.Margin)
+		}
 		score := float64(need) * (d + G.DistBias)
 		if p.Kind == engine.Rig {
 			score *= G.RigTarget
@@ -252,7 +280,8 @@ func (b *Policy) Act(obs *engine.Observation, o *engine.Orders) {
 		if G.Noise > 0 {
 			score *= math.Exp(G.Noise * b.rng.NormFloat64())
 		}
-		targets = append(targets, target{score, p.ID, need})
+		t.score, t.need = score, need
+		targets = append(targets, t)
 	}
 	sort.SliceStable(targets, func(i, j int) bool {
 		if targets[i].score != targets[j].score {
@@ -272,7 +301,7 @@ func (b *Policy) Act(obs *engine.Observation, o *engine.Orders) {
 	if learn || b.Chooser != nil {
 		b.choose(obs, o, targets, committed, avail, reserve, byDist, leader)
 		if learn {
-			b.relocate(o, tac, ids, avail, reserve)
+			b.place(o, tac, ids, avail, reserve)
 		}
 		return
 	}
@@ -303,6 +332,26 @@ type target struct {
 	score float64
 	id    int
 	need  int
+	// a player port, as the learned tactics see it (for specialist packages)
+	sized    bool // crew need from the fight prediction
+	defCrew  int
+	defKinds []string
+	shieldOn bool
+	shield   float64
+}
+
+// maxCrewSearch bounds the crew a fight prediction searches over.
+const maxCrewSearch = 400
+
+// defenders lists the specialist kinds seen defending a port.
+func defenders(p engine.PortView) []string {
+	var out []string
+	for _, s := range p.Specs {
+		if s.Owner == p.Owner && !s.Captive {
+			out = append(out, s.Kind)
+		}
+	}
+	return out
 }
 
 // choose repeatedly offers the Chooser up to MaxTargets feasible candidates
@@ -322,6 +371,10 @@ func (b *Policy) choose(obs *engine.Observation, o *engine.Orders, targets []tar
 		k = max(k, 6) // the network may launch more than the heuristic would
 	}
 	heurLeft := max(1, int(b.G.MaxTargets)) // picks the heuristic would still make
+	nf := NumFeatures                       // a Chooser reads FeatureNames
+	if b.Learner != nil {
+		nf = len(AttackFeatureNames) // the learned attack head also reads specialist features
+	}
 	for picks := 0; picks < k; picks++ {
 		var cands []Candidate
 		for _, t := range targets {
@@ -336,7 +389,7 @@ func (b *Policy) choose(obs *engine.Observation, o *engine.Orders, targets []tar
 					continue
 				}
 				p := obs.Ports[t.id]
-				f := make([]float64, NumFeatures)
+				f := make([]float64, nf)
 				f[0] = 1
 				f[1] = float64(t.need) / 50
 				f[2] = obs.TravelH(src, t.id) / 24
@@ -360,7 +413,10 @@ func (b *Policy) choose(obs *engine.Observation, o *engine.Orders, targets []tar
 				break
 			}
 		}
-		noop := make([]float64, NumFeatures)
+		if b.Learner != nil && b.tac != nil {
+			b.packages(obs, targets, committed, avail, reserve, &cands, heurLeft > 0)
+		}
+		noop := make([]float64, nf)
 		noop[0], noop[NumFeatures-1] = 1, 1
 		noop[11] = b2f(len(cands) == 0 || heurLeft <= 0)
 		noop[8], noop[18] = myOre/vic, obs.T/b.maxH()
@@ -391,7 +447,10 @@ func (b *Policy) choose(obs *engine.Observation, o *engine.Orders, targets []tar
 			if p := obs.Ports[c.Port]; p.Owner != engine.None {
 				kind, margin = launchAttackPlayer, c.Need-(p.Crew+int(p.Shield))
 			}
-			id = b.launch(o, b.tac, c.Src, c.Port, c.Need, kind, margin)
+			id = b.launchWith(o, b.tac, c.Src, c.Port, c.Need, kind, margin, c.Specs)
+			if id != 0 && len(c.Specs) > 0 {
+				b.Stats.PackageAttacks++
+			}
 		} else {
 			id = o.Launch(c.Src, c.Port, c.Need, nil, false)
 		}
