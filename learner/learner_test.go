@@ -240,7 +240,7 @@ func TestRevisionStartsOver(t *testing.T) {
 // head as before on the old features, and the new escort head follows its hint.
 func TestMigrateTacticsV0(t *testing.T) {
 	spec := TacticsSpec().ForAgent("agent-2")
-	v0 := spec.From[0]
+	v0 := spec.From[len(spec.From)-1] // revision 0
 	old := New(v0, 3)
 	rng := rand.New(rand.NewSource(9))
 	for _, hn := range old.all() { // pretend it was trained
@@ -257,7 +257,7 @@ func TestMigrateTacticsV0(t *testing.T) {
 	}
 	tr := NewTrainer(spec, old, Config{})
 	n := tr.Snapshot()
-	if n.Version != 625 || n.Games != 66191 || n.Rev != 1 || !n.Compatible(spec) {
+	if n.Version != 625 || n.Games != 66191 || n.Rev != spec.Rev || !n.Compatible(spec) {
 		t.Fatalf("migrated net v%d games %d rev %d", n.Version, n.Games, n.Rev)
 	}
 	opts := func(nf int) [][]float64 {
@@ -271,26 +271,20 @@ func TestMigrateTacticsV0(t *testing.T) {
 		}
 		return out
 	}
-	for _, h := range []policy.Head{policy.HeadAttack, policy.HeadRig} {
+	// every old head: old features in the same place, new ones appended;
+	// with the new ones set, scores still match (their weights start at zero)
+	for h, oldN := range map[policy.Head]int{policy.HeadAttack: len(policy.AttackFeatureNamesV1),
+		policy.HeadRig: len(policy.RigFeatureNames), policy.HeadHire: len(policy.HireFeatureNamesV0)} {
 		o := opts(policy.FeatureCount(h))
-		a, b := old.Probs(int(h), o), n.Probs(int(h), o)
+		var o0 [][]float64
+		for _, x := range o {
+			o0 = append(o0, x[:oldN])
+		}
+		a, b := old.Probs(int(h), o0), n.Probs(int(h), o)
 		for i := range a {
 			if math.Abs(a[i]-b[i]) > 1e-12 {
 				t.Fatalf("%s changed: %v vs %v", policy.HeadNames[h], a, b)
 			}
-		}
-	}
-	// hire: old features in the same place, new ones appended; with the new
-	// ones set, scores still match (their weights start at zero)
-	o := opts(policy.FeatureCount(policy.HeadHire))
-	var o0 [][]float64
-	for _, x := range o {
-		o0 = append(o0, x[:len(policy.HireFeatureNamesV0)])
-	}
-	a, b := old.Probs(int(policy.HeadHire), o0), n.Probs(int(policy.HeadHire), o)
-	for i := range a {
-		if math.Abs(a[i]-b[i]) > 1e-12 {
-			t.Fatalf("hire changed: %v vs %v", a, b)
 		}
 	}
 	// escort is new and imitates its hint
@@ -328,5 +322,27 @@ func TestValidate(t *testing.T) {
 	}
 	if _, ok := spec.Upgrade(nilNet, 1); ok {
 		t.Fatal("upgraded nil")
+	}
+}
+
+// TestMigrateTacticsV1: a revision-1 network (with an escort head) keeps its
+// escort weights; the place head is new.
+func TestMigrateTacticsV1(t *testing.T) {
+	spec := TacticsSpec().ForAgent("agent-5")
+	v1 := spec.From[0]
+	old := New(v1, 4)
+	old.Rev = 1
+	for i := range old.Heads[3].Out {
+		old.Heads[3].Out[i] = float64(i%5) - 2
+	}
+	if !spec.CanUpgrade(old) {
+		t.Fatal("revision 1 should migrate")
+	}
+	n, _ := spec.Upgrade(old, 1)
+	o := [][]float64{make([]float64, policy.FeatureCount(policy.HeadEscort)), make([]float64, policy.FeatureCount(policy.HeadEscort))}
+	o[0][0], o[0][1], o[1][0], o[1][2] = 1, 1, 1, 1
+	a, b := old.Probs(int(policy.HeadEscort), o), n.Probs(int(policy.HeadEscort), o)
+	if math.Abs(a[0]-b[0]) > 1e-12 || len(n.Heads) != int(policy.NumHeads) {
+		t.Fatalf("escort changed: %v vs %v", a, b)
 	}
 }

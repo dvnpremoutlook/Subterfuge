@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -51,6 +52,9 @@ func main() {
 	trainParallel := flag.Int("train-parallel", runtime.NumCPU(), "training games at once (CPU cores to use)")
 	exportNets := flag.String("export-nets", "", "write the latest networks (both models) to this JSON file and exit")
 	importNets := flag.String("import-nets", "", "store the networks from this JSON file (from -export-nets) as the latest versions and exit")
+	bench := flag.String("bench", "", `compare two lineups of agent networks in paired games, store the result and exit: "A:B", each "latest", "fresh" or a version (e.g. "latest:1500")`)
+	benchPairs := flag.Int("bench-pairs", 100, "pairs of games per benchmark (each pair swaps seats on one map)")
+	benchAnchor := flag.Int("bench-anchor", 0, "also benchmark each finished training run against this version (0 = only against the run's start)")
 	rollbackTo := flag.Int("rollback-to", 0, "store every agent's networks as they were at this version (or the nearest kept one before it) as their latest versions and exit")
 	flag.Parse()
 
@@ -61,6 +65,12 @@ func main() {
 		log.Fatal(err)
 	}
 	defer s.Close()
+	if *bench != "" {
+		if err := benchCmd(ctx, s, *bench, *benchPairs); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if *rollbackTo > 0 {
 		if err := rollback(ctx, s, *rollbackTo); err != nil {
 			log.Fatal(err)
@@ -114,6 +124,7 @@ func main() {
 	log.Printf("agents' own networks loaded (agent-1: tactics v%d, diplomacy v%d, %d games trained)", t.Version, d.Version, t.Games)
 	nets.playTemp = *playTemp
 	nets.learn, nets.trainParallel = *learn, *trainParallel
+	nets.benchPairs, nets.benchAnchor = *benchPairs, *benchAnchor
 	mkLLM := func(persona string) *diplomat.LLM {
 		l := diplomat.NewLLM(persona)
 		if *llmURL != "" {
@@ -199,6 +210,8 @@ type trainers struct {
 	learn         bool // also learn from played (recorded) games
 	playTemp      float64
 	trainParallel int
+	benchPairs    int // paired games benchmarked at the end of a run (0 = none)
+	benchAnchor   int // also benchmark against this version (0 = none)
 }
 
 // train runs a training job: fast self-play games, no LLM, nothing recorded
@@ -258,9 +271,24 @@ func train(ctx context.Context, s *pgstore.Store, j *pgstore.Job, nets trainers)
 	if sp.EvalEvery == 0 {
 		sp.EvalEvery = 25
 	}
+	runStart := arena.LineupFrom(nets.agents)
+	startV := nets.agents["agent-1"].Tactics.Snapshot().Version
 	err = sp.Run(jobCtx, nets.agents)
 	if errors.Is(err, context.Canceled) && ctx.Err() == nil {
 		return nil // the job was cancelled from the UI
+	}
+	if err == nil && nets.benchPairs > 0 {
+		endV := nets.agents["agent-1"].Tactics.Snapshot().Version
+		end := arena.LineupFrom(nets.agents)
+		runBench(ctx, s, j.ID, end, runStart, fmt.Sprintf("v%d (end of run)", endV), fmt.Sprintf("v%d (start of run)", startV),
+			nets.benchPairs, p.Seed, nets.trainParallel, cfg)
+		if nets.benchAnchor > 0 {
+			if anchor, label, aerr := loadLineup(ctx, s, strconv.Itoa(nets.benchAnchor)); aerr != nil {
+				log.Printf("job %d: benchmark anchor: %v", j.ID, aerr)
+			} else {
+				runBench(ctx, s, j.ID, end, anchor, fmt.Sprintf("v%d (end of run)", endV), label, nets.benchPairs, p.Seed, nets.trainParallel, cfg)
+			}
+		}
 	}
 	if errors.Is(err, arena.ErrRegressed) {
 		// the guard put every agent back on its best networks: store them as
@@ -444,6 +472,87 @@ func envOr(k, def string) string {
 		return v
 	}
 	return def
+}
+
+// runBench plays and stores a benchmark of a against b.
+func runBench(ctx context.Context, s *pgstore.Store, jobID int64, a, b arena.Lineup, la, lb string, pairs int,
+	seed int64, parallel int, cfg *engine.Config) {
+	start := time.Now()
+	r := arena.Benchmark(ctx, a, b, pairs, seed, parallel, cfg)
+	log.Printf("benchmark %s vs %s: %d games, won %d-%d (%.0f%%, 95%% %.0f-%.0f%%), place reward %+.2f (%+.2f..%+.2f), ore %.0f vs %.0f, in %v",
+		la, lb, r.Games, r.WinsA, r.WinsB, 100*r.Share, 100*r.ShareLo, 100*r.ShareHi, r.Diff, r.DiffLo, r.DiffHi,
+		r.OreA, r.OreB, time.Since(start).Round(time.Second))
+	if err := s.SaveBenchmark(ctx, jobID, la, lb, r.Games, r); err != nil {
+		log.Printf("benchmark: %v", err)
+	}
+}
+
+// loadLineup loads every agent's networks: "latest", "fresh", or as they
+// were at a version (the nearest kept weights at or before it).
+func loadLineup(ctx context.Context, s *pgstore.Store, which string) (arena.Lineup, string, error) {
+	if which == "fresh" {
+		return arena.FreshLineup(), "untrained", nil
+	}
+	v := 0
+	if which != "latest" {
+		n, err := strconv.Atoi(which)
+		if err != nil || n <= 0 {
+			return arena.Lineup{}, "", fmt.Errorf("%q: want latest, fresh or a version", which)
+		}
+		v = n
+	}
+	tac, dip := map[string]*learner.Net{}, map[string]*learner.Net{}
+	got := 0
+	for _, a := range arena.AgentNames() {
+		for i, spec := range []learner.Spec{learner.TacticsSpec().ForAgent(a), diplomat.DiplomacySpec().ForAgent(a)} {
+			var n *learner.Net
+			var err error
+			if v == 0 {
+				n, err = s.LatestNet(ctx, spec.Model)
+			} else {
+				n, err = s.NetAt(ctx, spec.Model, v)
+			}
+			if err != nil {
+				return arena.Lineup{}, "", err
+			}
+			if n == nil {
+				return arena.Lineup{}, "", fmt.Errorf("%s: no weights at or before %s", spec.Model, which)
+			}
+			if a == "agent-1" && i == 0 {
+				got = n.Version
+			}
+			if up, ok := spec.Upgrade(n, 1); ok {
+				n = up
+			}
+			if err := n.Validate(spec); err != nil {
+				return arena.Lineup{}, "", err
+			}
+			if i == 0 {
+				tac[a] = n
+			} else {
+				dip[a] = n
+			}
+		}
+	}
+	return arena.LineupOf(tac, dip), fmt.Sprintf("v%d", got), nil
+}
+
+// benchCmd runs "A:B" (tideworker -bench).
+func benchCmd(ctx context.Context, s *pgstore.Store, spec string, pairs int) error {
+	l, r, ok := strings.Cut(spec, ":")
+	if !ok {
+		return fmt.Errorf("-bench %q: want A:B, e.g. latest:1500", spec)
+	}
+	a, la, err := loadLineup(ctx, s, l)
+	if err != nil {
+		return err
+	}
+	b, lb, err := loadLineup(ctx, s, r)
+	if err != nil {
+		return err
+	}
+	runBench(ctx, s, 0, a, b, la, lb, pairs, 1, runtime.NumCPU(), engine.DefaultConfig())
+	return nil
 }
 
 // rollback stores all 20 models' weights from version v (or the nearest kept

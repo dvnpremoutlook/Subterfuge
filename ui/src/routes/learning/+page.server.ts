@@ -12,7 +12,11 @@ export const load: PageServerLoad = async ({ url }) => {
 		FROM jobs j WHERE j.params ? 'train' ORDER BY j.id DESC LIMIT 50`.catch(() => []);
 	const want = Number(url.searchParams.get('run'));
 	const run = runs.find((r) => r.id === want) ?? runs.find((r) => r.updates > 0 || r.status === 'running') ?? runs[0] ?? null;
-	if (!run) return { runs, run, checks: [], drift: [], agents: [] };
+	// benchmarks: this run's, and ones run by hand (tideworker -bench), newest first
+	const benches = await sql`
+		SELECT id::int, job_id::int, created_at, a, b, games, data FROM benchmarks
+		WHERE job_id = ${run?.id ?? 0} OR job_id IS NULL ORDER BY id DESC LIMIT 12`.catch(() => []);
+	if (!run) return { runs, run, checks: [], drift: [], agents: [], benches };
 
 	// checks: the evals table, or (runs before it) the eval kept in the shared tactics model's metrics
 	const checks = await sql`
@@ -40,5 +44,5 @@ export const load: PageServerLoad = async ({ url }) => {
 			max(games)::int AS games,
 			(array_agg(metrics->'heuristic' ORDER BY version DESC))[1] AS heuristic
 		FROM nets WHERE job_id = ${run.id} AND model LIKE '%/agent-%' GROUP BY 1, 2`;
-	return { runs, run, checks, drift, agents };
+	return { runs, run, checks, drift, agents, benches };
 };

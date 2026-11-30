@@ -58,6 +58,12 @@
 		if (climbing) return { word: 'Starting to improve', tone: 'text-good border-good/50', detail: 'Better than earlier in this run, not yet clearly ahead of the untrained networks.' };
 		return { word: 'No clear change yet', tone: 'text-muted border-line', detail: 'Within the noise so far. Give it more games.' };
 	});
+	// benchmarks: paired games between two lineups, with 95% intervals
+	type Bench = { id: number; job_id: number | null; created_at: string; a: string; b: string; games: number;
+		data: { wins_a: number; wins_b: number; share: number; share_lo: number; share_hi: number; diff: number; diff_lo: number; diff_hi: number; ore_a: number; ore_b: number; hours: number } };
+	const benches = $derived((data.benches ?? []) as unknown as Bench[]);
+	const benchTone = (b: Bench) => (b.data.share_lo > 0.5 ? 'text-good' : b.data.share_hi < 0.5 ? 'text-warn' : 'text-muted');
+	const benchWord = (b: Bench) => (b.data.share_lo > 0.5 ? 'stronger' : b.data.share_hi < 0.5 ? 'weaker' : 'no clear difference');
 	// the guard stopped this run and put the agents back on their best networks
 	const guarded = $derived(checks.find((c) => c.metrics.eval?.guard_restored !== undefined));
 	const pct = (v: number | undefined) => (v === undefined ? '–' : `${Math.round(v * 100)}%`);
@@ -276,6 +282,37 @@
 	</div>
 
 	<section class="card mt-6 min-w-0 p-4">
+		<h2 class="font-semibold">Benchmarks</h2>
+		<p class="mb-3 text-xs text-muted">
+			Larger, fairer comparisons than the checks: pairs of games on the same map with the two sides swapping seats, best moves only, no
+			reputations. Run at the end of every training run (against its start) and by hand with <code>tideworker -bench latest:1500</code>.
+			The bar is the first side's share of the games won, with its 95% range; the line in the middle is even.
+		</p>
+		{#if benches.length}
+			<ul class="space-y-3">
+				{#each benches as b}
+					<li>
+						<div class="flex flex-wrap items-baseline justify-between gap-x-4 text-sm">
+							<span><b>{b.a}</b> vs {b.b} <span class="text-xs text-muted">· {b.games} games{b.job_id ? '' : ' · by hand'} · {ago(b.created_at)}</span></span>
+							<span class={benchTone(b)}>won {b.data.wins_a}–{b.data.wins_b} ({pct(b.data.share)}, {pct(b.data.share_lo)}–{pct(b.data.share_hi)}) · {benchWord(b)}</span>
+						</div>
+						<div class="relative mt-1 h-2 rounded-full bg-raised">
+							<div class="absolute inset-y-0 rounded-full bg-accent/40" style="left:{b.data.share_lo * 100}%; width:{(b.data.share_hi - b.data.share_lo) * 100}%"></div>
+							<div class="absolute -top-0.5 h-3 w-1 rounded bg-accent" style="left:calc({b.data.share * 100}% - 2px)"></div>
+							<div class="absolute -top-1 h-4 w-px bg-muted" style="left:50%"></div>
+						</div>
+						<div class="mt-0.5 text-xs text-muted">
+							place reward {b.data.diff >= 0 ? '+' : ''}{b.data.diff.toFixed(2)} ({b.data.diff_lo.toFixed(2)} to {b.data.diff_hi.toFixed(2)}) · ore {b.data.ore_a.toFixed(0)} vs {b.data.ore_b.toFixed(0)} · games of {b.data.hours.toFixed(0)} h
+						</div>
+					</li>
+				{/each}
+			</ul>
+		{:else}
+			<p class="text-sm text-muted">None yet: one runs when a training run finishes.</p>
+		{/if}
+	</section>
+
+	<section class="card mt-6 min-w-0 p-4">
 		<h2 class="font-semibold">Specialists</h2>
 		<p class="mb-3 text-xs text-muted">
 			In the check games, what the current networks do with specialists: how many they send out per game (on attacks, to defend, or to a port
@@ -293,12 +330,13 @@
 					<div>
 						<div class="text-2xl font-semibold">{pct(latest.spec_attacks)}</div>
 						<div class="text-sm">of attacks carry one</div>
+						{#if latest.spec_packages !== undefined}<div class="text-xs text-muted">{pct(latest.spec_packages)} planned around them</div>{/if}
 						<div class="text-xs text-muted">was {pct(firstSpec?.spec_attacks)}</div>
 					</div>
 					<div>
-						<div class="text-2xl font-semibold">{num(latest.spec_reloc)}</div>
-						<div class="text-sm">moved to where they work, per game</div>
-						<div class="text-xs text-muted">shipwrights, assayers, recruiters · was {num(firstSpec?.spec_reloc)}</div>
+						<div class="text-2xl font-semibold">{num(latest.spec_place ?? latest.spec_reloc)}</div>
+						<div class="text-sm">moved between their ports, per game</div>
+						<div class="text-xs text-muted">to where they work or attacks leave from · was {num(firstSpec?.spec_place ?? firstSpec?.spec_reloc)}</div>
 					</div>
 					<div>
 						<div class="text-2xl font-semibold">{num(latest.spec_lost)}</div>

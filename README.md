@@ -244,10 +244,21 @@ its own seat, so the agents can grow apart; plus an optional LLM voice:
   the reward is still the finishing place. Checks record specialists sent,
   attacks carrying one, moves, captures and hires by kind, shown in the
   Learning page's Specialists panel.
+  Attacks are planned with specialists in mind: learned tactics size every
+  attack on a player port with the engine's own combat rules
+  (`engine.PredictPortFight`, which runs the real combat code on a copy),
+  counting the specialists seen defending it, and add candidates that carry
+  a package of combat and attacking specialists from a port that has them
+  when that takes the port with less crew (or at all). A place head moves
+  specialists between the agent's ports ahead of need: economy ones to
+  ports where they work, combat, attacking and aboard ones to the ports
+  attacks leave from, defence ones to ports under threat (each specialist
+  at most every 12 h). Its hint keeps two fighters at home.
   This added the escort head and hire inputs (tactics revision 1). Stored
   revision-0 tactics networks migrate: every weight carries over by feature
   name, so attack and rig choices are exactly as before, and the new inputs
-  start at zero weight.
+  start at zero weight. Revision 2 (packages and the place head) migrates
+  from revisions 0 and 1 the same way.
 - **Personas come from behaviour:** no agent is assigned one. Each agent's
   persona is read from its recent games (`diplomat.PersonaOf`): it breaks a
   pact in 40%+ of games → opportunist; keeps 75%+ of its pacts and rarely
@@ -320,6 +331,16 @@ every agent goes back to its best checked networks of the run (or its
 start), those are saved as the latest versions, and the Learning page says
 so. Only one worker can train on a database at a time (a Postgres advisory
 lock).
+
+**Benchmarks:** checks are 24 games each, too few to see small changes. At
+the end of every training run the worker also plays a paired benchmark of
+the run's final networks against its start: pairs of games on one map with
+the two sides swapping seats, best moves only, no reputations (100 pairs,
+`-bench-pairs`; `-bench-anchor V` adds one against version V). Each reports
+the share of games won with a 95% interval and the place-reward difference
+with its interval, and shows on the Learning page. By hand:
+`go run ./cmd/tideworker -bench latest:1500` (sides: `latest`, `fresh` or
+a version).
 
 **Rolling back by hand:** `go run ./cmd/tideworker -rollback-to 2250` stores
 every agent's networks as they were at that version (weights are kept every

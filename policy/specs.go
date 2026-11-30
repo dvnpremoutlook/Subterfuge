@@ -251,9 +251,18 @@ func (b *Policy) escort(t *tactical, src, dest, crew, launch, margin int, only m
 // launch sends crew from src to dest with the specialists the escort head
 // picks, and counts what went.
 func (b *Policy) launch(o *engine.Orders, t *tactical, src, dest, crew, kind, margin int) int {
-	var ids []int
+	return b.launchWith(o, t, src, dest, crew, kind, margin, nil)
+}
+
+// launchWith is launch with a planned package of specialists going for
+// certain (an attack sized around them); the escort head decides the rest.
+func (b *Policy) launchWith(o *engine.Orders, t *tactical, src, dest, crew, kind, margin int, pkg []int) int {
+	ids := append([]int(nil), pkg...)
 	if t != nil {
-		ids = b.escort(t, src, dest, crew, kind, margin, nil)
+		for _, id := range pkg {
+			t.reserved[id] = true
+		}
+		ids = append(ids, b.escort(t, src, dest, crew, kind, margin, nil)...)
 	}
 	id := o.Launch(src, dest, crew, ids, false)
 	if id != 0 {
@@ -272,40 +281,244 @@ func (b *Policy) launch(o *engine.Orders, t *tactical, src, dest, crew, kind, ma
 	return id
 }
 
-// relocate offers each economy specialist idle at a port where it doesn't
-// work a move to the nearest safe port of mine where it does (with a small
-// escort when crew can be spared). The escort head decides.
-func (b *Policy) relocate(o *engine.Orders, t *tactical, ids []int, avail map[int]int, reserve int) {
-	obs := t.obs
-	for _, src := range ids {
-		for _, s := range t.movable(src) {
-			if RoleOf(s.Kind) != RoleEconomy || worksAt(s.Kind, t.mine[src].Kind) {
+// fighters are the roles a specialist package for an attack is made of.
+func fighter(kind string) bool { r := RoleOf(kind); return r == RoleCombat || r == RoleAttacking }
+
+// packages adds attack candidates planned around the combat specialists at a
+// port: for each player port among the targets, the source whose free
+// combat and attacking specialists let the smallest crew take it (by the
+// engine's own combat rules, against the defenders seen there), when that
+// beats attacking with crew alone or makes a target reachable at all. The
+// hint moves to a package when it saves at least 5 crew on the target the
+// hand-written choice would attack first. At most 3 per pick.
+func (b *Policy) packages(obs *engine.Observation, targets []target, committed map[int]bool, avail map[int]int,
+	reserve int, cands *[]Candidate, heurOpen bool) {
+	t := b.tac
+	type pk struct {
+		src   int
+		ids   []int
+		kinds []string
+	}
+	var srcs []pk
+	for id := range t.mine {
+		var p pk
+		for _, s := range t.movable(id) {
+			if fighter(s.Kind) {
+				p.ids, p.kinds = append(p.ids, s.ID), append(p.kinds, s.Kind)
+			}
+		}
+		if len(p.ids) > 0 {
+			p.src = id
+			srcs = append(srcs, p)
+		}
+	}
+	if len(srcs) == 0 {
+		return
+	}
+	sort.Slice(srcs, func(i, j int) bool { return srcs[i].src < srcs[j].src })
+	heurPort := -1
+	for _, c := range *cands {
+		if c.Features[11] > 0 {
+			heurPort = c.Port
+		}
+	}
+	added := 0
+	for _, tg := range targets {
+		if added >= 3 {
+			break
+		}
+		p := obs.Ports[tg.id]
+		if committed[tg.id] || p.Owner == engine.None || !tg.sized {
+			continue
+		}
+		bestNeed, best := 0, -1
+		for i, s := range srcs {
+			need := engine.CrewToTake(s.kinds, tg.defCrew, tg.defKinds, tg.shieldOn, tg.shield, maxCrewSearch) + int(b.G.Margin)
+			if need >= tg.need || avail[s.src]-reserve < need {
 				continue
 			}
-			dest, best := -1, math.Inf(1)
-			for _, id := range ids {
-				p := t.mine[id]
-				if id == src || !worksAt(s.Kind, p.Kind) || t.threat[id] > 0 {
-					continue
+			if best < 0 || obs.TravelH(s.src, tg.id) < obs.TravelH(srcs[best].src, tg.id) {
+				best, bestNeed = i, need
+			}
+		}
+		if best < 0 {
+			continue
+		}
+		s := srcs[best]
+		f := make([]float64, len(AttackFeatureNames))
+		f[0] = 1
+		f[1] = float64(bestNeed) / 50
+		f[2] = obs.TravelH(s.src, tg.id) / 24
+		f[4], f[5] = b2f(p.Kind == engine.Rig), b2f(p.Kind == engine.Reactor)
+		f[8] = myOre(obs) / b.victory()
+		f[10] = float64(avail[s.src]-reserve-bestNeed) / 50
+		if r, ok := b.Intents.Relations[p.Owner]; ok {
+			f[12], f[13], f[14], f[15], f[16] = b2f(r.Partner), r.Trust, r.Fear, r.Hostility, b2f(r.Betray)
+		}
+		f[17] = math.Min(3, float64(obs.Players[p.Owner].Ports)/float64(max(1, len(t.mine))))
+		f[7] = obs.Players[p.Owner].Ore / b.victory()
+		f[18] = obs.T / b.maxH()
+		saved := tg.need - bestNeed
+		f[20], f[21], f[22], f[23] = 1, float64(len(s.ids))/3, float64(saved)/50, float64(len(tg.defKinds))/3
+		if heurOpen && tg.id == heurPort && saved >= 5 { // the hint takes the package instead
+			for i := range *cands {
+				(*cands)[i].Features[11] = 0
+			}
+			f[11] = 1
+		}
+		*cands = append(*cands, Candidate{Port: tg.id, Src: s.src, Need: bestNeed, Specs: s.ids, Features: f})
+		added++
+	}
+}
+
+// PlaceFeatureNames are the place head's features: for one specialist,
+// "stay" and up to three of my ports to move it to. Features prefixed
+// move_/stay_ are set only on that kind of option.
+var PlaceFeatureNames = func() []string {
+	f := []string{"bias", "stay", "move", "heuristic", "hour/max_h"}
+	for _, r := range Roles {
+		f = append(f, "move_"+r)
+	}
+	f = append(f, "move_fit", "move_travel_h/24", "move_dest_crew/50", "move_dest_threat/50",
+		"move_dest_front/24", "move_dest_home", "move_dest_same/3",
+		"stay_fit", "stay_src_crew/50", "stay_src_threat/50", "stay_src_front/24", "stay_src_home", "stay_src_same/3")
+	for _, k := range engine.Hireable() {
+		f = append(f, "move_k_"+k)
+	}
+	return f
+}()
+
+var placeIdx = func() map[string]int {
+	m := map[string]int{}
+	for i, n := range PlaceFeatureNames {
+		m[n] = i
+	}
+	return m
+}()
+
+// placeEveryH is how often the place head reconsiders one specialist.
+const placeEveryH = 12
+
+// place lets the place head move specialists between my ports ahead of need:
+// economy specialists to ports where they work, combat, attacking and aboard
+// ones to the ports attacks leave from, defence ones to ports under threat.
+// Each specialist is considered at most every placeEveryH hours; a move
+// takes up to 5 crew as escort.
+func (b *Policy) place(o *engine.Orders, t *tactical, ids []int, avail map[int]int, reserve int) {
+	obs := t.obs
+	if b.placed == nil {
+		b.placed = map[int]float64{}
+	}
+	// front: days from each of my ports to the nearest visible enemy port (4 = far)
+	front := map[int]float64{}
+	for _, id := range ids {
+		front[id] = 4
+		for _, p := range obs.Ports {
+			if p.Owner != engine.None && p.Owner != obs.Me && p.Visible {
+				front[id] = math.Min(front[id], obs.TravelH(id, p.ID)/24)
+			}
+		}
+	}
+	count := func(port int, match func(string) bool) int {
+		n := 0
+		for _, s := range t.mine[port].Specs {
+			if s.Owner == obs.Me && !s.Captive && match(s.Kind) {
+				n++
+			}
+		}
+		return n
+	}
+	// attack sources: my ports with the most crew to spare near the front
+	sources := append([]int(nil), ids...)
+	score := func(id int) float64 { return float64(avail[id]-reserve)/50 - front[id] }
+	sort.SliceStable(sources, func(i, j int) bool { return score(sources[i]) > score(sources[j]) })
+	wide := sources[:min(5, len(sources))] // a port still good enough to stay at
+	sources = sources[:min(3, len(sources))]
+	for _, src := range ids {
+		for _, s := range t.movable(src) {
+			role := RoleOf(s.Kind)
+			if role == RoleGlobal {
+				continue
+			}
+			if last, ok := b.placed[s.ID]; ok && obs.T-last < placeEveryH {
+				continue
+			}
+			fitIn := func(port int, list []int) bool {
+				switch role {
+				case RoleEconomy:
+					return worksAt(s.Kind, t.mine[port].Kind)
+				case RoleDefence:
+					return t.threat[port] > 0
 				}
-				if d := obs.Dist(src, id); d < best {
-					dest, best = id, d
+				for _, x := range list { // combat, attacking, aboard: where attacks leave from
+					if x == port {
+						return true
+					}
+				}
+				return false
+			}
+			fitAt := func(port int) bool { return fitIn(port, sources) }
+			var dests []int // up to 3 ports where it would be useful, nearest first
+			for _, id := range ids {
+				if id != src && fitAt(id) && (role == RoleDefence || t.threat[id] == 0) {
+					dests = append(dests, id)
 				}
 			}
-			if dest < 0 {
+			if len(dests) == 0 {
+				continue
+			}
+			sort.SliceStable(dests, func(i, j int) bool { return obs.Dist(src, dests[i]) < obs.Dist(src, dests[j]) })
+			dests = dests[:min(3, len(dests))]
+			b.placed[s.ID] = obs.T
+			srcFit := fitIn(src, wide) // hysteresis: don't chase small changes
+			sameKind := func(k string) bool { return k == s.Kind }
+			// hint: economy and defence specialists go where they work; fighters
+			// leave the home port only beyond two of their role there
+			move := false
+			switch role {
+			case RoleEconomy:
+				move = !srcFit
+			case RoleDefence:
+				move = !srcFit && t.threat[src] == 0
+			default:
+				move = !srcFit && (src != t.home || count(src, func(k string) bool { return RoleOf(k) == role }) > 2)
+			}
+			stay := make([]float64, len(PlaceFeatureNames))
+			stay[0], stay[1], stay[3], stay[4] = 1, 1, b2f(!move), obs.T/b.maxH()
+			stay[placeIdx["stay_fit"]] = b2f(srcFit)
+			stay[placeIdx["stay_src_crew/50"]] = float64(avail[src]) / 50
+			stay[placeIdx["stay_src_threat/50"]] = float64(t.threat[src]) / 50
+			stay[placeIdx["stay_src_front/24"]] = front[src]
+			stay[placeIdx["stay_src_home"]] = b2f(src == t.home)
+			stay[placeIdx["stay_src_same/3"]] = float64(count(src, sameKind)) / 3
+			opts := [][]float64{stay}
+			for i, d := range dests {
+				f := make([]float64, len(PlaceFeatureNames))
+				f[0], f[2], f[3], f[4] = 1, 1, b2f(move && i == 0), obs.T/b.maxH()
+				f[placeIdx["move_"+role]] = 1
+				f[placeIdx["move_fit"]] = 1
+				f[placeIdx["move_travel_h/24"]] = obs.TravelH(src, d) / 24
+				f[placeIdx["move_dest_crew/50"]] = float64(avail[d]) / 50
+				f[placeIdx["move_dest_threat/50"]] = float64(t.threat[d]) / 50
+				f[placeIdx["move_dest_front/24"]] = front[d]
+				f[placeIdx["move_dest_home"]] = b2f(d == t.home)
+				f[placeIdx["move_dest_same/3"]] = float64(count(d, sameKind)) / 3
+				f[placeIdx["move_k_"+s.Kind]] = 1
+				opts = append(opts, f)
+			}
+			i := b.Learner.Pick(HeadPlace, opts)
+			if i <= 0 || i > len(dests) {
 				continue
 			}
 			crew := max(0, min(5, avail[src]-reserve))
-			go1 := b.escort(t, src, dest, crew, launchRelocate, 0, map[int]bool{s.ID: true})
-			if len(go1) == 0 {
-				continue
-			}
-			if o.Launch(src, dest, crew, go1, false) != 0 {
+			if o.Launch(src, dests[i-1], crew, []int{s.ID}, false) != 0 {
 				avail[src] -= crew
-				b.Stats.SpecsLaunched += len(go1)
-				b.Stats.Relocations += len(go1)
-			} else {
-				delete(t.reserved, s.ID)
+				t.reserved[s.ID] = true
+				b.Stats.SpecsLaunched++
+				b.Stats.Placements++
+				if role == RoleEconomy {
+					b.Stats.Relocations++
+				}
 			}
 		}
 	}
