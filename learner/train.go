@@ -56,6 +56,11 @@ type Trainer struct {
 
 // NewTrainer wraps a network (nil or incompatible = a fresh one for spec).
 func NewTrainer(spec Spec, n *Net, cfg Config) *Trainer {
+	if n != nil && !n.Compatible(spec) {
+		if up, ok := spec.Upgrade(n, 1); ok { // an earlier revision: keep what it learned
+			n = up
+		}
+	}
 	if n == nil || !n.Compatible(spec) {
 		old := n
 		n = New(spec, 1)

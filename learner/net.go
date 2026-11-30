@@ -37,17 +37,29 @@ type Spec struct {
 	// Init are starting linear weights by feature name, applied in every head
 	// that has the feature ("heuristic" defaults to 3).
 	Init map[string]float64
-	// Rev is bumped when the meaning of the features changes without their
-	// count changing: stored networks of another revision start over.
+	// Rev is bumped when a head's features change: stored networks of
+	// another revision start over, unless From lists that revision.
 	Rev int
+	// From are earlier revisions a stored network can be migrated from
+	// (Upgrade): weights carry over by head and feature name.
+	From []Spec
 }
 
 // TacticsSpec is the tactics model (heads indexed by policy.Head).
+//
+// Revision 1 added the escort head (specialists go along with launches) and
+// the hire head's context features; revision-0 networks migrate.
 func TacticsSpec() Spec {
-	s := Spec{Model: "tactics", Init: map[string]float64{"heuristic": 3, "hostility": 1}}
+	s := Spec{Model: "tactics", Rev: 1, Init: map[string]float64{"heuristic": 3, "hostility": 1}}
 	for h := policy.Head(0); h < policy.NumHeads; h++ {
 		s.Heads = append(s.Heads, HeadDef{Name: policy.HeadNames[h], Features: policy.FeatureNamesOf(h)})
 	}
+	v0 := Spec{Model: s.Model, Init: s.Init, Heads: []HeadDef{
+		{Name: "attack", Features: policy.FeatureNamesOf(policy.HeadAttack)},
+		{Name: "rig", Features: policy.FeatureNamesOf(policy.HeadRig)},
+		{Name: "hire", Features: policy.HireFeatureNamesV0},
+	}}
+	s.From = []Spec{v0}
 	return s
 }
 
@@ -56,6 +68,10 @@ func TacticsSpec() Spec {
 func (s Spec) ForAgent(agent string) Spec {
 	c := s
 	c.Model = s.Model + "/" + agent
+	c.From = nil
+	for _, f := range s.From {
+		c.From = append(c.From, f.ForAgent(agent))
+	}
 	return c
 }
 
@@ -168,6 +184,66 @@ func (n *Net) Compatible(spec Spec) bool {
 		}
 	}
 	return true
+}
+
+// CanUpgrade reports whether n is an earlier revision Upgrade can migrate.
+func (s Spec) CanUpgrade(n *Net) bool { return n != nil && s.from(n) != nil }
+
+func (s Spec) from(n *Net) *Spec {
+	for i := range s.From {
+		if n.Compatible(s.From[i]) {
+			return &s.From[i]
+		}
+	}
+	return nil
+}
+
+// Upgrade migrates n, a network of an earlier revision listed in s.From, to
+// s: every head and feature that exists in both keeps its weights (so those
+// heads score exactly as before); new features start with zero weight and
+// new heads start fresh, imitating their hint. Version and games carry on.
+func (s Spec) Upgrade(n *Net, seed int64) (*Net, bool) {
+	old := s.from(n)
+	if old == nil {
+		return nil, false
+	}
+	out := New(s, seed)
+	out.Version, out.Games = n.Version, n.Games
+	for h, hd := range s.Heads {
+		oh := -1
+		for k, od := range old.Heads {
+			if od.Name == hd.Name {
+				oh = k
+			}
+		}
+		if oh < 0 {
+			continue // a new head: fresh
+		}
+		oidx := map[string]int{}
+		for k, name := range old.Heads[oh].Features {
+			oidx[name] = k
+		}
+		for _, pair := range [][2]*HeadNet{{out.Heads[h], n.Heads[oh]}, {out.Values[h], n.Values[oh]}} {
+			dst, src := pair[0], pair[1]
+			copy(dst.B, src.B)
+			copy(dst.Out, src.Out)
+			for j, name := range hd.Features {
+				k, ok := oidx[name]
+				if !ok {
+					dst.Lin[j] = 0
+					for i := range dst.W {
+						dst.W[i][j] = 0
+					}
+					continue
+				}
+				dst.Lin[j] = src.Lin[k]
+				for i := range dst.W {
+					dst.W[i][j] = src.W[i][k]
+				}
+			}
+		}
+	}
+	return out, true
 }
 
 // forward returns the score and hidden activations for x.

@@ -82,7 +82,8 @@
 		['diplomacy', 'stance', 'How they regard each player'],
 		['tactics', 'attack', 'Where to send subs'],
 		['tactics', 'rig', 'Building rigs'],
-		['tactics', 'hire', 'Hiring specialists']
+		['tactics', 'hire', 'Hiring specialists'],
+		['tactics', 'escort', 'Taking specialists along']
 	];
 	type Drift = { base: string; head: string; start: number | null; now: number | null };
 	function hint(model: string, head: string) {
@@ -105,6 +106,7 @@
 			const d = rows.find((r) => r.agent === a && r.base === 'diplomacy');
 			return { agent: a, version: Math.max(t?.version ?? 0, d?.version ?? 0), games: t?.games ?? d?.games ?? 0,
 				wins: recent('agent_win/' + a), hintTac: avg(t?.heuristic), hintDip: avg(d?.heuristic),
+				specSent: latest?.['spec_launch/' + a], specLost: latest?.['spec_lost/' + a],
 				was: personaOf(behaviourAt(firstFormed(a), a)), now: personaOf(behaviourAt(checks.at(-1), a)), why: behaviourAt(checks.at(-1), a) };
 		});
 	});
@@ -120,6 +122,15 @@
 	// --- how they play
 	const first = $derived(checks[0]?.metrics.eval);
 	const latest = $derived(checks.at(-1)?.metrics.eval);
+	// --- specialists: the first check that measured them, and the latest
+	const firstSpec = $derived(checks.find((c) => c.metrics.eval?.spec_launch !== undefined)?.metrics.eval);
+	const hireShares = $derived(
+		Object.entries(latest ?? {})
+			.filter(([k, v]) => k.startsWith('hire/') && typeof v === 'number')
+			.map(([k, v]) => ({ kind: k.slice(5).replace('_', ' '), share: v as number }))
+			.sort((a, b) => b.share - a.share)
+	);
+	const num = (v: number | undefined, d = 1) => (v === undefined ? '–' : v.toFixed(d));
 	type Run = { id: number; games: number; status: string; created_at: string };
 	const runs = $derived(data.runs as unknown as Run[]);
 	const runLabel = (r: Run) => `#${r.id} · ${compact(r.games)} games · ${r.status} · ${ago(r.created_at)}`;
@@ -256,6 +267,55 @@
 	</div>
 
 	<section class="card mt-6 min-w-0 p-4">
+		<h2 class="font-semibold">Specialists</h2>
+		<p class="mb-3 text-xs text-muted">
+			In the check games, what the current networks do with specialists: how many they send out per game (on attacks, to defend, or to a port
+			where an economy specialist works), how often an attack carries one, and how many end the game captured. These are only for
+			watching; the reward is still the finishing place alone.
+		</p>
+		{#if latest?.spec_launch !== undefined}
+			<div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+				<div class="grid grid-cols-2 gap-4">
+					<div>
+						<div class="text-2xl font-semibold">{num(latest.spec_launch)}</div>
+						<div class="text-sm">specialists sent out per game</div>
+						<div class="text-xs text-muted">was {num(firstSpec?.spec_launch)}</div>
+					</div>
+					<div>
+						<div class="text-2xl font-semibold">{pct(latest.spec_attacks)}</div>
+						<div class="text-sm">of attacks carry one</div>
+						<div class="text-xs text-muted">was {pct(firstSpec?.spec_attacks)}</div>
+					</div>
+					<div>
+						<div class="text-2xl font-semibold">{num(latest.spec_reloc)}</div>
+						<div class="text-sm">moved to where they work, per game</div>
+						<div class="text-xs text-muted">shipwrights, assayers, recruiters · was {num(firstSpec?.spec_reloc)}</div>
+					</div>
+					<div>
+						<div class="text-2xl font-semibold">{num(latest.spec_lost)}</div>
+						<div class="text-sm">captured per game</div>
+						<div class="text-xs text-muted">was {num(firstSpec?.spec_lost)}</div>
+					</div>
+				</div>
+				<div class="min-w-0">
+					<div class="mb-2 text-sm">What they hire <span class="text-xs text-muted">(share of hires, latest check)</span></div>
+					<ul class="space-y-1">
+						{#each hireShares.slice(0, 10) as h}
+							<li class="flex items-center gap-2 text-xs">
+								<span class="w-28 shrink-0 capitalize">{h.kind}</span>
+								<div class="h-1.5 flex-1 rounded-full bg-raised"><div class="h-full rounded-full bg-accent" style="width:{Math.min(100, h.share * 100 * 3)}%"></div></div>
+								<span class="w-9 text-right text-muted">{pct(h.share)}</span>
+							</li>
+						{/each}
+					</ul>
+				</div>
+			</div>
+		{:else}
+			<p class="text-sm text-muted">Measured from the first check of runs after specialists could travel.</p>
+		{/if}
+	</section>
+
+	<section class="card mt-6 min-w-0 p-4">
 		<h2 class="font-semibold">Each agent</h2>
 		<p class="mb-3 text-xs text-muted">
 			Every agent has its own two networks and learns only from its own seat, so they can grow apart. Wins: share of check games an agent
@@ -266,7 +326,7 @@
 		{#if agentRows.length}
 			<div class="overflow-x-auto">
 				<table class="w-full text-sm">
-					<thead class="border-b border-line"><tr><th class="th">Agent</th><th class="th">Persona (first → now)</th><th class="th text-right">Updates</th><th class="th text-right">Wins in checks</th><th class="th text-right">Diplomacy hint match</th><th class="th text-right">Tactics hint match</th></tr></thead>
+					<thead class="border-b border-line"><tr><th class="th">Agent</th><th class="th">Persona (first → now)</th><th class="th text-right">Updates</th><th class="th text-right">Wins in checks</th><th class="th text-right">Diplomacy hint match</th><th class="th text-right">Tactics hint match</th><th class="th text-right">Specialists sent / lost per game</th></tr></thead>
 					<tbody>
 						{#each agentRows as a}
 							<tr class="border-b border-line/60 last:border-0">
@@ -278,6 +338,7 @@
 								<td class="td text-right">{pct(a.wins)}</td>
 								<td class="td text-right">{pct(a.hintDip)}</td>
 								<td class="td text-right">{pct(a.hintTac)}</td>
+								<td class="td text-right">{num(a.specSent)} / {num(a.specLost)}</td>
 							</tr>
 						{/each}
 					</tbody>

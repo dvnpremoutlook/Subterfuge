@@ -130,6 +130,87 @@ func (r *rolling) snapshot() profiles {
 	return out
 }
 
+// specTally is one agent's specialist use over its check games.
+type specTally struct{ games, launched, attacks, withSpecs, relocated, lost, hired float64 }
+
+// tallySpecs adds one current seat's specialist use: what its tactics
+// launched and hired, and how many of its specialists ended the game captive.
+func tallySpecs(specs map[string]*specTally, hires map[string]float64, name string, g *engine.Game, seat int, b engine.Bot) {
+	t := specs[name]
+	if t == nil {
+		t = &specTally{}
+		specs[name] = t
+	}
+	t.games++
+	if a, ok := b.(*diplomat.Agent); ok {
+		if pol, ok := a.Tactics.(*policy.Policy); ok {
+			st := pol.Stats
+			t.launched += float64(st.SpecsLaunched)
+			t.attacks += float64(st.Attacks)
+			t.withSpecs += float64(st.AttacksWithSpecs)
+			t.relocated += float64(st.Relocations)
+			for k, n := range st.Hires {
+				hires[k] += float64(n)
+				t.hired += float64(n)
+			}
+		}
+	}
+	captive := func(list []*engine.Specialist) {
+		for _, x := range list {
+			if x.Owner == seat && !x.Free() && !x.Dead {
+				t.lost++
+			}
+		}
+	}
+	for _, p := range g.Ports {
+		captive(p.Specs)
+	}
+	for _, sh := range g.Ships {
+		captive(sh.Specs)
+	}
+}
+
+// specMetrics adds, per agent and overall: specialists launched per game
+// ("spec_launch/…"), share of attacks carrying one ("spec_attacks/…"),
+// relocations and specialists lost to capture per game, hires per game, and
+// each kind's share of all hires ("hire/<kind>").
+func specMetrics(out map[string]float64, specs map[string]*specTally, hires map[string]float64) {
+	var all specTally
+	for a, t := range specs {
+		if t.games == 0 {
+			continue
+		}
+		out["spec_launch/"+a] = t.launched / t.games
+		out["spec_reloc/"+a] = t.relocated / t.games
+		out["spec_lost/"+a] = t.lost / t.games
+		out["spec_hired/"+a] = t.hired / t.games
+		if t.attacks > 0 {
+			out["spec_attacks/"+a] = t.withSpecs / t.attacks
+		}
+		all.games += t.games
+		all.launched += t.launched
+		all.attacks += t.attacks
+		all.withSpecs += t.withSpecs
+		all.relocated += t.relocated
+		all.lost += t.lost
+		all.hired += t.hired
+	}
+	if all.games == 0 {
+		return
+	}
+	out["spec_launch"] = all.launched / all.games
+	out["spec_reloc"] = all.relocated / all.games
+	out["spec_lost"] = all.lost / all.games
+	if all.attacks > 0 {
+		out["spec_attacks"] = all.withSpecs / all.attacks
+	}
+	if all.hired > 0 {
+		for k, n := range hires {
+			out["hire/"+k] = n / all.hired
+		}
+	}
+}
+
 // Behaviour adds each agent's recent record (what its persona is read from,
 // diplomat.PersonaOf) to an evaluation: "betray/agent-3" (share of games with
 // a broken pact), "reliable/…" (pacts kept), "accept/…" (offers accepted) and
@@ -350,6 +431,8 @@ func (sp *SelfPlay) Evaluate(ctx context.Context, cur, start, first nets, league
 	}
 	allGames, breaks, pacts := 0.0, 0.0, 0.0
 	agentWins, agentGames := map[string]float64{}, map[string]float64{}
+	specs := map[string]*specTally{} // current seats' specialist use, by agent
+	hires := map[string]float64{}
 	for _, opp := range opps {
 		n := sp.EvalGames
 		res := make([]played, n)
@@ -390,6 +473,7 @@ func (sp *SelfPlay) Evaluate(ctx context.Context, cur, start, first nets, league
 					scoreCur += sc
 					nCur++
 					agentGames[name]++
+					tallySpecs(specs, hires, name, p.g, s, p.seats[s])
 					if p.g.Result.Winner == s {
 						wins++
 						agentWins[name]++
@@ -425,5 +509,6 @@ func (sp *SelfPlay) Evaluate(ctx context.Context, cur, start, first nets, league
 	for a, g := range agentGames { // each agent's win rate when playing its current networks
 		out["agent_win/"+a] = agentWins[a] / g
 	}
+	specMetrics(out, specs, hires)
 	return out
 }

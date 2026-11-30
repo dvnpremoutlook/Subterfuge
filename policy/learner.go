@@ -24,10 +24,11 @@ const (
 	HeadAttack Head = iota // which port to send crew at next, or stop
 	HeadRig                // build a rig now, save crew for one, or neither
 	HeadHire               // which offered specialist to hire, or none
+	HeadEscort             // does one specialist go with a launch, or stay
 	NumHeads
 )
 
-var HeadNames = []string{"attack", "rig", "hire"}
+var HeadNames = []string{"attack", "rig", "hire", "escort"}
 
 // Learner makes the policy's choices when set: given one feature vector per
 // option it returns the option's index. Defence stays heuristic.
@@ -41,8 +42,16 @@ type Learner interface {
 var (
 	RigFeatureNames = []string{"bias", "build", "save", "noop", "heuristic", "shipyard", "reactor",
 		"avail/100", "rig_cost/100", "rigs/5", "my_ports/20", "my_ore/victory", "hour/max_h", "threat/50", "cap_slack/100"}
-	hireFixed        = []string{"bias", "none", "heuristic", "my_ports/20", "hour/max_h"}
-	HireFeatureNames = append(append([]string(nil), hireFixed...), engine.Hireable()...)
+	hireFixed = []string{"bias", "none", "heuristic", "my_ports/20", "hour/max_h"}
+	// HireFeatureNamesV0 are the hire features before specialists could move
+	// (tactics revision 0), kept so trained networks migrate.
+	HireFeatureNamesV0 = append(append([]string(nil), hireFixed...), engine.Hireable()...)
+	// hireContext describe the offered specialist in my situation; all are 0
+	// on the "none" option, so each weighs that offer against hiring nothing.
+	hireContext = []string{"h_owned_same/3", "h_stacks", "h_can_work", "h_fit_ports/5", "h_role_combat",
+		"h_role_attacking", "h_role_aboard", "h_role_economy", "h_role_defence", "h_role_global",
+		"h_threat/50", "h_cap_tight", "h_my_specs/10", "h_enemy_combat/5", "h_hours_left/max_h"}
+	HireFeatureNames = append(append([]string(nil), HireFeatureNamesV0...), hireContext...)
 )
 
 // FeatureCount is the length of a head's feature vectors.
@@ -52,6 +61,8 @@ func FeatureCount(h Head) int {
 		return NumFeatures
 	case HeadRig:
 		return len(RigFeatureNames)
+	case HeadEscort:
+		return len(EscortFeatureNames)
 	}
 	return len(HireFeatureNames)
 }
@@ -63,6 +74,8 @@ func FeatureNamesOf(h Head) []string {
 		return FeatureNames
 	case HeadRig:
 		return RigFeatureNames
+	case HeadEscort:
+		return EscortFeatureNames
 	}
 	return HireFeatureNames
 }
@@ -174,17 +187,136 @@ func (b *Policy) learnRig(obs *engine.Observation, o *engine.Orders, mine map[in
 	}
 }
 
+// hireView is what the hire decision knows about my specialists and ports.
+type hireView struct {
+	owned           map[string]int // my free specialists by kind
+	total           int
+	shipyards, rigs int
+	reactors        int
+	threat          int // enemy crew inbound to my ports
+	capTight        bool
+	enemyCombat     int // combat specialists seen with other players
+}
+
+func (b *Policy) hireView() hireView {
+	v := hireView{owned: map[string]int{}}
+	obs := b.lastObs
+	if obs == nil {
+		return v
+	}
+	seen := func(specs []engine.SpecView) {
+		for _, s := range specs {
+			switch {
+			case s.Captive:
+			case s.Owner == obs.Me && s.Kind != engine.SpCommodore:
+				v.owned[s.Kind]++
+				v.total++
+			case s.Owner != obs.Me && RoleOf(s.Kind) == RoleCombat:
+				v.enemyCombat++
+			}
+		}
+	}
+	for _, p := range obs.Ports {
+		seen(p.Specs)
+		if p.Owner != obs.Me {
+			continue
+		}
+		switch p.Kind {
+		case engine.Shipyard:
+			v.shipyards++
+		case engine.Rig:
+			v.rigs++
+		case engine.Reactor:
+			v.reactors++
+		}
+	}
+	for _, s := range obs.Ships {
+		seen(s.Specs)
+		if s.Owner != obs.Me && !s.Gift && s.TargetPort >= 0 && s.TargetPort < len(obs.Ports) &&
+			obs.Ports[s.TargetPort].Owner == obs.Me {
+			v.threat += s.Crew
+		}
+	}
+	v.capTight = obs.Cap-obs.TotalCrew < 30
+	return v
+}
+
+// fitPorts is how many of my ports a specialist of kind works at (economy
+// kinds; others work wherever they can be taken).
+func (v hireView) fitPorts(kind string) int {
+	switch kind {
+	case engine.SpShipwright:
+		return v.shipyards
+	case engine.SpAssayer:
+		return v.rigs
+	case engine.SpRecruiter:
+		return v.reactors + v.rigs
+	}
+	return 0
+}
+
+// canWork reports whether a hire of kind would have any effect now.
+func (v hireView) canWork(kind string) bool {
+	if RoleOf(kind) == RoleEconomy {
+		return v.fitPorts(kind) > 0
+	}
+	if RoleOf(kind) == RoleGlobal && !Stacks(kind) {
+		return v.owned[kind] == 0 // a second copy of a global effect adds nothing
+	}
+	return true
+}
+
+// contextHire is the hand-written hire for learned tactics: the genome's
+// preferences, skipping hires that can't work, and favouring combat
+// specialists under attack. Specialists can travel now, so attacking and
+// aboard kinds count too.
+func (b *Policy) contextHire(offers []string, v hireView) string {
+	best, bw := "", 0.0
+	for _, o := range offers {
+		if !v.canWork(o) {
+			continue
+		}
+		w := b.G.HireWeights[o]
+		switch RoleOf(o) {
+		case RoleCombat:
+			w += 2
+			if v.threat > 0 {
+				w += 3
+			}
+		case RoleAttacking:
+			w += 3
+		case RoleAboard:
+			w += 1
+		case RoleEconomy:
+			w += float64(min(3, v.fitPorts(o)))
+		}
+		if !Stacks(o) && v.owned[o] > 0 {
+			w -= 4
+		}
+		if w > bw {
+			best, bw = o, w
+		}
+	}
+	return best
+}
+
 // learnHire lets the Learner pick among hire offers (or none).
 func (b *Policy) learnHire(offers []string) string {
-	heur := b.G.ChooseHire(offers, b.rng)
+	v := b.hireView()
+	heur := b.contextHire(offers, v)
 	kinds := engine.Hireable()
 	idx := map[string]int{}
 	for i, k := range kinds {
 		idx[k] = len(hireFixed) + i
 	}
-	ports, t := 0.0, 0.0
+	ctx := len(HireFeatureNamesV0)
+	ports, t, left := 0.0, 0.0, 1.0
 	if b.lastObs != nil {
 		ports, t = float64(len(b.lastObs.Mine()))/20, b.lastObs.T/b.maxH()
+		left = 1 - t
+	}
+	if b.Stats.Hires == nil {
+		b.Stats.Hires = map[string]int{}
 	}
 	var opts [][]float64
 	for _, o := range offers {
@@ -193,6 +325,18 @@ func (b *Policy) learnHire(offers []string) string {
 		if j, ok := idx[o]; ok {
 			f[j] = 1
 		}
+		f[ctx+0] = float64(v.owned[o]) / 3
+		f[ctx+1] = b2f(Stacks(o))
+		f[ctx+2] = b2f(v.canWork(o))
+		f[ctx+3] = float64(v.fitPorts(o)) / 5
+		for r, name := range Roles {
+			f[ctx+4+r] = b2f(RoleOf(o) == name)
+		}
+		f[ctx+10] = float64(v.threat) / 50
+		f[ctx+11] = b2f(v.capTight)
+		f[ctx+12] = float64(v.total) / 10
+		f[ctx+13] = float64(v.enemyCombat) / 5
+		f[ctx+14] = left
 		opts = append(opts, f)
 	}
 	none := make([]float64, len(HireFeatureNames))
@@ -202,6 +346,7 @@ func (b *Policy) learnHire(offers []string) string {
 	if i < 0 || i >= len(offers) {
 		return ""
 	}
+	b.Stats.Hires[offers[i]]++
 	return offers[i]
 }
 
@@ -258,7 +403,11 @@ func (b *Policy) stockpile(obs *engine.Observation, o *engine.Orders, site int, 
 			continue
 		}
 		send := min(spare, need)
-		o.Launch(src, site, send, nil, false)
+		if b.Learner != nil && b.tac != nil {
+			b.launch(o, b.tac, src, site, send, launchReinforce, 0)
+		} else {
+			o.Launch(src, site, send, nil, false)
+		}
 		avail[src] -= send
 		need -= send
 	}

@@ -32,6 +32,12 @@ type Stats struct {
 	PlayerAttacks  int     `json:"player_attacks"`
 	DormantAttacks int     `json:"dormant_attacks"`
 	FirstRigH      float64 `json:"first_rig_h"` // -1 = never
+	// specialists (learned tactics only)
+	Attacks          int            `json:"attacks,omitempty"`            // attack launches
+	AttacksWithSpecs int            `json:"attacks_with_specs,omitempty"` // of which carried a specialist
+	SpecsLaunched    int            `json:"specs_launched,omitempty"`     // specialists sent anywhere
+	Relocations      int            `json:"relocations,omitempty"`        // economy specialists moved to where they work
+	Hires            map[string]int `json:"hires,omitempty"`              // hires by kind
 }
 
 // Candidate is one attack the policy considered this check-in.
@@ -73,6 +79,7 @@ type Policy struct {
 	rng     *rand.Rand
 	cfg     *engine.Config
 	rigSite int
+	tac     *tactical // this check-in's specialist view (learned tactics only)
 }
 
 // New returns a policy playing genome g.
@@ -128,6 +135,11 @@ func (b *Policy) Act(obs *engine.Observation, o *engine.Orders) {
 	for id, p := range mine {
 		avail[id] = p.Crew
 	}
+	var tac *tactical // what the learned decisions know about specialists and threats
+	if learn {
+		tac = newTactical(obs, mine)
+		b.tac = tac
+	}
 	byDist := func(to int) []int {
 		out := append([]int(nil), ids...)
 		sort.SliceStable(out, func(i, j int) bool { return obs.Dist(out[i], to) < obs.Dist(out[j], to) })
@@ -159,7 +171,11 @@ func (b *Policy) Act(obs *engine.Observation, o *engine.Orders) {
 				continue
 			}
 			send := min(avail[src]-reserve, need)
-			o.Launch(src, p.ID, send, nil, false)
+			if learn {
+				b.launch(o, tac, src, p.ID, send, launchReinforce, 0)
+			} else {
+				o.Launch(src, p.ID, send, nil, false)
+			}
 			avail[src] -= send
 			need -= send
 			if need <= 0 {
@@ -255,6 +271,9 @@ func (b *Policy) Act(obs *engine.Observation, o *engine.Orders) {
 	}
 	if learn || b.Chooser != nil {
 		b.choose(obs, o, targets, committed, avail, reserve, byDist, leader)
+		if learn {
+			b.relocate(o, tac, ids, avail, reserve)
+		}
 		return
 	}
 	for i, t := range targets {
@@ -366,7 +385,17 @@ func (b *Policy) choose(obs *engine.Observation, o *engine.Orders, targets []tar
 		c := cands[i]
 		committed[c.Port] = true
 		avail[c.Src] -= c.Need
-		if o.Launch(c.Src, c.Port, c.Need, nil, false) != 0 {
+		var id int
+		if b.Learner != nil && b.tac != nil {
+			kind, margin := launchAttackDormant, 0
+			if p := obs.Ports[c.Port]; p.Owner != engine.None {
+				kind, margin = launchAttackPlayer, c.Need-(p.Crew+int(p.Shield))
+			}
+			id = b.launch(o, b.tac, c.Src, c.Port, c.Need, kind, margin)
+		} else {
+			id = o.Launch(c.Src, c.Port, c.Need, nil, false)
+		}
+		if id != 0 {
 			if obs.Ports[c.Port].Owner == engine.None {
 				b.Stats.DormantAttacks++
 			} else {
