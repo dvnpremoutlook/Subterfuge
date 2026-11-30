@@ -45,8 +45,9 @@ func main() {
 	llmURL := flag.String("llm-url", "", "OpenAI-compatible base URL for llm-* seats")
 	llmModel := flag.String("llm-model", "", "model for llm-* seats")
 	llmEffort := flag.String("llm-effort", "", "reasoning effort low|medium|high")
-	learn := flag.Bool("learn", true, "train the agents' networks after every played game")
-	lr := flag.Float64("lr", 0, "learning rate of both networks (default 1e-2)")
+	learn := flag.Bool("learn", false, "also train the agents' networks on played games (they then sample as in training)")
+	playTemp := flag.Float64("play-temp", 0.3, "how agents choose in played games: below 1 = closer to their best choice")
+	lr := flag.Float64("lr", 0, "learning rate of both networks (default 3e-3)")
 	trainParallel := flag.Int("train-parallel", runtime.NumCPU(), "training games at once (CPU cores to use)")
 	exportNets := flag.String("export-nets", "", "write the latest networks (both models) to this JSON file and exit")
 	importNets := flag.String("import-nets", "", "store the networks from this JSON file (from -export-nets) as the latest versions and exit")
@@ -68,25 +69,38 @@ func main() {
 	if err := s.ResetStale(ctx, *name); err != nil {
 		log.Fatal(err)
 	}
-	// the two networks: loaded from the latest stored versions
+	// every agent's own networks, from their latest stored versions; an agent
+	// without its own yet starts from the shared networks trained before
+	// agents had their own (or fresh ones)
 	var nets trainers
-	for _, m := range []struct {
-		spec learner.Spec
-		dst  **learner.Trainer
-	}{{learner.TacticsSpec(), &nets.tac}, {diplomat.DiplomacySpec(), &nets.dip}} {
-		n, err := s.LatestNet(ctx, m.spec.Model)
-		if err != nil {
-			log.Fatal(err)
+	nets.agents = map[string]*arena.Brains{}
+	for _, agent := range arena.AgentNames() {
+		var pair [2]*learner.Net
+		for i, spec := range []learner.Spec{learner.TacticsSpec(), diplomat.DiplomacySpec()} {
+			own := spec.ForAgent(agent)
+			n, err := s.LatestNet(ctx, own.Model)
+			if err != nil {
+				log.Fatal(err)
+			}
+			if n == nil || !n.Compatible(own) {
+				shared, err := s.LatestNet(ctx, spec.Model)
+				if err != nil {
+					log.Fatal(err)
+				}
+				if shared != nil && shared.Compatible(spec) {
+					n = shared.Clone()
+					n.Model, n.Version = own.Model, 0
+				} else {
+					n = nil
+				}
+			}
+			pair[i] = n
 		}
-		if n == nil { // none stored (or only incompatible old ones): number on from the last version
-			v, _ := s.LatestVersion(ctx, m.spec.Model)
-			n = learner.New(m.spec, 1)
-			n.Version = v
-		}
-		*m.dst = learner.NewTrainer(m.spec, n, learner.Config{LR: *lr})
-		v := (*m.dst).Snapshot()
-		log.Printf("%s network v%d (%d games trained)", m.spec.Model, v.Version, v.Games)
+		nets.agents[agent] = arena.NewBrains(agent, pair[0], pair[1], learner.Config{LR: *lr})
 	}
+	t, d := nets.agents["agent-1"].Tactics.Snapshot(), nets.agents["agent-1"].Diplomacy.Snapshot()
+	log.Printf("agents' own networks loaded (agent-1: tactics v%d, diplomacy v%d, %d games trained)", t.Version, d.Version, t.Games)
+	nets.playTemp = *playTemp
 	nets.learn, nets.trainParallel = *learn, *trainParallel
 	mkLLM := func(persona string) *diplomat.LLM {
 		l := diplomat.NewLLM(persona)
@@ -169,8 +183,9 @@ func heartbeat(ctx context.Context, s *pgstore.Store, name string, cores int, l 
 }
 
 type trainers struct {
-	tac, dip      *learner.Trainer
+	agents        map[string]*arena.Brains
 	learn         bool // also learn from played (recorded) games
+	playTemp      float64
 	trainParallel int
 }
 
@@ -204,14 +219,26 @@ func train(ctx context.Context, s *pgstore.Store, j *pgstore.Job, nets trainers)
 				}
 			}
 			if eval != nil {
-				log.Printf("job %d: v%d after %v: %v", j.ID, us[0].Net.Version, time.Since(start).Round(time.Second), eval)
+				played := j.GamesDone
+				if len(us) > 0 {
+					played = us[0].Net.Games
+				}
+				if err := s.SaveEval(ctx, j.ID, played, eval); err != nil {
+					return err
+				}
+				past := "not yet (no earlier version saved)"
+				if v, ok := eval["win_vs_past"]; ok {
+					past = fmt.Sprintf("%.0f%%", 100*v)
+				}
+				log.Printf("job %d: after %v: wins vs untrained %.0f%%, vs earlier versions %s", j.ID,
+					time.Since(start).Round(time.Second), 100*eval["win_vs_start"], past)
 			}
 			return nil
 		}}
 	if sp.EvalEvery == 0 {
 		sp.EvalEvery = 25
 	}
-	err := sp.Run(jobCtx, nets.tac, nets.dip)
+	err := sp.Run(jobCtx, nets.agents)
 	if errors.Is(err, context.Canceled) && ctx.Err() == nil {
 		return nil // the job was cancelled from the UI
 	}
@@ -229,11 +256,16 @@ func run(ctx context.Context, s *pgstore.Store, j *pgstore.Job, parallel int, mk
 	}
 	opt := arena.Options{LLM: mkLLM, Reflect: p.Reflect, RL: p.RL, RLVersion: p.RLVersion, LoraLoaded: p.Lora,
 		Voice: p.Voice}
+	opt.Agents = nets.agents
 	if nets.learn {
-		opt.Tactics, opt.Diplomacy = nets.tac, nets.dip
-	} else { // play the current networks without changing them
-		opt.Tactics, opt.Diplomacy = learner.NewTrainer(nets.tac.Spec, nets.tac.Snapshot(), learner.Config{}),
-			learner.NewTrainer(nets.dip.Spec, nets.dip.Snapshot(), learner.Config{})
+		opt.Temp = 1 // sample as in training, so the games can train them
+	} else { // play close to their best, without changing them
+		opt.Temp = nets.playTemp
+		opt.Agents = map[string]*arena.Brains{}
+		for a, b := range nets.agents {
+			opt.Agents[a] = &arena.Brains{Tactics: learner.NewTrainer(b.Tactics.Spec, b.Tactics.Snapshot(), learner.Config{}),
+				Diplomacy: learner.NewTrainer(b.Diplomacy.Spec, b.Diplomacy.Snapshot(), learner.Config{})}
+		}
 	}
 	if p.Variety != nil {
 		opt.Variety = *p.Variety
@@ -381,10 +413,13 @@ func envOr(k, def string) string {
 }
 
 // netsFile moves trained networks between databases (train on a big cloud
-// machine, play at home): export writes both models' latest networks;
+// machine, play at home): export writes every agent's latest networks;
 // import stores them as each model's next version.
 func netsFile(ctx context.Context, s *pgstore.Store, export, imp string) error {
-	models := []learner.Spec{learner.TacticsSpec(), diplomat.DiplomacySpec()}
+	var models []learner.Spec
+	for _, a := range arena.AgentNames() {
+		models = append(models, learner.TacticsSpec().ForAgent(a), diplomat.DiplomacySpec().ForAgent(a))
+	}
 	if export != "" {
 		out := map[string]*learner.Net{}
 		for _, m := range models {
@@ -393,7 +428,7 @@ func netsFile(ctx context.Context, s *pgstore.Store, export, imp string) error {
 				return err
 			}
 			if n == nil {
-				return fmt.Errorf("no %s network stored yet", m.Model)
+				return fmt.Errorf("no %s network stored yet (train first)", m.Model)
 			}
 			out[m.Model] = n
 		}
@@ -401,8 +436,7 @@ func netsFile(ctx context.Context, s *pgstore.Store, export, imp string) error {
 		if err := os.WriteFile(export, b, 0o644); err != nil {
 			return err
 		}
-		log.Printf("wrote tactics v%d and diplomacy v%d (%d games trained) to %s",
-			out["tactics"].Version, out["diplomacy"].Version, out["tactics"].Games, export)
+		log.Printf("wrote %d networks (%d games trained) to %s", len(out), out[models[0].Model].Games, export)
 		return nil
 	}
 	b, err := os.ReadFile(imp)
@@ -426,7 +460,7 @@ func netsFile(ctx context.Context, s *pgstore.Store, export, imp string) error {
 		if err := s.SaveNet(ctx, n, 0, 0, &learner.Metrics{Model: m.Model, Version: n.Version, Games: n.Games}); err != nil {
 			return err
 		}
-		log.Printf("stored %s as v%d (%d games trained)", m.Model, n.Version, n.Games)
 	}
+	log.Printf("stored %d networks as their models' next versions", len(models))
 	return nil
 }

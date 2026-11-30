@@ -48,6 +48,24 @@ func TacticsSpec() Spec {
 	return s
 }
 
+// ForAgent is spec for one agent's own copy of the model, named
+// "<model>/<agent>" (each agent has its own networks).
+func (s Spec) ForAgent(agent string) Spec {
+	c := s
+	c.Model = s.Model + "/" + agent
+	return c
+}
+
+// Base is the model name without an agent ("tactics/agent-3" -> "tactics").
+func Base(model string) string {
+	for i := 0; i < len(model); i++ {
+		if model[i] == '/' {
+			return model[:i]
+		}
+	}
+	return model
+}
+
 // HeadNet is one decision head.
 type HeadNet struct {
 	In  int         `json:"in"`
@@ -167,12 +185,16 @@ func (hn *HeadNet) forward(x []float64) (float64, []float64) {
 }
 
 // probs is the softmax over options.
-func (hn *HeadNet) probs(opts [][]float64) ([]float64, [][]float64) {
+func (hn *HeadNet) probs(opts [][]float64) ([]float64, [][]float64) { return hn.probsT(opts, 1) }
+
+// probsT is the softmax at temperature temp (lower = closer to the best).
+func (hn *HeadNet) probsT(opts [][]float64, temp float64) ([]float64, [][]float64) {
 	scores := make([]float64, len(opts))
 	hidden := make([][]float64, len(opts))
 	mx := math.Inf(-1)
 	for i, x := range opts {
 		scores[i], hidden[i] = hn.forward(x)
+		scores[i] /= temp
 		mx = math.Max(mx, scores[i])
 	}
 	sum := 0.0
@@ -210,6 +232,9 @@ type Sampler struct {
 	Greedy bool
 	// NoRecord plays without keeping steps (opponents in training).
 	NoRecord bool
+	// Temp below 1 plays closer to the best choice (recorded games); 0 = 1.
+	// Steps are only recorded at temperature 1 (training).
+	Temp float64
 }
 
 // Pick implements policy.Learner.
@@ -220,7 +245,11 @@ func (s *Sampler) PickHead(h int, opts [][]float64) int {
 	if len(opts) == 0 {
 		return -1
 	}
-	p, _ := s.Net.Heads[h].probs(opts)
+	temp := s.Temp
+	if temp <= 0 {
+		temp = 1
+	}
+	p, _ := s.Net.Heads[h].probsT(opts, temp)
 	i := 0
 	if s.Greedy {
 		for j := range p {
@@ -236,7 +265,7 @@ func (s *Sampler) PickHead(h int, opts [][]float64) int {
 			}
 		}
 	}
-	if len(opts) > 1 && !s.NoRecord && !s.Greedy { // single-option "decisions" teach nothing
+	if len(opts) > 1 && !s.NoRecord && !s.Greedy && temp == 1 { // single-option "decisions" teach nothing
 		s.Steps = append(s.Steps, Step{Head: h, Options: opts, Chosen: i, P: p[i]})
 	}
 	return i

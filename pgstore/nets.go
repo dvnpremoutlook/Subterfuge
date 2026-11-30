@@ -38,7 +38,7 @@ func (s *Store) LatestVersion(ctx context.Context, model string) (int, error) {
 }
 
 // SaveNet stores a training update: the metrics always, the weights as the
-// model's new latest (older weights are dropped except every 25th version).
+// model's new latest (older weights are dropped except every 250th version).
 // jobID and gameID say where it came from (0 = unknown).
 func (s *Store) SaveNet(ctx context.Context, n *learner.Net, jobID, gameID int64, m *learner.Metrics) error {
 	data, _ := json.Marshal(n)
@@ -61,9 +61,20 @@ func (s *Store) SaveNet(ctx context.Context, n *learner.Net, jobID, gameID int64
 		n.Model, n.Version, job, game, n.Games, data, met); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE nets SET data = NULL WHERE model = $1 AND version < $2 AND version % 25 <> 0
+	if _, err := tx.Exec(ctx, `UPDATE nets SET data = NULL WHERE model = $1 AND version < $2 AND version % 250 <> 0
 		AND data IS NOT NULL`, n.Model, n.Version); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// SaveEval stores a training check.
+func (s *Store) SaveEval(ctx context.Context, jobID int64, games int, data map[string]float64) error {
+	var job any
+	if jobID > 0 {
+		job = jobID
+	}
+	raw, _ := json.Marshal(data)
+	_, err := s.Pool.Exec(ctx, `INSERT INTO evals (job_id, games, data) VALUES ($1, $2, $3)`, job, games, raw)
+	return err
 }

@@ -13,13 +13,14 @@ import (
 	"tidebound/policy"
 )
 
-// SelfPlay trains the two networks with fast games: no LLM, no scripted
-// players and nothing recorded, so thousands of games an hour on the CPU.
-// Every seat is agent-1 … agent-10 with its persona, played by
+// SelfPlay trains every agent's own two networks with fast games: no LLM,
+// no scripted players and nothing recorded, so thousands of games an hour on
+// the CPU. Every seat is agent-1 … agent-10 with its persona, and each agent
+// plays with its own networks, either
 //
-//   - the current networks (about 80% of seats; their decisions train them), or
-//   - a past version from the league (about 20%, once there is one), so the
-//     current networks can't win by exploiting only themselves.
+//   - its current networks (about 80% of seats; its decisions train them), or
+//   - a past version of its networks from the league (about 20%, once there
+//     is one), so it can't win by exploiting only the others' current play.
 //
 // Games for the next update are played while the current one is learned
 // from. Reputations come from the last few hundred training games, so pacts
@@ -28,16 +29,17 @@ import (
 type SelfPlay struct {
 	Games       int // training games to play
 	Parallel    int // games at once (default: CPUs)
-	Batch       int // games per update (default 16)
+	Batch       int // games per update (default 32: each agent learns from its 32 seats)
 	LeagueEvery int // updates between league snapshots (default 10)
 	LeagueSize  int // past versions kept (default 8)
 	EvalEvery   int // updates between evaluations (default 25; 0 = never)
-	EvalGames   int // games per evaluation (default 24)
+	EvalGames   int // games per evaluation opponent (default 24)
 	Seed        int64
 	Cfg         *engine.Config // nil = default rules
 
-	// OnUpdate is called after each update (with the evaluation when one
-	// ran); OnGame after each training game. Errors stop the loop.
+	// OnUpdate is called after each update (every agent's models, with the
+	// evaluation when one ran); OnGame after each training game. Errors stop
+	// the loop.
 	OnUpdate func(u []Update, eval map[string]float64) error
 	OnGame   func(done int) error
 }
@@ -47,7 +49,7 @@ func (sp *SelfPlay) defaults() {
 		sp.Parallel = runtime.NumCPU()
 	}
 	if sp.Batch <= 0 {
-		sp.Batch = 16
+		sp.Batch = 32
 	}
 	if sp.LeagueEvery <= 0 {
 		sp.LeagueEvery = 10
@@ -61,6 +63,27 @@ func (sp *SelfPlay) defaults() {
 }
 
 type netPair struct{ tac, dip *learner.Net }
+
+// nets is every agent's networks at one moment.
+type nets map[string]netPair
+
+func snapshotAll(brains map[string]*Brains) nets {
+	out := nets{}
+	for _, a := range AgentNames() {
+		t, d := brains[a].snapshot()
+		out[a] = netPair{t, d}
+	}
+	return out
+}
+
+func freshAll() nets {
+	out := nets{}
+	t, d := learner.New(learner.TacticsSpec(), 1), learner.New(diplomat.DiplomacySpec(), 1)
+	for _, a := range AgentNames() {
+		out[a] = netPair{t, d}
+	}
+	return out
+}
 
 // rolling keeps reputations over the last few hundred games.
 type rolling struct {
@@ -110,13 +133,13 @@ func (r *rolling) snapshot() profiles {
 // seat kinds in a game
 const (
 	seatCurrent = iota
-	seatLeague
-	seatStart // a fresh, untrained network (evaluation only)
-	seatPast  // the oldest league version (evaluation only)
+	seatLeague  // a past version of the agent's networks
+	seatStart   // fresh, untrained networks (evaluation only)
 )
 
-// buildSeats makes agent-1 … agent-N seats of the given kinds.
-func buildSeats(kinds []int, cur, start netPair, league []netPair, mem diplomat.ProfileSource, rng *rand.Rand,
+// buildSeats makes agent-1 … agent-N seats of the given kinds, each with its
+// own networks.
+func buildSeats(kinds []int, cur, start nets, league []nets, mem diplomat.ProfileSource, rng *rand.Rand,
 	seed int64, greedy bool) []engine.Bot {
 	var seats []engine.Bot
 	for i, k := range kinds {
@@ -124,16 +147,14 @@ func buildSeats(kinds []int, cur, start netPair, league []netPair, mem diplomat.
 		persona := AgentPersona(name)
 		a := diplomat.NewAgent(name, persona, diplomat.NewNetBrain(persona, nil), policy.New(policy.DefaultGenome()), nil, mem)
 		a.SelfMade = true
-		nets := cur
+		n := cur[name]
 		switch k {
 		case seatLeague:
-			nets = league[rng.Intn(len(league))]
+			n = league[rng.Intn(len(league))][name]
 		case seatStart:
-			nets = start
-		case seatPast:
-			nets = league[0]
+			n = start[name]
 		}
-		AttachNets(a, nets.tac, nets.dip, seed*31+int64(i), k == seatCurrent && !greedy)
+		AttachNets(a, n.tac, n.dip, seed*31+int64(i), k == seatCurrent && !greedy)
 		if greedy {
 			setGreedy(a)
 		}
@@ -161,7 +182,7 @@ type played struct {
 	kinds []int
 }
 
-func (sp *SelfPlay) play(kinds []int, cur, start netPair, league []netPair, mem diplomat.ProfileSource, seed int64,
+func (sp *SelfPlay) play(kinds []int, cur, start nets, league []nets, mem diplomat.ProfileSource, seed int64,
 	greedy bool) played {
 	rng := rand.New(rand.NewSource(seed))
 	seats := buildSeats(kinds, cur, start, league, mem, rng, seed, greedy)
@@ -175,19 +196,19 @@ func (sp *SelfPlay) play(kinds []int, cur, start netPair, league []netPair, mem 
 	return played{g, seats, kinds}
 }
 
-// Run plays the training games and updates the trainers in place.
-func (sp *SelfPlay) Run(ctx context.Context, tac, dip *learner.Trainer) error {
+// Run plays the training games and updates every agent's trainers in place.
+func (sp *SelfPlay) Run(ctx context.Context, brains map[string]*Brains) error {
 	sp.defaults()
 	mem := &rolling{}
-	start := netPair{learner.New(learner.TacticsSpec(), 1), learner.New(diplomat.DiplomacySpec(), 1)}
+	start := freshAll()
 	var (
 		leagueMu sync.Mutex
-		league   []netPair
+		league   []nets
 	)
-	leagueNow := func() []netPair {
+	leagueNow := func() []nets {
 		leagueMu.Lock()
 		defer leagueMu.Unlock()
-		return append([]netPair(nil), league...)
+		return append([]nets(nil), league...)
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -199,7 +220,7 @@ func (sp *SelfPlay) Run(ctx context.Context, tac, dip *learner.Trainer) error {
 		defer close(batches)
 		for scheduled := 0; scheduled < sp.Games && ctx.Err() == nil; {
 			n := min(sp.Batch, sp.Games-scheduled)
-			cur := netPair{tac.Snapshot(), dip.Snapshot()}
+			cur := snapshotAll(brains)
 			lg := leagueNow()
 			snap := mem.snapshot()
 			results := make([]played, n)
@@ -239,10 +260,11 @@ func (sp *SelfPlay) Run(ctx context.Context, tac, dip *learner.Trainer) error {
 	rng := rand.New(rand.NewSource(sp.Seed))
 	updates, done := 0, 0
 	for results := range batches {
-		var tg, dg []learner.Game
+		games := map[string][]AgentGames{}
 		for _, p := range results {
-			t, d := LearnGames(p.g, p.seats)
-			tg, dg = append(tg, t), append(dg, d)
+			for agent, ag := range LearnGames(p.g, p.seats) {
+				games[agent] = append(games[agent], ag)
+			}
 			mem.add(history.FromGame(p.g, Seats(p.g)))
 			done++
 			if sp.OnGame != nil {
@@ -252,17 +274,11 @@ func (sp *SelfPlay) Run(ctx context.Context, tac, dip *learner.Trainer) error {
 			}
 		}
 		mem.refresh()
-		var tm, dm learner.Metrics
-		var tn, dn *learner.Net
-		var wg sync.WaitGroup // the two models learn at the same time
-		wg.Add(2)
-		go func() { defer wg.Done(); tm, tn = tac.Learn(tg) }()
-		go func() { defer wg.Done(); dm, dn = dip.Learn(dg) }()
-		wg.Wait()
+		ups := LearnAll(brains, games)
 		updates++
 		if updates%sp.LeagueEvery == 0 {
 			leagueMu.Lock()
-			league = append(league, netPair{tn, dn})
+			league = append(league, snapshotAll(brains))
 			if len(league) > sp.LeagueSize {
 				league = league[1:]
 			}
@@ -270,11 +286,10 @@ func (sp *SelfPlay) Run(ctx context.Context, tac, dip *learner.Trainer) error {
 		}
 		var eval map[string]float64
 		if sp.EvalEvery > 0 && updates%sp.EvalEvery == 0 {
-			eval = sp.Evaluate(ctx, netPair{tn, dn}, start, leagueNow(), mem.snapshot(), rng.Int63())
-			tm.Eval, dm.Eval = eval, eval
+			eval = sp.Evaluate(ctx, snapshotAll(brains), start, leagueNow(), mem.snapshot(), rng.Int63())
 		}
 		if sp.OnUpdate != nil {
-			if err := sp.OnUpdate([]Update{{tm, tn}, {dm, dn}}, eval); err != nil {
+			if err := sp.OnUpdate(ups, eval); err != nil {
 				return err
 			}
 		}
@@ -282,12 +297,14 @@ func (sp *SelfPlay) Run(ctx context.Context, tac, dip *learner.Trainer) error {
 	return ctx.Err()
 }
 
-// Evaluate plays the networks (best choices, no exploration) in half the
-// seats against two fixed opponents and reports their share of wins and
-// score: the untrained networks ("start") and the oldest version in the
-// league ("past", some hundreds of games back). 1/2 is even; above it the
-// current networks are better. It also counts pacts and betrayals.
-func (sp *SelfPlay) Evaluate(ctx context.Context, cur, start netPair, league []netPair, mem diplomat.ProfileSource, seed int64) map[string]float64 {
+// Evaluate plays the agents' current networks (best choices, no
+// exploration) in half the seats against two opponents and reports their
+// share of wins and score: the untrained networks ("start") and a mix of
+// the agents' own earlier versions from the league ("past", each seat a
+// random one of up to 8 past versions, some hundreds to thousands of games
+// back). 1/2 is even; above it the current networks are better. It also
+// counts pacts and betrayals, and each agent's share of wins as current.
+func (sp *SelfPlay) Evaluate(ctx context.Context, cur, start nets, league []nets, mem diplomat.ProfileSource, seed int64) map[string]float64 {
 	sp.defaults()
 	out := map[string]float64{}
 	opps := []struct {
@@ -298,9 +315,10 @@ func (sp *SelfPlay) Evaluate(ctx context.Context, cur, start netPair, league []n
 		opps = append(opps, struct {
 			name string
 			kind int
-		}{"past", seatPast})
+		}{"past", seatLeague})
 	}
 	allGames, breaks, pacts := 0.0, 0.0, 0.0
+	agentWins, agentGames := map[string]float64{}, map[string]float64{}
 	for _, opp := range opps {
 		n := sp.EvalGames
 		res := make([]played, n)
@@ -335,11 +353,14 @@ func (sp *SelfPlay) Evaluate(ctx context.Context, cur, start netPair, league []n
 			games++
 			for s, k := range p.kinds {
 				sc := policy.Score(p.g.Result, s, p.g.Cfg.VictoryOre)
+				name := p.g.Players[s].Name
 				if k == seatCurrent {
 					scoreCur += sc
 					nCur++
+					agentGames[name]++
 					if p.g.Result.Winner == s {
 						wins++
+						agentWins[name]++
 					}
 				} else {
 					scoreOpp += sc
@@ -368,6 +389,9 @@ func (sp *SelfPlay) Evaluate(ctx context.Context, cur, start netPair, league []n
 	if allGames > 0 {
 		out["betrayals_per_game"] = breaks / allGames
 		out["pacts_per_game"] = pacts / allGames
+	}
+	for a, g := range agentGames { // each agent's win rate when playing its current networks
+		out["agent_win/"+a] = agentWins[a] / g
 	}
 	return out
 }
