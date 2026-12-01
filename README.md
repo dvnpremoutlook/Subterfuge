@@ -388,6 +388,14 @@ specialist opportunities: `esc_offer/<kind>` and `esc_go/<kind>`
 (go-or-stay decisions per game and how often it went), `pkg_offered` and
 `pkg_taken`, and `spec_lost_per_sent`.
 
+**Puzzles (evaluation only):** `cmd/tidepuzzle` builds tactical specialist
+puzzles from recorded games (`record`, or `tideworker -record-dir DIR` to
+sample training games), edited variants and constructed stress tests;
+certifies each with the engine's own combat code (every package × every crew
+amount) and verifies accepted plans by playing them forward in the engine;
+and runs the unchanged policy on them to measure whether good plans are
+offered, chosen and executed (`evaluate`). See `docs/PUZZLE-PR-A-REPORT.md`.
+
 **Rolling back by hand:** `go run ./cmd/tideworker -rollback-to 2250` stores
 every agent's networks as they were at that version (weights are kept every
 250 versions) as their latest, then exits; restart the worker to train from

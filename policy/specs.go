@@ -243,7 +243,11 @@ func (b *Policy) escort(t *tactical, src, dest, crew, launch, margin int, only m
 		stay[escortIdx["stay_src_fit"]] = b2f(srcFit)
 		stay[escortIdx["stay_src_threat/50"]] = float64(t.threat[src]) / 50
 		stay[escortIdx["stay_src_home"]] = b2f(src == t.home)
-		if b.pick(HeadEscort, [][]float64{goOpt, stay}) == 0 {
+		went := b.pick(HeadEscort, [][]float64{goOpt, stay}) == 0
+		if b.Trace != nil && b.Trace.Escort != nil {
+			b.Trace.Escort(src, dest, s.ID, s.Kind, launch, went)
+		}
+		if went {
 			b.Stats.EscortWent[s.Kind]++
 			ids = append(ids, s.ID)
 			kinds[s.Kind]++
@@ -528,4 +532,16 @@ func (b *Policy) place(o *engine.Orders, t *tactical, ids []int, avail map[int]i
 			}
 		}
 	}
+}
+
+// Trace receives a learned policy's choices as it makes them (evaluation).
+type Trace struct {
+	// Attack gets each attack decision's candidates (the last is "no
+	// attack") and the index chosen.
+	Attack func(cands []Candidate, chosen int)
+	// Escort gets each go-or-stay decision: the launch's source and
+	// destination, the specialist, the launch kind (0 attack on a player
+	// port, 1 on a dormant port, 2 reinforcement, 3 relocation) and whether
+	// it went.
+	Escort func(src, dest, specID int, kind string, launch int, went bool)
 }
