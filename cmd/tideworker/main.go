@@ -20,6 +20,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"runtime/pprof"
 	"strconv"
@@ -58,6 +59,8 @@ func main() {
 	benchAnchor := flag.Int("bench-anchor", 0, "also benchmark each finished training run against this version (0 = only against the run's start)")
 	exportAnalysis := flag.String("export-analysis", "", "write jobs, checks, benchmarks and sampled model metrics (no weights) to this .json.gz file for analysis, then exit")
 	cpuProfile := flag.String("cpuprofile", "", "write a CPU profile of this worker to this file (inspect with: go tool pprof -top FILE)")
+	recordDir := flag.String("record-dir", "", "write the orders of sampled training games here (job-N.jsonl), for tidepuzzle; off when empty")
+	recordEvery := flag.Int("record-every", 64, "with -record-dir: record one training game in this many (it changes nothing in the game)")
 	pin := flag.String("pin", "", `keep every agent's networks at this version ("latest" or a number) forever, then exit`)
 	crossplay := flag.String("crossplay", "", `benchmark every pair of these lineups and print a win-share and behaviour table, then exit (e.g. "1500,4295,9000,latest")`)
 	personaA := flag.String("bench-persona-a", "", "with -bench: every agent on side A uses this persona's hint (loyal, opportunist, paranoid, strategist)")
@@ -205,6 +208,7 @@ func main() {
 	nets.playTemp = *playTemp
 	nets.learn, nets.trainParallel = *learn, *trainParallel
 	nets.benchPairs, nets.benchAnchor = *benchPairs, *benchAnchor
+	nets.recordDir, nets.recordEvery = *recordDir, *recordEvery
 	if *experiment != "" {
 		if err := runExperiment(ctx, s, *name, nets, *experiment, *expFrom, *expGames, *expSeeds, *expAnchors); err != nil {
 			log.Fatal(err)
@@ -300,6 +304,8 @@ type trainers struct {
 	playTemp      float64
 	trainParallel int
 	benchPairs    int // paired games benchmarked at the end of a run (0 = none)
+	recordDir     string
+	recordEvery   int
 	benchAnchor   int // also benchmark against this version (0 = none)
 }
 
@@ -377,6 +383,25 @@ func train(ctx context.Context, s *pgstore.Store, j *pgstore.Job, nets trainers)
 		log.Printf("job %d: %s stays in the league", j.ID, label)
 	}
 	sp.FixedShare = t.LeagueFixedShare
+	if nets.recordDir != "" && nets.recordEvery > 0 { // sampled games for tidepuzzle
+		if err := os.MkdirAll(nets.recordDir, 0o755); err != nil {
+			return err
+		}
+		rf, err := os.OpenFile(filepath.Join(nets.recordDir, fmt.Sprintf("job-%d.jsonl", j.ID)), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+		if err != nil {
+			return err
+		}
+		defer rf.Close()
+		sp.RecordEvery = nets.recordEvery
+		sp.OnRecord = func(r arena.GameRecord) error {
+			b, err := json.Marshal(r)
+			if err != nil {
+				return err
+			}
+			_, err = rf.Write(append(b, '\n'))
+			return err
+		}
+	}
 	runStart := arena.LineupFrom(nets.agents)
 	startV := nets.agents["agent-1"].Tactics.Snapshot().Version
 	if sv := s.JobStartVersion(ctx, j.ID); sv == 0 {
@@ -610,54 +635,9 @@ func runBench(ctx context.Context, s *pgstore.Store, jobID int64, a, b arena.Lin
 	return r
 }
 
-// loadLineup loads every agent's networks: "latest", "fresh", or as they
-// were at a version (the nearest kept weights at or before it).
+// loadLineup loads every agent's networks ("latest", "fresh" or a version).
 func loadLineup(ctx context.Context, s *pgstore.Store, which string) (arena.Lineup, string, error) {
-	if which == "fresh" {
-		return arena.FreshLineup(), "untrained", nil
-	}
-	v := 0
-	if which != "latest" {
-		n, err := strconv.Atoi(which)
-		if err != nil || n <= 0 {
-			return arena.Lineup{}, "", fmt.Errorf("%q: want latest, fresh or a version", which)
-		}
-		v = n
-	}
-	tac, dip := map[string]*learner.Net{}, map[string]*learner.Net{}
-	got := 0
-	for _, a := range arena.AgentNames() {
-		for i, spec := range []learner.Spec{learner.TacticsSpec().ForAgent(a), diplomat.DiplomacySpec().ForAgent(a)} {
-			var n *learner.Net
-			var err error
-			if v == 0 {
-				n, err = s.LatestNet(ctx, spec.Model)
-			} else {
-				n, err = s.NetAt(ctx, spec.Model, v)
-			}
-			if err != nil {
-				return arena.Lineup{}, "", err
-			}
-			if n == nil {
-				return arena.Lineup{}, "", fmt.Errorf("%s: no weights at or before %s", spec.Model, which)
-			}
-			if a == "agent-1" && i == 0 {
-				got = n.Version
-			}
-			if up, ok := spec.Upgrade(n, 1); ok {
-				n = up
-			}
-			if err := n.Validate(spec); err != nil {
-				return arena.Lineup{}, "", err
-			}
-			if i == 0 {
-				tac[a] = n
-			} else {
-				dip[a] = n
-			}
-		}
-	}
-	return arena.LineupOf(tac, dip), fmt.Sprintf("v%d", got), nil
+	return s.LoadLineup(ctx, which)
 }
 
 // benchCmd runs "A:B" (tideworker -bench).

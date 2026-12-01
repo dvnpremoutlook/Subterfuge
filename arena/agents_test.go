@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -220,5 +221,46 @@ func TestGuardNeedsConfirmation(t *testing.T) {
 		}}
 	if err := sp.Run(context.Background(), brains); err != nil || cleared == 0 {
 		t.Fatalf("err %v, cleared %d", err, cleared)
+	}
+}
+
+// Recording a training game changes nothing in it, and the record rebuilds
+// the game exactly (same final state).
+func TestRecordAndRebuild(t *testing.T) {
+	cfg := engine.DefaultConfig()
+	cfg.MaxHours = 120
+	run := func(every int) ([]GameRecord, []float64) {
+		var recs []GameRecord
+		var hours []float64
+		sp := &SelfPlay{Games: 8, Batch: 8, Parallel: 4, Seed: 21, Cfg: cfg, RecordEvery: every,
+			OnRecord: func(r GameRecord) error { recs = append(recs, r); return nil },
+			OnUpdate: func(u []Update, _ map[string]float64) error {
+				for _, x := range u[0].Metrics.Rewards {
+					hours = append(hours, x)
+				}
+				return nil
+			}}
+		if err := sp.Run(context.Background(), trainers()); err != nil {
+			t.Fatal(err)
+		}
+		return recs, hours
+	}
+	recs, withRec := run(3)
+	_, without := run(0)
+	if !reflect.DeepEqual(withRec, without) {
+		t.Fatal("recording changed the games")
+	}
+	if len(recs) != 3 || len(recs[0].Orders) == 0 {
+		t.Fatalf("%d records", len(recs))
+	}
+	for _, r := range recs {
+		g := r.Rebuild(r.Hours + 1)
+		if g.StateHash() != r.Final {
+			t.Fatalf("rebuild differs (seed %d)", r.Seed)
+		}
+		// stops at the first tick at or after hour 40, before anyone acts there
+		if a, b := r.Rebuild(40), r.Rebuild(40); a.StateHash() != b.StateHash() || a.T < 40 || a.T >= 40+cfg.TickH {
+			t.Fatal("mid-game rebuild not reproducible")
+		}
 	}
 }

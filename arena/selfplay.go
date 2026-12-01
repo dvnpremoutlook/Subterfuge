@@ -65,6 +65,11 @@ type SelfPlay struct {
 	// that play their hint, by seat kind
 	persona map[int]string
 	hints   map[int]map[int]map[int]int // seat kind → model (0 tactics, 1 diplomacy) → head → heuristic feature
+	// RecordEvery > 0 records the orders of every RecordEvery-th training
+	// game (it changes nothing in the game) and hands it to OnRecord, so
+	// its positions can be rebuilt exactly later (cmd/tidepuzzle).
+	RecordEvery int
+	OnRecord    func(GameRecord) error
 	// Start, when set, is the lineup the run started from (a resumed run);
 	// checks, the guard and benchmarks measure against it. Default: the
 	// networks as Run begins.
@@ -398,7 +403,7 @@ type played struct {
 }
 
 func (sp *SelfPlay) play(kinds []int, cur, start, first nets, league []nets, mem diplomat.ProfileSource, seed int64,
-	greedy bool) played {
+	greedy bool, record ...bool) played {
 	rng := rand.New(rand.NewSource(seed))
 	seats := sp.buildSeats(kinds, cur, start, first, league, mem, rng, seed, greedy)
 	var cfg *engine.Config
@@ -407,6 +412,7 @@ func (sp *SelfPlay) play(kinds []int, cur, start, first nets, league []nets, mem
 		cfg = &c
 	}
 	g := engine.New(seats, seed, cfg, AgentNames()[:len(kinds)])
+	g.RecordOrders = len(record) > 0 && record[0] // only logs orders; changes nothing in the game
 	g.Run()
 	return played{g, seats, kinds}
 }
@@ -467,7 +473,8 @@ func (sp *SelfPlay) Run(ctx context.Context, brains map[string]*Brains) error {
 								}
 							}
 						}
-						results[i] = sp.play(kinds, cur, start, first, lg, snap, seed, false)
+						rec := sp.RecordEvery > 0 && (scheduled+i)%sp.RecordEvery == 0
+						results[i] = sp.play(kinds, cur, start, first, lg, snap, seed, false, rec)
 					}
 				}()
 			}
@@ -494,6 +501,11 @@ func (sp *SelfPlay) Run(ctx context.Context, brains map[string]*Brains) error {
 				games[agent] = append(games[agent], ag)
 			}
 			mem.add(history.FromGame(p.g, Seats(p.g)))
+			if p.g.RecordOrders && sp.OnRecord != nil {
+				if err := sp.OnRecord(RecordOf(p.g)); err != nil {
+					return err
+				}
+			}
 			done++
 			if sp.OnGame != nil {
 				if err := sp.OnGame(done); err != nil {

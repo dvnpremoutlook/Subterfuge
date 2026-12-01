@@ -92,6 +92,10 @@ type Policy struct {
 	// Learner, when set, makes the attack, rig and hire choices (and
 	// replaces Chooser). Partners marked Betray become attackable.
 	Learner Learner
+	// Trace, when set, is told every attack decision's offered candidates
+	// and choice, and every go-or-stay decision, for evaluation tools
+	// (cmd/tidepuzzle). It never changes a choice; nil in play.
+	Trace *Trace
 
 	lastObs  *engine.Observation
 	me       int
@@ -440,6 +444,9 @@ func (b *Policy) choose(obs *engine.Observation, o *engine.Orders, targets []tar
 			i = b.Chooser(obs, cands)
 		}
 		heurLeft--
+		if b.Trace != nil && b.Trace.Attack != nil {
+			b.Trace.Attack(cands, i)
+		}
 		if i < 0 || i >= len(cands)-1 {
 			return
 		}

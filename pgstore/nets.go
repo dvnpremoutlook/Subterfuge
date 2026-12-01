@@ -1,11 +1,16 @@
 package pgstore
 
 import (
+	"fmt"
+	"strconv"
+
 	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"tidebound/arena"
+	"tidebound/diplomat"
 
 	"github.com/jackc/pgx/v5"
 
@@ -216,4 +221,54 @@ func (s *Store) AnalysisExport(ctx context.Context, w io.Writer) error {
 		return err
 	}
 	return zw.Close()
+}
+
+// LoadLineup loads every agent's networks: "latest", "fresh", or as they
+// were at a version (the nearest kept weights at or before it).
+func (s *Store) LoadLineup(ctx context.Context, which string) (arena.Lineup, string, error) {
+	if which == "fresh" {
+		return arena.FreshLineup(), "untrained", nil
+	}
+	v := 0
+	if which != "latest" {
+		n, err := strconv.Atoi(which)
+		if err != nil || n <= 0 {
+			return arena.Lineup{}, "", fmt.Errorf("%q: want latest, fresh or a version", which)
+		}
+		v = n
+	}
+	tac, dip := map[string]*learner.Net{}, map[string]*learner.Net{}
+	got := 0
+	for _, a := range arena.AgentNames() {
+		for i, spec := range []learner.Spec{learner.TacticsSpec().ForAgent(a), diplomat.DiplomacySpec().ForAgent(a)} {
+			var n *learner.Net
+			var err error
+			if v == 0 {
+				n, err = s.LatestNet(ctx, spec.Model)
+			} else {
+				n, err = s.NetAt(ctx, spec.Model, v)
+			}
+			if err != nil {
+				return arena.Lineup{}, "", err
+			}
+			if n == nil {
+				return arena.Lineup{}, "", fmt.Errorf("%s: no weights at or before %s", spec.Model, which)
+			}
+			if a == "agent-1" && i == 0 {
+				got = n.Version
+			}
+			if up, ok := spec.Upgrade(n, 1); ok {
+				n = up
+			}
+			if err := n.Validate(spec); err != nil {
+				return arena.Lineup{}, "", err
+			}
+			if i == 0 {
+				tac[a] = n
+			} else {
+				dip[a] = n
+			}
+		}
+	}
+	return arena.LineupOf(tac, dip), fmt.Sprintf("v%d", got), nil
 }
