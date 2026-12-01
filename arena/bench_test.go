@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"tidebound/engine"
+	"tidebound/learner"
 )
 
 // A lineup against itself is even: paired games swap seats, so every
@@ -48,5 +49,19 @@ func TestClusteredShare(t *testing.T) {
 	_, wlo, whi := wilson(50, 100)
 	if p != 0.5 || hi-lo <= whi-wlo {
 		t.Fatalf("clustered %v [%v,%v] should be wider than wilson [%v,%v]", p, lo, hi, wlo, whi)
+	}
+}
+
+// Into puts a lineup's networks back as every agent's next version.
+func TestLineupInto(t *testing.T) {
+	brains := NewAgentBrains(learner.Config{})
+	start := LineupFrom(brains)
+	before := brains["agent-2"].Diplomacy.Snapshot()
+	before.Heads[0].Lin[0] = 42 // pretend training moved it
+	brains["agent-2"].Diplomacy.Restore(before)
+	start.Into(brains)
+	after := brains["agent-2"].Diplomacy.Snapshot()
+	if after.Heads[0].Lin[0] == 42 || after.Version != 2 {
+		t.Fatalf("lin %v version %d", after.Heads[0].Lin[0], after.Version)
 	}
 }

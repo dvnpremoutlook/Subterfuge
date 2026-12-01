@@ -59,6 +59,11 @@ func main() {
 	exportAnalysis := flag.String("export-analysis", "", "write jobs, checks, benchmarks and sampled model metrics (no weights) to this .json.gz file for analysis, then exit")
 	cpuProfile := flag.String("cpuprofile", "", "write a CPU profile of this worker to this file (inspect with: go tool pprof -top FILE)")
 	pin := flag.String("pin", "", `keep every agent's networks at this version ("latest" or a number) forever, then exit`)
+	experiment := flag.String("experiment", "", `run a controlled training experiment and exit, e.g. "batch=32,96": one training run per value (and seed) from the same networks, benchmarked against anchors and each other`)
+	expFrom := flag.String("exp-from", "latest", "networks every arm of the experiment starts from (latest or a version; pinned)")
+	expGames := flag.Int("exp-games", 48000, "training games per experiment arm")
+	expSeeds := flag.Int("exp-seeds", 1, "independent training seeds per arm")
+	expAnchors := flag.String("exp-anchors", "", `comma-separated fixed opponents each arm's result is benchmarked against (versions or "fresh"), besides its start`)
 	rollbackTo := flag.Int("rollback-to", 0, "store every agent's networks as they were at this version (or the nearest kept one before it) as their latest versions and exit")
 	flag.Parse()
 
@@ -175,6 +180,12 @@ func main() {
 	nets.playTemp = *playTemp
 	nets.learn, nets.trainParallel = *learn, *trainParallel
 	nets.benchPairs, nets.benchAnchor = *benchPairs, *benchAnchor
+	if *experiment != "" {
+		if err := runExperiment(ctx, s, *name, nets, *experiment, *expFrom, *expGames, *expSeeds, *expAnchors); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	mkLLM := func(persona string) *diplomat.LLM {
 		l := diplomat.NewLLM(persona)
 		if *llmURL != "" {
@@ -549,7 +560,7 @@ func envOr(k, def string) string {
 
 // runBench plays and stores a benchmark of a against b.
 func runBench(ctx context.Context, s *pgstore.Store, jobID int64, a, b arena.Lineup, la, lb string, pairs int,
-	seed int64, parallel int, cfg *engine.Config) {
+	seed int64, parallel int, cfg *engine.Config) arena.BenchResult {
 	start := time.Now()
 	r := arena.Benchmark(ctx, a, b, pairs, seed, parallel, cfg)
 	log.Printf("benchmark %s vs %s: %d games, won %d-%d (%.0f%%, 95%% %.0f-%.0f%%), place reward %+.2f (%+.2f..%+.2f), ore %.0f vs %.0f, in %v",
@@ -558,6 +569,7 @@ func runBench(ctx context.Context, s *pgstore.Store, jobID int64, a, b arena.Lin
 	if err := s.SaveBenchmark(ctx, jobID, la, lb, r.Games, r); err != nil {
 		log.Printf("benchmark: %v", err)
 	}
+	return r
 }
 
 // loadLineup loads every agent's networks: "latest", "fresh", or as they

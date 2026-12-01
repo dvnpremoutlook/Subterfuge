@@ -118,8 +118,13 @@ type Metrics struct {
 	KL        float64            `json:"kl"`         // mean KL(old || new) after the update
 	ValueLoss float64            `json:"value_loss"` // weighted squared error of the value estimates
 	ClipFrac  float64            `json:"clip_frac"`  // share of steps whose ratio hit the clip
-	Rewards   []float64          `json:"rewards,omitempty"`
-	Eval      map[string]float64 `json:"eval,omitempty"` // set by the self-play loop
+	// AdvStd is the spread of the advantages this update learned from;
+	// ExplainedVar is the share of the outcomes' variance the value heads
+	// predicted before the update (1 = perfect, 0 = no better than the mean).
+	AdvStd       float64            `json:"adv_std"`
+	ExplainedVar float64            `json:"explained_var"`
+	Rewards      []float64          `json:"rewards,omitempty"`
+	Eval         map[string]float64 `json:"eval,omitempty"` // set by the self-play loop
 }
 
 type sample struct {
@@ -200,10 +205,20 @@ func (t *Trainer) Learn(games []Game) (Metrics, *Net) {
 		met.Heuristic[name] /= float64(k)
 	}
 	H := len(n.Heads)
+	var advs, zs, errs []float64
 	for i := range samples {
 		s := &samples[i]
 		v, _ := n.Values[s.st.Head].forward(meanOption(s.st.Options))
 		s.adv = math.Max(-3, math.Min(3, s.z-v))
+		advs, zs, errs = append(advs, s.adv), append(zs, s.z), append(errs, s.z-v)
+	}
+	if len(samples) > 1 {
+		_, met.AdvStd = meanStd(advs)
+		_, zsd := meanStd(zs)
+		_, esd := meanStd(errs)
+		if zsd > 0 {
+			met.ExplainedVar = 1 - esd*esd/(zsd*zsd)
+		}
 	}
 	for epoch := 0; epoch < t.Cfg.Epochs; epoch++ {
 		type part struct {

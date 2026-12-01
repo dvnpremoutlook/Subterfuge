@@ -197,3 +197,14 @@ func wilson(k, n int) (p, lo, hi float64) {
 	h := z * math.Sqrt(p*(1-p)/nn+z*z/(4*nn*nn)) / (1 + z*z/nn)
 	return p, c - h, c + h
 }
+
+// Into makes l every agent's live networks (each as its trainer's next
+// version; the optimizers restart).
+func (l Lineup) Into(brains map[string]*Brains) {
+	for a, b := range brains {
+		if p, ok := l.n[a]; ok {
+			b.Tactics.Restore(p.tac)
+			b.Diplomacy.Restore(p.dip)
+		}
+	}
+}

@@ -375,3 +375,10 @@ func (s *Store) JobGamesDone(ctx context.Context, id int64) int {
 	_ = s.Pool.QueryRow(ctx, `SELECT games_done FROM jobs WHERE id = $1`, id).Scan(&n)
 	return n
 }
+
+// StartJob marks a job running on worker (for jobs a worker runs itself,
+// such as an experiment's arms, instead of claiming them from the queue).
+func (s *Store) StartJob(ctx context.Context, id int64, worker string) error {
+	_, err := s.Pool.Exec(ctx, `UPDATE jobs SET status = 'running', worker = $2, started_at = now() WHERE id = $1`, id, worker)
+	return err
+}

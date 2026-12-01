@@ -349,6 +349,19 @@ from). **Resume** queues it to continue from its games done;
 **Stop** ends it for good. A resumed training run measures its checks, guard
 and end-of-run benchmark from where it resumed.
 
+**Pinning:** `tideworker -pin latest` (or `-pin 9000`) keeps those networks'
+weights forever; every training run pins the weights it starts from.
+**Analysis export:** `tideworker -export-analysis analysis.json.gz` writes
+jobs, checks, benchmarks and sampled metrics (a few MB, no weights).
+
+**Experiments:** `tideworker -experiment batch=32,96 -exp-from 11073
+-exp-games 48000 -exp-anchors 9000` trains one arm per setting (and per
+`-exp-seeds`) for the same number of games from the same pinned networks,
+then benchmarks each arm against the start, the anchors and the other arms,
+and prints a summary (games per hour and win shares with 95% intervals).
+Each arm is a normal training job on the Learning page; their final
+networks are pinned, and the last arm's are left as the latest.
+
 **Rolling back by hand:** `go run ./cmd/tideworker -rollback-to 2250` stores
 every agent's networks as they were at that version (weights are kept every
 250 versions) as their latest, then exits; restart the worker to train from

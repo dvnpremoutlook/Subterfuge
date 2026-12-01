@@ -53,8 +53,8 @@ type SelfPlay struct {
 	// checks, the guard and benchmarks measure against it. Default: the
 	// networks as Run begins.
 	Start *Lineup
-	Seed        int64
-	Cfg         *engine.Config // nil = default rules
+	Seed  int64
+	Cfg   *engine.Config // nil = default rules
 
 	// OnUpdate is called after each update (every agent's models, with the
 	// evaluation when one ran); OnGame after each training game. Errors stop
