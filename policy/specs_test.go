@@ -169,3 +169,72 @@ func TestContextHire(t *testing.T) {
 		t.Fatalf("under attack: hired %q", got)
 	}
 }
+
+// reserveLearner takes an attack that commits the reserve whenever one is
+// offered (else the hint), and checks every such option.
+type reserveLearner struct {
+	hintLearner
+	t       *testing.T
+	offered int
+}
+
+func (r *reserveLearner) Pick(head Head, opts [][]float64) int {
+	if head == HeadAttack {
+		for i, o := range opts {
+			if o[fReserve] > 0 {
+				r.offered++
+				if o[11] != 0 {
+					r.t.Fatal("the hint marked an attack that commits the reserve")
+				}
+				return i
+			}
+		}
+	}
+	return r.hintLearner.Pick(head, opts)
+}
+
+// Attacks that commit the reserve are offered only to learned tactics, are
+// never the hint, and launch; with NoReserve none are offered. A player that
+// always takes its hint plays the same game either way.
+func TestReserveAttacks(t *testing.T) {
+	play := func(seed int64, mk func() Learner, noRes bool) (*engine.Game, []*Policy) {
+		var pols []*Policy
+		var seats []engine.Bot
+		for i := 0; i < 4; i++ {
+			p := New(DefaultGenome())
+			p.Learner, p.NoReserve = mk(), noRes
+			pols = append(pols, p)
+			seats = append(seats, p)
+		}
+		seats = append(seats, bots.NewGreedy(), bots.NewAggro())
+		g := engine.New(seats, seed, nil, nil)
+		g.Run()
+		return g, pols
+	}
+	offered, launched := 0, 0
+	for seed := int64(1); seed <= 4; seed++ {
+		_, pols := play(seed, func() Learner { return &reserveLearner{t: t} }, false)
+		for _, p := range pols {
+			offered += p.Stats.ReserveOffered
+			launched += p.Stats.ReserveAttacks
+			if p.Stats.ReserveAttacks > p.Stats.ReserveOffered {
+				t.Fatal("more reserve attacks than offers")
+			}
+		}
+		_, pols = play(seed, func() Learner { return &reserveLearner{t: t} }, true)
+		for _, p := range pols {
+			if p.Stats.ReserveOffered != 0 {
+				t.Fatal("NoReserve offered a reserve attack")
+			}
+		}
+		a, _ := play(seed, func() Learner { return &hintLearner{} }, false)
+		b, _ := play(seed, func() Learner { return &hintLearner{} }, true)
+		if !reflect.DeepEqual(a.Result, b.Result) {
+			t.Fatalf("seed %d: the hint plays differently with reserve options", seed)
+		}
+	}
+	if offered == 0 || launched == 0 {
+		t.Fatalf("reserve attacks: %d offered, %d launched", offered, launched)
+	}
+	t.Logf("reserve attacks: %d offered, %d launched in 4 games", offered, launched)
+}

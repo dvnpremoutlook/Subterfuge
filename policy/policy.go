@@ -40,6 +40,8 @@ type Stats struct {
 	Placements       int            `json:"placements,omitempty"`         // specialists moved between my ports by the place head
 	PackageAttacks   int            `json:"package_attacks,omitempty"`    // attacks planned around a specialist package
 	PackagesOffered  int            `json:"packages_offered,omitempty"`   // package attacks the attack head was offered
+	ReserveOffered   int            `json:"reserve_offered,omitempty"`    // attacks offered that take crew from the reserve
+	ReserveAttacks   int            `json:"reserve_attacks,omitempty"`    // of which launched
 	EscortOffered    map[string]int `json:"escort_offered,omitempty"`     // go-or-stay decisions, by specialist kind
 	EscortWent       map[string]int `json:"escort_went,omitempty"`        // of which it went
 	Hires            map[string]int `json:"hires,omitempty"`              // hires by kind
@@ -50,8 +52,9 @@ type Candidate struct {
 	Port     int       `json:"port"`
 	Src      int       `json:"src"`
 	Need     int       `json:"need"`
-	Specs    []int     `json:"specs,omitempty"` // a specialist package going with the crew
-	Score    float64   `json:"score"`           // heuristic, lower is better
+	Specs    []int     `json:"specs,omitempty"`   // a specialist package going with the crew
+	Reserve  int       `json:"reserve,omitempty"` // crew taken from the source's reserve
+	Score    float64   `json:"score"`             // heuristic, lower is better
 	Features []float64 `json:"features"`
 }
 
@@ -66,11 +69,31 @@ const NumFeatures = 20
 // source), "pkg_specs/3" (how many), "pkg_saved/50" (crew the package saves
 // against attacking with crew alone), "def_specs/3" (specialists seen
 // defending the target).
-var AttackFeatureNames = append(append([]string(nil), FeatureNames...), "pkg", "pkg_specs/3", "pkg_saved/50", "def_specs/3")
+//
+// Then "reserve/8": crew this attack takes from the reserve the policy
+// otherwise keeps at its source (0 for ordinary attacks; such attacks are
+// offered only when no source can make the attack without it), and
+// "def_hidden": the target is another player's port whose specialists I
+// can't see (no signalman), so "def_specs/3" says nothing about it.
+var AttackFeatureNames = append(append([]string(nil), AttackFeatureNamesV2...), "reserve/8", "def_hidden")
+
+// AttackFeatureNamesV2 are the attack features of tactics revisions 2 and 3
+// (before reserve attacks and hidden defenders).
+var AttackFeatureNamesV2 = append(append([]string(nil), FeatureNames...), "pkg", "pkg_specs/3", "pkg_saved/50", "def_specs/3")
 
 // AttackFeatureNamesV1 are the attack features before specialist packages
 // (tactics revisions 0 and 1).
 var AttackFeatureNamesV1 = FeatureNames
+
+// Indices of the attack features after FeatureNames.
+const (
+	fPkg = NumFeatures + iota
+	fPkgSpecs
+	fPkgSaved
+	fDefSpecs
+	fReserve
+	fDefHidden
+)
 
 // FeatureNames documents Candidate.Features, in order. Relation features
 // (partner..betray) describe the target port's owner (0 for dormant ports).
@@ -96,6 +119,9 @@ type Policy struct {
 	// and choice, and every go-or-stay decision, for evaluation tools
 	// (cmd/tidepuzzle). It never changes a choice; nil in play.
 	Trace *Trace
+	// NoReserve: never offer attacks that commit the reserve (the attack
+	// options of tactics revisions before 4), for benchmarks.
+	NoReserve bool
 
 	lastObs  *engine.Observation
 	me       int
@@ -225,6 +251,7 @@ func (b *Policy) Act(obs *engine.Observation, o *engine.Orders) {
 			leader, leadOre = pl.ID, pl.Ore
 		}
 	}
+	seesSpecs := signalled(obs)
 	var targets []target
 	for _, p := range obs.Ports {
 		if p.Owner == me {
@@ -273,7 +300,9 @@ func (b *Policy) Act(obs *engine.Observation, o *engine.Orders) {
 			if p.Kind == engine.Shipyard {
 				t.defCrew += int(6*(d/obs.ShipSpeed)/8) + 6
 			}
+			t.defCrew += inbound(obs, p, obs.TravelH(near, p.ID))
 			t.sized, t.defKinds, t.shieldOn, t.shield = true, defenders(p), p.ShieldOn, p.Shield
+			t.hidden = !seesSpecs
 			need = engine.CrewToTake(nil, t.defCrew, t.defKinds, t.shieldOn, t.shield, maxCrewSearch) + int(G.Margin)
 		}
 		score := float64(need) * (d + G.DistBias)
@@ -347,7 +376,50 @@ type target struct {
 	defKinds []string
 	shieldOn bool
 	shield   float64
+	hidden   bool // its specialists can't be seen
 }
+
+// inbound is the crew of visible ships reinforcing player port p (its
+// owner's, or gifts) that arrive within h hours, before an attack sent now.
+func inbound(obs *engine.Observation, p engine.PortView, h float64) int {
+	n := 0
+	for _, s := range obs.Ships {
+		if s.TargetPort == p.ID && s.ETA >= 0 && s.ETA <= h && (s.Owner == p.Owner || s.Gift) {
+			n += s.Crew
+		}
+	}
+	return n
+}
+
+// signalled says whether I have a signalman, which shows the specialists at
+// other players' visible ports (R-SPEC-SIGNALMAN). Without one they are hidden.
+func signalled(obs *engine.Observation) bool {
+	for _, p := range obs.Ports {
+		if p.Owner != obs.Me {
+			continue
+		}
+		for _, s := range p.Specs {
+			if s.Owner == obs.Me && s.Kind == engine.SpSignalman {
+				return true
+			}
+		}
+	}
+	for _, sh := range obs.Ships {
+		if sh.Owner != obs.Me {
+			continue
+		}
+		for _, s := range sh.Specs {
+			if s.Owner == obs.Me && s.Kind == engine.SpSignalman {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// maxReserveOptions bounds the attacks that commit the reserve offered
+// per pick (after the ordinary options).
+const maxReserveOptions = 3
 
 // maxCrewSearch bounds the crew a fight prediction searches over.
 const maxCrewSearch = 400
@@ -386,6 +458,34 @@ func (b *Policy) choose(obs *engine.Observation, o *engine.Orders, targets []tar
 	}
 	for picks := 0; picks < k; picks++ {
 		var cands []Candidate
+		crewCand := func(t target, src, fromReserve int) Candidate {
+			p := obs.Ports[t.id]
+			f := make([]float64, nf)
+			f[0] = 1
+			f[1] = float64(t.need) / 50
+			f[2] = obs.TravelH(src, t.id) / 24
+			f[3] = b2f(p.Owner == engine.None)
+			f[4] = b2f(p.Kind == engine.Rig)
+			f[5] = b2f(p.Kind == engine.Reactor)
+			f[6] = b2f(p.Owner != engine.None && p.Owner == leader)
+			if p.Owner != engine.None {
+				f[7] = obs.Players[p.Owner].Ore / vic
+				if r, ok := b.Intents.Relations[p.Owner]; ok {
+					f[12], f[13], f[14], f[15], f[16] = b2f(r.Partner), r.Trust, r.Fear, r.Hostility, b2f(r.Betray)
+				}
+				f[17] = math.Min(3, float64(obs.Players[p.Owner].Ports)/float64(myPorts))
+			}
+			f[8] = myOre / vic
+			f[9] = float64(len(cands)) / float64(k)
+			f[10] = float64(avail[src]-reserve-t.need) / 50
+			f[11] = b2f(len(cands) == 0 && heurLeft > 0 && fromReserve == 0)
+			f[18] = obs.T / b.maxH()
+			if b.Learner != nil {
+				f[fReserve] = float64(fromReserve) / 8
+				f[fDefHidden] = b2f(t.hidden)
+			}
+			return Candidate{Port: t.id, Src: src, Need: t.need, Score: t.score, Features: f, Reserve: fromReserve}
+		}
 		for _, t := range targets {
 			if len(cands) >= k {
 				break
@@ -394,40 +494,53 @@ func (b *Policy) choose(obs *engine.Observation, o *engine.Orders, targets []tar
 				continue
 			}
 			for _, src := range byDist(t.id) {
-				if avail[src]-reserve < t.need {
-					continue
+				if avail[src]-reserve >= t.need {
+					cands = append(cands, crewCand(t, src, 0))
+					break
 				}
-				p := obs.Ports[t.id]
-				f := make([]float64, nf)
-				f[0] = 1
-				f[1] = float64(t.need) / 50
-				f[2] = obs.TravelH(src, t.id) / 24
-				f[3] = b2f(p.Owner == engine.None)
-				f[4] = b2f(p.Kind == engine.Rig)
-				f[5] = b2f(p.Kind == engine.Reactor)
-				f[6] = b2f(p.Owner != engine.None && p.Owner == leader)
-				if p.Owner != engine.None {
-					f[7] = obs.Players[p.Owner].Ore / vic
-					if r, ok := b.Intents.Relations[p.Owner]; ok {
-						f[12], f[13], f[14], f[15], f[16] = b2f(r.Partner), r.Trust, r.Fear, r.Hostility, b2f(r.Betray)
-					}
-					f[17] = math.Min(3, float64(obs.Players[p.Owner].Ports)/float64(myPorts))
-				}
-				f[8] = myOre / vic
-				f[9] = float64(len(cands)) / float64(k)
-				f[10] = float64(avail[src]-reserve-t.need) / 50
-				f[11] = b2f(len(cands) == 0 && heurLeft > 0)
-				f[18] = obs.T / b.maxH()
-				cands = append(cands, Candidate{Port: t.id, Src: src, Need: t.need, Score: t.score, Features: f})
-				break
 			}
 		}
 		if b.Learner != nil && b.tac != nil {
-			b.packages(obs, targets, committed, avail, reserve, &cands, heurLeft > 0)
+			b.packages(obs, targets, committed, avail, reserve, &cands, heurLeft > 0, false)
+		}
+		if b.Learner != nil && !b.NoReserve {
+			// then, as extra options, attacks no source can make while
+			// keeping its reserve, from the nearest source that can by
+			// committing some of it (never crew held back for promised
+			// gifts): specialist packages first, then crew alone
+			n := len(cands)
+			if b.tac != nil {
+				b.packages(obs, targets, committed, avail, reserve, &cands, false, true)
+			}
+			offered := map[int]bool{}
+			for _, c := range cands {
+				offered[c.Port] = true
+			}
+			for _, t := range targets {
+				if len(cands)-n >= maxReserveOptions {
+					break
+				}
+				if committed[t.id] || offered[t.id] {
+					continue
+				}
+				for _, src := range byDist(t.id) {
+					if avail[src]-b.Intents.Hold >= t.need {
+						cands = append(cands, crewCand(t, src, t.need-(avail[src]-reserve)))
+						break
+					}
+				}
+			}
+			b.Stats.ReserveOffered += len(cands) - n
 		}
 		noop := make([]float64, nf)
 		noop[0], noop[NumFeatures-1] = 1, 1
-		noop[11] = b2f(len(cands) == 0 || heurLeft <= 0)
+		ordinary := 0 // options that keep the reserve
+		for _, c := range cands {
+			if c.Reserve == 0 {
+				ordinary++
+			}
+		}
+		noop[11] = b2f(ordinary == 0 || heurLeft <= 0) // as before reserve options existed
 		noop[8], noop[18] = myOre/vic, obs.T/b.maxH()
 		cands = append(cands, Candidate{Port: -1, Src: -1, Features: noop})
 		if len(cands) == 1 {
@@ -462,6 +575,9 @@ func (b *Policy) choose(obs *engine.Observation, o *engine.Orders, targets []tar
 			id = b.launchWith(o, b.tac, c.Src, c.Port, c.Need, kind, margin, c.Specs)
 			if id != 0 && len(c.Specs) > 0 {
 				b.Stats.PackageAttacks++
+			}
+			if id != 0 && c.Reserve > 0 {
+				b.Stats.ReserveAttacks++
 			}
 		} else {
 			id = o.Launch(c.Src, c.Port, c.Need, nil, false)

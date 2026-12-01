@@ -73,13 +73,22 @@ func valueInput(opts [][]float64, state []float64, nState int) []float64 {
 // the hire head's context features. Revision 2 added specialist packages to
 // the attack head and the place head (moving specialists between my ports).
 // Revision 3 gave the value heads the player's situation (policy.StateNames).
-// Networks of revisions 0, 1 and 2 migrate.
+// Revision 4 added attacks that commit the source's reserve and the
+// hidden-defenders feature to the attack head. Networks of revisions 0 to 3
+// migrate (new features start at zero weight).
 func TacticsSpec() Spec {
-	s := Spec{Model: "tactics", Rev: 3, Init: map[string]float64{"heuristic": 3, "hostility": 1}, State: policy.StateNames}
+	s := Spec{Model: "tactics", Rev: 4, Init: map[string]float64{"heuristic": 3, "hostility": 1}, State: policy.StateNames}
 	for h := policy.Head(0); h < policy.NumHeads; h++ {
 		s.Heads = append(s.Heads, HeadDef{Name: policy.HeadNames[h], Features: policy.FeatureNamesOf(h)})
 	}
-	v2 := Spec{Model: s.Model, Rev: 2, Init: s.Init, Heads: s.Heads} // before the value heads read the situation
+	v3 := Spec{Model: s.Model, Rev: 3, Init: s.Init, State: s.State} // before reserve attacks and hidden defenders
+	for _, hd := range s.Heads {
+		if hd.Name == "attack" {
+			hd.Features = policy.AttackFeatureNamesV2
+		}
+		v3.Heads = append(v3.Heads, hd)
+	}
+	v2 := Spec{Model: s.Model, Rev: 2, Init: s.Init, Heads: v3.Heads} // before the value heads read the situation
 	v1 := Spec{Model: s.Model, Rev: 1, Init: s.Init, Heads: []HeadDef{
 		{Name: "attack", Features: policy.AttackFeatureNamesV1},
 		{Name: "rig", Features: policy.FeatureNamesOf(policy.HeadRig)},
@@ -91,7 +100,7 @@ func TacticsSpec() Spec {
 		{Name: "rig", Features: policy.FeatureNamesOf(policy.HeadRig)},
 		{Name: "hire", Features: policy.HireFeatureNamesV0},
 	}}
-	s.From = []Spec{v2, v1, v0}
+	s.From = []Spec{v3, v2, v1, v0}
 	return s
 }
 

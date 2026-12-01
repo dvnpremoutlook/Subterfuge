@@ -299,9 +299,11 @@ func fighter(kind string) bool { r := RoleOf(kind); return r == RoleCombat || r 
 // engine's own combat rules, against the defenders seen there), when that
 // beats attacking with crew alone or makes a target reachable at all. The
 // hint moves to a package when it saves at least 5 crew on the target the
-// hand-written choice would attack first. At most 3 per pick.
+// hand-written choice would attack first. At most 3 per pick. With
+// useReserve it adds instead packages that commit some of the source's
+// reserve, for targets with no option yet (never the hint).
 func (b *Policy) packages(obs *engine.Observation, targets []target, committed map[int]bool, avail map[int]int,
-	reserve int, cands *[]Candidate, heurOpen bool) {
+	reserve int, cands *[]Candidate, heurOpen, useReserve bool) {
 	t := b.tac
 	type pk struct {
 		src   int
@@ -331,23 +333,40 @@ func (b *Policy) packages(obs *engine.Observation, targets []target, committed m
 			heurPort = c.Port
 		}
 	}
+	offered := map[int]bool{}
+	for _, c := range *cands {
+		offered[c.Port] = true
+	}
 	added := 0
 	for _, tg := range targets {
 		if added >= 3 {
 			break
 		}
 		p := obs.Ports[tg.id]
-		if committed[tg.id] || p.Owner == engine.None || !tg.sized {
+		if committed[tg.id] || p.Owner == engine.None || !tg.sized || useReserve && offered[tg.id] {
 			continue
 		}
-		bestNeed, best := 0, -1
+		// the nearest source whose package saves crew; with useReserve,
+		// only for targets with no option yet, from sources that must
+		// commit some of their reserve (never crew held back for promised
+		// gifts)
+		bestNeed, best, bestRes := 0, -1, 0
 		for i, s := range srcs {
 			need := engine.CrewToTake(s.kinds, tg.defCrew, tg.defKinds, tg.shieldOn, tg.shield, maxCrewSearch) + int(b.G.Margin)
-			if need >= tg.need || avail[s.src]-reserve < need {
+			res := 0
+			if !useReserve && avail[s.src]-reserve < need {
+				continue
+			} else if useReserve {
+				if avail[s.src]-reserve >= need || avail[s.src]-b.Intents.Hold < need {
+					continue
+				}
+				res = need - (avail[s.src] - reserve)
+			}
+			if need >= tg.need {
 				continue
 			}
 			if best < 0 || obs.TravelH(s.src, tg.id) < obs.TravelH(srcs[best].src, tg.id) {
-				best, bestNeed = i, need
+				best, bestNeed, bestRes = i, need, res
 			}
 		}
 		if best < 0 {
@@ -368,16 +387,19 @@ func (b *Policy) packages(obs *engine.Observation, targets []target, committed m
 		f[7] = obs.Players[p.Owner].Ore / b.victory()
 		f[18] = obs.T / b.maxH()
 		saved := tg.need - bestNeed
-		f[20], f[21], f[22], f[23] = 1, float64(len(s.ids))/3, float64(saved)/50, float64(len(tg.defKinds))/3
-		if heurOpen && tg.id == heurPort && saved >= 5 { // the hint takes the package instead
+		f[fPkg], f[fPkgSpecs], f[fPkgSaved], f[fDefSpecs] = 1, float64(len(s.ids))/3, float64(saved)/50, float64(len(tg.defKinds))/3
+		f[fReserve], f[fDefHidden] = float64(bestRes)/8, b2f(tg.hidden)
+		if heurOpen && tg.id == heurPort && saved >= 5 && bestRes == 0 { // the hint takes the package instead
 			for i := range *cands {
 				(*cands)[i].Features[11] = 0
 			}
 			f[11] = 1
 		}
-		*cands = append(*cands, Candidate{Port: tg.id, Src: s.src, Need: bestNeed, Specs: s.ids, Features: f})
+		*cands = append(*cands, Candidate{Port: tg.id, Src: s.src, Need: bestNeed, Specs: s.ids, Features: f, Reserve: bestRes})
 		added++
-		b.Stats.PackagesOffered++
+		if !useReserve {
+			b.Stats.PackagesOffered++
+		}
 	}
 }
 

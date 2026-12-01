@@ -65,6 +65,7 @@ type SelfPlay struct {
 	// that play their hint, by seat kind
 	persona map[int]string
 	hints   map[int]map[int]map[int]int // seat kind → model (0 tactics, 1 diplomacy) → head → heuristic feature
+	noRes   map[int]bool                // seat kind → never offer attacks that commit the reserve
 	// RecordEvery > 0 records the orders of every RecordEvery-th training
 	// game (it changes nothing in the game) and hands it to OnRecord, so
 	// its positions can be rebuilt exactly later (cmd/tidepuzzle).
@@ -200,6 +201,7 @@ func (r *rolling) snapshot() profiles {
 // specTally is one agent's specialist use over its check games.
 type specTally struct {
 	games, launched, attacks, withSpecs, packages, offered, relocated, placed, lost, hired float64
+	resOffered, resTaken                                                                   float64
 	escOffer, escWent                                                                      map[string]float64
 }
 
@@ -222,6 +224,8 @@ func tallySpecs(specs map[string]*specTally, hires map[string]float64, name stri
 			t.placed += float64(st.Placements)
 			t.packages += float64(st.PackageAttacks)
 			t.offered += float64(st.PackagesOffered)
+			t.resOffered += float64(st.ReserveOffered)
+			t.resTaken += float64(st.ReserveAttacks)
 			if t.escOffer == nil {
 				t.escOffer, t.escWent = map[string]float64{}, map[string]float64{}
 			}
@@ -277,6 +281,8 @@ func specMetrics(out map[string]float64, specs map[string]*specTally, hires map[
 		all.placed += t.placed
 		all.packages += t.packages
 		all.offered += t.offered
+		all.resOffered += t.resOffered
+		all.resTaken += t.resTaken
 		if all.escOffer == nil {
 			all.escOffer, all.escWent = map[string]float64{}, map[string]float64{}
 		}
@@ -297,6 +303,10 @@ func specMetrics(out map[string]float64, specs map[string]*specTally, hires map[
 	out["pkg_offered"] = all.offered / all.games
 	if all.offered > 0 {
 		out["pkg_taken"] = all.packages / all.offered
+	}
+	out["res_offered"] = all.resOffered / all.games // attacks offered that commit the reserve
+	if all.resOffered > 0 {
+		out["res_taken"] = all.resTaken / all.resOffered
 	}
 	if all.launched > 0 {
 		out["spec_lost_per_sent"] = all.lost / all.launched
@@ -377,6 +387,11 @@ func (sp *SelfPlay) buildSeats(kinds []int, cur, start, first nets, league []net
 		}
 		if h := sp.hints[min(k, seatFixed)]; h != nil { // evaluation: some heads play their hint
 			setHints(a, h)
+		}
+		if sp.noRes[min(k, seatFixed)] {
+			if p, ok := a.Tactics.(*policy.Policy); ok {
+				p.NoReserve = true
+			}
 		}
 		seats = append(seats, a)
 	}
