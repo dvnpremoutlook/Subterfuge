@@ -67,6 +67,8 @@ func main() {
 	personaB := flag.String("bench-persona-b", "", "with -bench: the same for side B")
 	hintsA := flag.String("bench-hints-a", "", `with -bench: these heads of side A play their hint instead of the network (e.g. "escort,place")`)
 	hintsB := flag.String("bench-hints-b", "", "with -bench: the same for side B")
+	noResA := flag.Bool("bench-no-reserve-a", false, "with -bench: side A never offers attacks that commit the reserve (as before tactics revision 4)")
+	noResB := flag.Bool("bench-no-reserve-b", false, "with -bench: the same for side B")
 	experiment := flag.String("experiment", "", `run a controlled training experiment and exit, e.g. "batch=32,96": one training run per value (and seed) from the same networks, benchmarked against anchors and each other`)
 	expFrom := flag.String("exp-from", "latest", "networks every arm of the experiment starts from (latest or a version; pinned)")
 	expGames := flag.Int("exp-games", 48000, "training games per experiment arm")
@@ -91,6 +93,7 @@ func main() {
 	if *bench != "" {
 		var opt arena.BenchOptions
 		opt.PersonaA, opt.PersonaB = *personaA, *personaB
+		opt.NoReserveA, opt.NoReserveB = *noResA, *noResB
 		for _, h := range []struct {
 			list string
 			dst  *map[int]map[int]int
@@ -665,6 +668,12 @@ func benchCmd(ctx context.Context, s *pgstore.Store, spec string, pairs int, opt
 	}
 	if opt.HintsB != nil {
 		lb += " [hints]"
+	}
+	if opt.NoReserveA {
+		la += " [no reserve attacks]"
+	}
+	if opt.NoReserveB {
+		lb += " [no reserve attacks]"
 	}
 	runBench(ctx, s, 0, a, b, la, lb, pairs, 1, runtime.NumCPU(), engine.DefaultConfig(), opt)
 	return nil

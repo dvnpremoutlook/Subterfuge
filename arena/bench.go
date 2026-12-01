@@ -78,6 +78,10 @@ type BenchResult struct {
 type BenchOptions struct {
 	PersonaA, PersonaB string
 	HintsA, HintsB     map[int]map[int]int
+	// NoReserveA/B: that side never offers attacks that commit the reserve
+	// (as before tactics revision 4), to measure what reserve attacks are
+	// worth with the same networks.
+	NoReserveA, NoReserveB bool
 }
 
 // Benchmark plays pairs of games between lineups a and b: in each pair both
@@ -85,7 +89,7 @@ type BenchOptions struct {
 // the map and seat cancels out. Both play their best choices (greedy), with
 // no reputations, so the comparison stays fixed however training goes.
 func Benchmark(ctx context.Context, a, b Lineup, pairs int, seed int64, parallel int, cfg *engine.Config, opts ...BenchOptions) BenchResult {
-	sp := &SelfPlay{Parallel: parallel, Cfg: cfg, persona: map[int]string{}, hints: map[int]map[int]map[int]int{}}
+	sp := &SelfPlay{Parallel: parallel, Cfg: cfg, persona: map[int]string{}, hints: map[int]map[int]map[int]int{}, noRes: map[int]bool{}}
 	sp.defaults()
 	for _, o := range opts {
 		if o.PersonaA != "" {
@@ -100,6 +104,8 @@ func Benchmark(ctx context.Context, a, b Lineup, pairs int, seed int64, parallel
 		if o.HintsB != nil {
 			sp.hints[seatStart] = o.HintsB
 		}
+		sp.noRes[seatCurrent] = sp.noRes[seatCurrent] || o.NoReserveA
+		sp.noRes[seatStart] = sp.noRes[seatStart] || o.NoReserveB
 	}
 	type pairOut struct {
 		ok                     bool

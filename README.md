@@ -318,6 +318,23 @@ Earlier networks migrate with those inputs at zero weight, so their
 estimates start unchanged. Updates log `explained_var` (share of outcome
 variance the value heads predict) and `adv_std`.
 
+**Reserve attacks and hidden defenders** (tactics revision 4): the policy
+keeps a reserve of crew (8) at every port, so attacks that need it were
+never offered. Learned tactics now also get, after the usual options, up
+to 3 attacks per pick that no source can make while keeping its reserve,
+from the nearest source that can by committing some of it (specialist
+packages first, then crew alone; never crew held back for promised gifts).
+The attack head sees how much reserve an option takes (`reserve/8`), and
+`def_hidden`: the target is a player's port whose specialists I can't see
+(only a signalman shows them, so `def_specs/3` is 0 there whatever is
+defending). The hint never marks a reserve attack, and the usual options
+and their features are unchanged. Player targets are also sized with the
+visible ships already sailing to reinforce them. Revision-3 networks
+migrate with the new features at zero weight. Checks log `res_offered`
+(per game) and `res_taken`. To measure what this is worth with the same
+networks, `-bench latest:latest -bench-no-reserve-b` turns reserve attacks
+off for side B. See `docs/PUZZLE-PR-B-REPORT.md`.
+
 Every agent's networks learn with PPO and a value baseline: every 32 games,
 each decision is credited with how its seat finished against the table (in
 standard deviations) minus what a small value head expected from that
@@ -394,7 +411,8 @@ sample training games), edited variants and constructed stress tests;
 certifies each with the engine's own combat code (every package × every crew
 amount) and verifies accepted plans by playing them forward in the engine;
 and runs the unchanged policy on them to measure whether good plans are
-offered, chosen and executed (`evaluate`). See `docs/PUZZLE-PR-A-REPORT.md`.
+offered, chosen and executed (`evaluate`). See `docs/PUZZLE-PR-A-REPORT.md`
+and `docs/PUZZLE-PR-B-REPORT.md`.
 
 **Rolling back by hand:** `go run ./cmd/tideworker -rollback-to 2250` stores
 every agent's networks as they were at that version (weights are kept every

@@ -357,7 +357,7 @@ func TestMigrateTacticsV1(t *testing.T) {
 // situation inputs are set (their weights start at zero).
 func TestMigrateStateV2(t *testing.T) {
 	spec := TacticsSpec().ForAgent("agent-7")
-	v2 := spec.From[0]
+	v2 := spec.From[1]
 	if v2.Rev != 2 || len(v2.State) != 0 || len(spec.State) == 0 {
 		t.Fatal("specs")
 	}
@@ -422,5 +422,50 @@ func TestValueUsesState(t *testing.T) {
 	}
 	if last < 0.5 || last <= first {
 		t.Fatalf("explained variance %.2f -> %.2f: the value head should learn from the situation", first, last)
+	}
+}
+
+// TestMigrateReserveV3: a revision-3 network migrates to revision 4 with
+// its attack choices unchanged on options without the new features (reserve
+// attacks, hidden defenders), whose weights start at zero.
+func TestMigrateReserveV3(t *testing.T) {
+	spec := TacticsSpec().ForAgent("agent-2")
+	v3 := spec.From[0]
+	if v3.Rev != 3 || spec.Rev != 4 {
+		t.Fatal("specs")
+	}
+	old := New(v3, 5)
+	old.Rev = 3
+	rng := rand.New(rand.NewSource(4))
+	for _, hn := range old.all() {
+		for i := range hn.Out {
+			hn.Out[i] = rng.NormFloat64()
+		}
+		for i := range hn.Lin {
+			hn.Lin[i] += rng.NormFloat64()
+		}
+	}
+	n, ok := spec.Upgrade(old, 1)
+	if !ok || n.Validate(spec) != nil {
+		t.Fatal("upgrade failed")
+	}
+	nOld, nNew := len(policy.AttackFeatureNamesV2), policy.FeatureCount(policy.HeadAttack)
+	if nNew != nOld+2 {
+		t.Fatalf("attack features %d -> %d", nOld, nNew)
+	}
+	var oldOpts, newOpts [][]float64
+	for k := 0; k < 3; k++ {
+		o := make([]float64, nOld)
+		for j := range o {
+			o[j] = rng.Float64()
+		}
+		oldOpts = append(oldOpts, o)
+		newOpts = append(newOpts, append(append([]float64(nil), o...), 0, 0))
+	}
+	a, b := old.Probs(int(policy.HeadAttack), oldOpts), n.Probs(int(policy.HeadAttack), newOpts)
+	for k := range a {
+		if math.Abs(a[k]-b[k]) > 1e-12 {
+			t.Fatalf("attack changed: %v vs %v", a, b)
+		}
 	}
 }
