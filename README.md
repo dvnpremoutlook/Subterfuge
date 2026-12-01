@@ -307,6 +307,17 @@ average of the places they cover. Smaller games stretch the same curve
 (1st +1, last −1). Checks report the same place reward ("score_vs_*": 50% =
 the same average place reward).
 
+**Value estimates read the situation** (tactics revision 3, diplomacy
+revision 2): besides a decision's mean option, each value head sees a
+summary of the player's position from its own observation
+(`policy.StateNames`: ore against the target, time, ports and share of
+ports, crew against cap, threat, rigs, shipyards, reactors, specialists,
+players alive, ore rank, the leader's ore, pacts, ore rate). Only the
+critics read it; what the networks choose and the reward are unchanged.
+Earlier networks migrate with those inputs at zero weight, so their
+estimates start unchanged. Updates log `explained_var` (share of outcome
+variance the value heads predict) and `adv_std`.
+
 Every agent's networks learn with PPO and a value baseline: every 32 games,
 each decision is credited with how its seat finished against the table (in
 standard deviations) minus what a small value head expected from that

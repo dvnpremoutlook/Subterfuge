@@ -243,7 +243,7 @@ func (b *Policy) escort(t *tactical, src, dest, crew, launch, margin int, only m
 		stay[escortIdx["stay_src_fit"]] = b2f(srcFit)
 		stay[escortIdx["stay_src_threat/50"]] = float64(t.threat[src]) / 50
 		stay[escortIdx["stay_src_home"]] = b2f(src == t.home)
-		if b.Learner.Pick(HeadEscort, [][]float64{goOpt, stay}) == 0 {
+		if b.pick(HeadEscort, [][]float64{goOpt, stay}) == 0 {
 			b.Stats.EscortWent[s.Kind]++
 			ids = append(ids, s.ID)
 			kinds[s.Kind]++
@@ -512,7 +512,7 @@ func (b *Policy) place(o *engine.Orders, t *tactical, ids []int, avail map[int]i
 				f[placeIdx["move_k_"+s.Kind]] = 1
 				opts = append(opts, f)
 			}
-			i := b.Learner.Pick(HeadPlace, opts)
+			i := b.pick(HeadPlace, opts)
 			if i <= 0 || i > len(dests) {
 				continue
 			}

@@ -93,13 +93,15 @@ type Policy struct {
 	// replaces Chooser). Partners marked Betray become attackable.
 	Learner Learner
 
-	lastObs *engine.Observation
-	me      int
-	rng     *rand.Rand
-	cfg     *engine.Config
-	rigSite int
-	tac     *tactical       // this check-in's specialist view (learned tactics only)
-	placed  map[int]float64 // when the place head last considered each specialist
+	lastObs  *engine.Observation
+	me       int
+	rng      *rand.Rand
+	cfg      *engine.Config
+	rigSite  int
+	tac      *tactical       // this check-in's specialist view (learned tactics only)
+	placed   map[int]float64 // when the place head last considered each specialist
+	state    []float64       // the situation summary for value estimates (StateOf), for stateObs
+	stateObs *engine.Observation
 }
 
 // New returns a policy playing genome g.
@@ -433,7 +435,7 @@ func (b *Policy) choose(obs *engine.Observation, o *engine.Orders, targets []tar
 			for j, c := range cands {
 				fs[j] = c.Features
 			}
-			i = b.Learner.Pick(HeadAttack, fs)
+			i = b.pick(HeadAttack, fs)
 		} else {
 			i = b.Chooser(obs, cands)
 		}

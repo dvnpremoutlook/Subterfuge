@@ -208,7 +208,7 @@ func (t *Trainer) Learn(games []Game) (Metrics, *Net) {
 	var advs, zs, errs []float64
 	for i := range samples {
 		s := &samples[i]
-		v, _ := n.Values[s.st.Head].forward(meanOption(s.st.Options))
+		v, _ := n.Values[s.st.Head].forward(valueInput(s.st.Options, s.st.State, len(t.Spec.State)))
 		s.adv = math.Max(-3, math.Min(3, s.z-v))
 		advs, zs, errs = append(advs, s.adv), append(zs, s.z), append(errs, s.z-v)
 	}
@@ -250,7 +250,7 @@ func (t *Trainer) Learn(games []Game) (Metrics, *Net) {
 					floor := t.Cfg.EntropyFloor * math.Log(float64(len(s.st.Options)))
 					// value baseline (the estimate is not differentiated through the policy term)
 					vn := n.Values[h]
-					mo := meanOption(s.st.Options)
+					mo := valueInput(s.st.Options, s.st.State, len(t.Spec.State))
 					v, vh := vn.forward(mo)
 					adv := s.adv
 					pt.vloss += (s.z - v) * (s.z - v) * s.w
