@@ -2,11 +2,14 @@ package arena
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"sync"
 
+	"tidebound/diplomat"
 	"tidebound/engine"
 	"tidebound/learner"
+	"tidebound/policy"
 )
 
 // Lineup is every agent's networks at one moment, for Benchmark.
@@ -59,21 +62,53 @@ type BenchResult struct {
 	OreA   float64 `json:"ore_a"`
 	OreB   float64 `json:"ore_b"`
 	Hours  float64 `json:"hours"`
+	// behaviour of each side: pacts it broke per game, share of its seats
+	// alive at the end; pacts signed per game overall
+	BetrayA float64 `json:"betray_a"`
+	BetrayB float64 `json:"betray_b"`
+	AliveA  float64 `json:"alive_a"`
+	AliveB  float64 `json:"alive_b"`
+	Pacts   float64 `json:"pacts"`
+}
+
+// BenchOptions change how a side plays in a benchmark, for diagnosis: a
+// fixed persona hint for every agent (instead of none: benchmarks have no
+// reputations, so agents are "forming" and get the strategist's hint), and
+// heads that play their hint instead of the network (HintHeads).
+type BenchOptions struct {
+	PersonaA, PersonaB string
+	HintsA, HintsB     map[int]map[int]int
 }
 
 // Benchmark plays pairs of games between lineups a and b: in each pair both
 // games use the same map and seed, and the two lineups swap seats, so luck of
 // the map and seat cancels out. Both play their best choices (greedy), with
 // no reputations, so the comparison stays fixed however training goes.
-func Benchmark(ctx context.Context, a, b Lineup, pairs int, seed int64, parallel int, cfg *engine.Config) BenchResult {
-	sp := &SelfPlay{Parallel: parallel, Cfg: cfg}
+func Benchmark(ctx context.Context, a, b Lineup, pairs int, seed int64, parallel int, cfg *engine.Config, opts ...BenchOptions) BenchResult {
+	sp := &SelfPlay{Parallel: parallel, Cfg: cfg, persona: map[int]string{}, hints: map[int]map[int]map[int]int{}}
 	sp.defaults()
+	for _, o := range opts {
+		if o.PersonaA != "" {
+			sp.persona[seatCurrent] = o.PersonaA
+		}
+		if o.PersonaB != "" {
+			sp.persona[seatStart] = o.PersonaB
+		}
+		if o.HintsA != nil {
+			sp.hints[seatCurrent] = o.HintsA
+		}
+		if o.HintsB != nil {
+			sp.hints[seatStart] = o.HintsB
+		}
+	}
 	type pairOut struct {
 		ok                     bool
 		winsA, winsB, none     int
 		rewA, rewB, oreA, oreB float64
 		nA, nB                 float64
 		hours                  float64
+		brA, brB, alA, alB     float64
+		pacts                  float64
 	}
 	res := make([]pairOut, pairs)
 	jobs := make(chan int)
@@ -104,10 +139,26 @@ func Benchmark(ctx context.Context, a, b Lineup, pairs int, seed int64, parallel
 						po.winsB++
 					}
 					for s, k := range kinds {
+						al := 0.0
+						if r.Alive[s] {
+							al = 1
+						}
 						if k == seatCurrent {
-							po.rewA, po.oreA, po.nA = po.rewA+rewards[s], po.oreA+r.Ore[s], po.nA+1
+							po.rewA, po.oreA, po.nA, po.alA = po.rewA+rewards[s], po.oreA+r.Ore[s], po.nA+1, po.alA+al
 						} else {
-							po.rewB, po.oreB, po.nB = po.rewB+rewards[s], po.oreB+r.Ore[s], po.nB+1
+							po.rewB, po.oreB, po.nB, po.alB = po.rewB+rewards[s], po.oreB+r.Ore[s], po.nB+1, po.alB+al
+						}
+					}
+					for _, pk := range p.g.Pacts {
+						if pk.Status == engine.PactActive || pk.Status == engine.PactEnded || pk.Status == engine.PactBroken {
+							po.pacts++
+						}
+						if pk.Status == engine.PactBroken {
+							if kinds[pk.BrokenBy] == seatCurrent {
+								po.brA++
+							} else {
+								po.brB++
+							}
 						}
 					}
 				}
@@ -124,7 +175,7 @@ func Benchmark(ctx context.Context, a, b Lineup, pairs int, seed int64, parallel
 	var out BenchResult
 	var diffs []float64
 	var pairWins, pairDecided []float64
-	var rewA, rewB, oreA, oreB, nA, nB, hours float64
+	var rewA, rewB, oreA, oreB, nA, nB, hours, brA, brB, alA, alB, pacts float64
 	for _, po := range res {
 		if !po.ok {
 			continue
@@ -135,6 +186,7 @@ func Benchmark(ctx context.Context, a, b Lineup, pairs int, seed int64, parallel
 		out.NoWins += po.none
 		rewA, rewB, oreA, oreB, nA, nB = rewA+po.rewA, rewB+po.rewB, oreA+po.oreA, oreB+po.oreB, nA+po.nA, nB+po.nB
 		hours += po.hours
+		brA, brB, alA, alB, pacts = brA+po.brA, brB+po.brB, alA+po.alA, alB+po.alB, pacts+po.pacts
 		diffs = append(diffs, po.rewA/po.nA-po.rewB/po.nB)
 		pairWins, pairDecided = append(pairWins, float64(po.winsA)), append(pairDecided, float64(po.winsA+po.winsB))
 	}
@@ -145,6 +197,9 @@ func Benchmark(ctx context.Context, a, b Lineup, pairs int, seed int64, parallel
 	out.PlaceA, out.PlaceB = rewA/nA, rewB/nB
 	out.OreA, out.OreB = oreA/nA, oreB/nB
 	out.Hours = hours / float64(out.Games)
+	g := float64(out.Games)
+	out.BetrayA, out.BetrayB, out.Pacts = brA/g, brB/g, pacts/g
+	out.AliveA, out.AliveB = alA/nA, alB/nB
 	mean, sd := 0.0, 0.0
 	for _, d := range diffs {
 		mean += d / float64(len(diffs))
@@ -207,4 +262,49 @@ func (l Lineup) Into(brains map[string]*Brains) {
 			b.Diplomacy.Restore(p.dip)
 		}
 	}
+}
+
+// setHints makes the named heads of an agent's networks play their hint (the
+// hand-written choice) instead of the network: h[0] tactics, h[1] diplomacy,
+// head index → index of its "heuristic" feature.
+func setHints(a *diplomat.Agent, h map[int]map[int]int) {
+	if p, ok := a.Tactics.(*policy.Policy); ok {
+		if s, ok := p.Learner.(*learner.Sampler); ok && h[0] != nil {
+			s.Hint = h[0]
+		}
+	}
+	if nb := netBrain(a); nb != nil {
+		if s, ok := nb.Net.(*learner.Sampler); ok && h[1] != nil {
+			s.Hint = h[1]
+		}
+	}
+}
+
+// HintHeads maps head names ("escort", "place", "stance", …) to the heads
+// of each model that should play their hint, for BenchOptions.
+func HintHeads(names []string) (map[int]map[int]int, error) {
+	out := map[int]map[int]int{}
+	for _, name := range names {
+		found := false
+		for m, spec := range []learner.Spec{learner.TacticsSpec(), diplomat.DiplomacySpec()} {
+			for h, hd := range spec.Heads {
+				if hd.Name != name {
+					continue
+				}
+				for j, f := range hd.Features {
+					if f == "heuristic" {
+						if out[m] == nil {
+							out[m] = map[int]int{}
+						}
+						out[m][h] = j
+						found = true
+					}
+				}
+			}
+		}
+		if !found {
+			return nil, fmt.Errorf("no head %q", name)
+		}
+	}
+	return out, nil
 }

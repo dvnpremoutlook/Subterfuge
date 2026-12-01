@@ -59,6 +59,11 @@ func main() {
 	exportAnalysis := flag.String("export-analysis", "", "write jobs, checks, benchmarks and sampled model metrics (no weights) to this .json.gz file for analysis, then exit")
 	cpuProfile := flag.String("cpuprofile", "", "write a CPU profile of this worker to this file (inspect with: go tool pprof -top FILE)")
 	pin := flag.String("pin", "", `keep every agent's networks at this version ("latest" or a number) forever, then exit`)
+	crossplay := flag.String("crossplay", "", `benchmark every pair of these lineups and print a win-share and behaviour table, then exit (e.g. "1500,4295,9000,latest")`)
+	personaA := flag.String("bench-persona-a", "", "with -bench: every agent on side A uses this persona's hint (loyal, opportunist, paranoid, strategist)")
+	personaB := flag.String("bench-persona-b", "", "with -bench: the same for side B")
+	hintsA := flag.String("bench-hints-a", "", `with -bench: these heads of side A play their hint instead of the network (e.g. "escort,place")`)
+	hintsB := flag.String("bench-hints-b", "", "with -bench: the same for side B")
 	experiment := flag.String("experiment", "", `run a controlled training experiment and exit, e.g. "batch=32,96": one training run per value (and seed) from the same networks, benchmarked against anchors and each other`)
 	expFrom := flag.String("exp-from", "latest", "networks every arm of the experiment starts from (latest or a version; pinned)")
 	expGames := flag.Int("exp-games", 48000, "training games per experiment arm")
@@ -74,8 +79,28 @@ func main() {
 		log.Fatal(err)
 	}
 	defer s.Close()
+	if *crossplay != "" {
+		if err := crossplayCmd(ctx, s, *crossplay, *benchPairs); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if *bench != "" {
-		if err := benchCmd(ctx, s, *bench, *benchPairs); err != nil {
+		var opt arena.BenchOptions
+		opt.PersonaA, opt.PersonaB = *personaA, *personaB
+		for _, h := range []struct {
+			list string
+			dst  *map[int]map[int]int
+		}{{*hintsA, &opt.HintsA}, {*hintsB, &opt.HintsB}} {
+			if h.list != "" {
+				m, herr := arena.HintHeads(strings.Split(h.list, ","))
+				if herr != nil {
+					log.Fatal(herr)
+				}
+				*h.dst = m
+			}
+		}
+		if err := benchCmd(ctx, s, *bench, *benchPairs, opt); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -339,6 +364,15 @@ func train(ctx context.Context, s *pgstore.Store, j *pgstore.Job, nets trainers)
 	if sp.LeagueEvery == 0 && sp.LeagueEveryGames == 0 {
 		sp.LeagueEveryGames = 320 // a league snapshot every 320 training games
 	}
+	for _, v := range t.LeagueFixed { // frozen opponents kept in the league for good
+		l, label, lerr := loadLineup(ctx, s, strconv.Itoa(v))
+		if lerr != nil {
+			return fmt.Errorf("league_fixed %d: %w", v, lerr)
+		}
+		sp.Fixed = append(sp.Fixed, l)
+		log.Printf("job %d: %s stays in the league", j.ID, label)
+	}
+	sp.FixedShare = t.LeagueFixedShare
 	runStart := arena.LineupFrom(nets.agents)
 	startV := nets.agents["agent-1"].Tactics.Snapshot().Version
 	if sv := s.JobStartVersion(ctx, j.ID); sv == 0 {
@@ -560,9 +594,9 @@ func envOr(k, def string) string {
 
 // runBench plays and stores a benchmark of a against b.
 func runBench(ctx context.Context, s *pgstore.Store, jobID int64, a, b arena.Lineup, la, lb string, pairs int,
-	seed int64, parallel int, cfg *engine.Config) arena.BenchResult {
+	seed int64, parallel int, cfg *engine.Config, opts ...arena.BenchOptions) arena.BenchResult {
 	start := time.Now()
-	r := arena.Benchmark(ctx, a, b, pairs, seed, parallel, cfg)
+	r := arena.Benchmark(ctx, a, b, pairs, seed, parallel, cfg, opts...)
 	log.Printf("benchmark %s vs %s: %d games, won %d-%d (%.0f%%, 95%% %.0f-%.0f%%), place reward %+.2f (%+.2f..%+.2f), ore %.0f vs %.0f, in %v",
 		la, lb, r.Games, r.WinsA, r.WinsB, 100*r.Share, 100*r.ShareLo, 100*r.ShareHi, r.Diff, r.DiffLo, r.DiffHi,
 		r.OreA, r.OreB, time.Since(start).Round(time.Second))
@@ -623,7 +657,7 @@ func loadLineup(ctx context.Context, s *pgstore.Store, which string) (arena.Line
 }
 
 // benchCmd runs "A:B" (tideworker -bench).
-func benchCmd(ctx context.Context, s *pgstore.Store, spec string, pairs int) error {
+func benchCmd(ctx context.Context, s *pgstore.Store, spec string, pairs int, opt arena.BenchOptions) error {
 	l, r, ok := strings.Cut(spec, ":")
 	if !ok {
 		return fmt.Errorf("-bench %q: want A:B, e.g. latest:1500", spec)
@@ -636,7 +670,77 @@ func benchCmd(ctx context.Context, s *pgstore.Store, spec string, pairs int) err
 	if err != nil {
 		return err
 	}
-	runBench(ctx, s, 0, a, b, la, lb, pairs, 1, runtime.NumCPU(), engine.DefaultConfig())
+	if opt.PersonaA != "" {
+		la += " [persona " + opt.PersonaA + "]"
+	}
+	if opt.PersonaB != "" {
+		lb += " [persona " + opt.PersonaB + "]"
+	}
+	if opt.HintsA != nil {
+		la += " [hints]"
+	}
+	if opt.HintsB != nil {
+		lb += " [hints]"
+	}
+	runBench(ctx, s, 0, a, b, la, lb, pairs, 1, runtime.NumCPU(), engine.DefaultConfig(), opt)
+	return nil
+}
+
+// crossplayCmd benchmarks every pair of lineups (tideworker -crossplay) and
+// prints win shares and each lineup's behaviour.
+func crossplayCmd(ctx context.Context, s *pgstore.Store, list string, pairs int) error {
+	type entry struct {
+		label string
+		l     arena.Lineup
+	}
+	var es []entry
+	for _, w := range strings.Split(list, ",") {
+		l, label, err := loadLineup(ctx, s, strings.TrimSpace(w))
+		if err != nil {
+			return err
+		}
+		es = append(es, entry{label, l})
+	}
+	type beh struct{ betray, alive, ore, n float64 }
+	behs := make([]beh, len(es))
+	share := map[[2]int]arena.BenchResult{}
+	for i := range es {
+		for j := i + 1; j < len(es); j++ {
+			r := runBench(ctx, s, 0, es[i].l, es[j].l, es[i].label, es[j].label, pairs, 1, runtime.NumCPU(), engine.DefaultConfig())
+			share[[2]int{i, j}] = r
+			behs[i] = beh{behs[i].betray + r.BetrayA, behs[i].alive + r.AliveA, behs[i].ore + r.OreA, behs[i].n + 1}
+			behs[j] = beh{behs[j].betray + r.BetrayB, behs[j].alive + r.AliveB, behs[j].ore + r.OreB, behs[j].n + 1}
+		}
+	}
+	var sb strings.Builder
+	sb.WriteString("\ncross-play: row's share of games won against column (95% interval over pairs)\n")
+	fmt.Fprintf(&sb, "%-12s", "")
+	for _, e := range es {
+		fmt.Fprintf(&sb, " %-16s", e.label)
+	}
+	sb.WriteString("  betrayals/game  alive  ore\n")
+	for i, e := range es {
+		fmt.Fprintf(&sb, "%-12s", e.label)
+		for j := range es {
+			switch {
+			case i == j:
+				fmt.Fprintf(&sb, " %-16s", "–")
+			case i < j:
+				r := share[[2]int{i, j}]
+				fmt.Fprintf(&sb, " %-16s", fmt.Sprintf("%.0f%% (%.0f–%.0f)", 100*r.Share, 100*r.ShareLo, 100*r.ShareHi))
+			default:
+				r := share[[2]int{j, i}]
+				fmt.Fprintf(&sb, " %-16s", fmt.Sprintf("%.0f%% (%.0f–%.0f)", 100-100*r.Share, 100-100*r.ShareHi, 100-100*r.ShareLo))
+			}
+		}
+		b := behs[i]
+		if b.n > 0 {
+			fmt.Fprintf(&sb, "  %14.1f  %4.0f%%  %4.0f", b.betray/b.n/5, 100*b.alive/b.n, b.ore/b.n)
+		}
+		sb.WriteString("\n")
+	}
+	sb.WriteString("betrayals/game are per agent of that lineup (5 seats a game); every pair is also stored as a benchmark.\n")
+	log.Print(sb.String())
 	return nil
 }
 

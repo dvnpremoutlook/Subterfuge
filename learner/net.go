@@ -365,6 +365,9 @@ type Sampler struct {
 	// Temp below 1 plays closer to the best choice (recorded games); 0 = 1.
 	// Steps are only recorded at temperature 1 (training).
 	Temp float64
+	// Hint, for evaluation, makes heads play their hint: head → index of
+	// its "heuristic" feature; the option with it set is taken.
+	Hint map[int]int
 }
 
 // Pick implements policy.Learner.
@@ -374,6 +377,14 @@ func (s *Sampler) Pick(h policy.Head, opts [][]float64) int { return s.PickHead(
 func (s *Sampler) PickHead(h int, opts [][]float64) int {
 	if len(opts) == 0 {
 		return -1
+	}
+	if k, ok := s.Hint[h]; ok {
+		for i, x := range opts {
+			if x[k] > 0 {
+				return i
+			}
+		}
+		return len(opts) - 1
 	}
 	temp := s.Temp
 	if temp <= 0 {

@@ -49,6 +49,17 @@ type SelfPlay struct {
 	// < 0 turns it off.
 	GuardChecks int
 	GuardBelow  float64
+	// Fixed are frozen lineups kept in the league for good (opponent
+	// diversity: e.g. earlier versions that played a different style).
+	// FixedShare of the league's seats (about 20% of all seats) go to them,
+	// the rest to recent snapshots. Default share 0.5.
+	Fixed      []Lineup
+	FixedShare float64
+	fixed      []nets
+	// evaluation only (Benchmark options): a fixed persona hint, and heads
+	// that play their hint, by seat kind
+	persona map[int]string
+	hints   map[int]map[int]map[int]int // seat kind → model (0 tactics, 1 diplomacy) → head → heuristic feature
 	// Start, when set, is the lineup the run started from (a resumed run);
 	// checks, the guard and benchmarks measure against it. Default: the
 	// networks as Run begins.
@@ -67,6 +78,15 @@ type SelfPlay struct {
 var ErrRegressed = errors.New("training made the agents worse")
 
 func (sp *SelfPlay) defaults() {
+	if len(sp.fixed) != len(sp.Fixed) {
+		sp.fixed = nil
+		for _, l := range sp.Fixed {
+			sp.fixed = append(sp.fixed, l.n)
+		}
+	}
+	if sp.FixedShare <= 0 {
+		sp.FixedShare = 0.5
+	}
 	if sp.GuardChecks <= 0 {
 		sp.GuardChecks = 3
 	}
@@ -166,7 +186,8 @@ func (r *rolling) snapshot() profiles {
 
 // specTally is one agent's specialist use over its check games.
 type specTally struct {
-	games, launched, attacks, withSpecs, packages, relocated, placed, lost, hired float64
+	games, launched, attacks, withSpecs, packages, offered, relocated, placed, lost, hired float64
+	escOffer, escWent                                                                      map[string]float64
 }
 
 // tallySpecs adds one current seat's specialist use: what its tactics
@@ -187,6 +208,14 @@ func tallySpecs(specs map[string]*specTally, hires map[string]float64, name stri
 			t.relocated += float64(st.Relocations)
 			t.placed += float64(st.Placements)
 			t.packages += float64(st.PackageAttacks)
+			t.offered += float64(st.PackagesOffered)
+			if t.escOffer == nil {
+				t.escOffer, t.escWent = map[string]float64{}, map[string]float64{}
+			}
+			for k, n := range st.EscortOffered {
+				t.escOffer[k] += float64(n)
+				t.escWent[k] += float64(st.EscortWent[k])
+			}
 			for k, n := range st.Hires {
 				hires[k] += float64(n)
 				t.hired += float64(n)
@@ -234,6 +263,14 @@ func specMetrics(out map[string]float64, specs map[string]*specTally, hires map[
 		all.relocated += t.relocated
 		all.placed += t.placed
 		all.packages += t.packages
+		all.offered += t.offered
+		if all.escOffer == nil {
+			all.escOffer, all.escWent = map[string]float64{}, map[string]float64{}
+		}
+		for k, n := range t.escOffer {
+			all.escOffer[k] += n
+			all.escWent[k] += t.escWent[k]
+		}
 		all.lost += t.lost
 		all.hired += t.hired
 	}
@@ -243,6 +280,20 @@ func specMetrics(out map[string]float64, specs map[string]*specTally, hires map[
 	out["spec_launch"] = all.launched / all.games
 	out["spec_reloc"] = all.relocated / all.games
 	out["spec_place"] = all.placed / all.games
+	// diagnostics: opportunities and how they were taken
+	out["pkg_offered"] = all.offered / all.games
+	if all.offered > 0 {
+		out["pkg_taken"] = all.packages / all.offered
+	}
+	if all.launched > 0 {
+		out["spec_lost_per_sent"] = all.lost / all.launched
+	}
+	for k, n := range all.escOffer {
+		out["esc_offer/"+k] = n / all.games
+		if n > 0 {
+			out["esc_go/"+k] = all.escWent[k] / n
+		}
+	}
 	out["spec_lost"] = all.lost / all.games
 	if all.attacks > 0 {
 		out["spec_attacks"] = all.withSpecs / all.attacks
@@ -278,16 +329,20 @@ const (
 	seatLeague  // a past version of the agent's networks
 	seatStart   // fresh, untrained networks (evaluation only)
 	seatFirst   // the networks as this run started (evaluation only)
+	seatFixed   // a frozen lineup kept in the league for good (seatFixed+i: the i-th)
 )
 
 // buildSeats makes agent-1 … agent-N seats of the given kinds, each with its
 // own networks.
-func buildSeats(kinds []int, cur, start, first nets, league []nets, mem diplomat.ProfileSource, rng *rand.Rand,
+func (sp *SelfPlay) buildSeats(kinds []int, cur, start, first nets, league []nets, mem diplomat.ProfileSource, rng *rand.Rand,
 	seed int64, greedy bool) []engine.Bot {
 	var seats []engine.Bot
 	for i, k := range kinds {
 		name := AgentNames()[i%Agents]
 		persona := AgentPersona(mem, name)
+		if p, ok := sp.persona[min(k, seatFixed)]; ok { // evaluation: a fixed persona hint for this side
+			persona = p
+		}
 		a := diplomat.NewAgent(name, persona, diplomat.NewNetBrain(persona, nil), policy.New(policy.DefaultGenome()), nil, mem)
 		a.SelfMade = true
 		n := cur[name]
@@ -298,10 +353,17 @@ func buildSeats(kinds []int, cur, start, first nets, league []nets, mem diplomat
 			n = start[name]
 		case seatFirst:
 			n = first[name]
+		default:
+			if k >= seatFixed {
+				n = sp.fixed[k-seatFixed][name]
+			}
 		}
 		AttachNets(a, n.tac, n.dip, seed*31+int64(i), k == seatCurrent && !greedy)
 		if greedy {
 			setGreedy(a)
+		}
+		if h := sp.hints[min(k, seatFixed)]; h != nil { // evaluation: some heads play their hint
+			setHints(a, h)
 		}
 		seats = append(seats, a)
 	}
@@ -330,7 +392,7 @@ type played struct {
 func (sp *SelfPlay) play(kinds []int, cur, start, first nets, league []nets, mem diplomat.ProfileSource, seed int64,
 	greedy bool) played {
 	rng := rand.New(rand.NewSource(seed))
-	seats := buildSeats(kinds, cur, start, first, league, mem, rng, seed, greedy)
+	seats := sp.buildSeats(kinds, cur, start, first, league, mem, rng, seed, greedy)
 	var cfg *engine.Config
 	if sp.Cfg != nil {
 		c := *sp.Cfg
@@ -387,8 +449,14 @@ func (sp *SelfPlay) Run(ctx context.Context, brains map[string]*Brains) error {
 						krng := rand.New(rand.NewSource(seed))
 						kinds := make([]int, Agents)
 						for s := range kinds {
-							if len(lg) > 0 && krng.Float64() < 0.2 {
-								kinds[s] = seatLeague
+							if (len(lg) > 0 || len(sp.fixed) > 0) && krng.Float64() < 0.2 {
+								// a past opponent: one of the frozen lineups kept for good
+								// (FixedShare of these seats) or a recent snapshot
+								if len(sp.fixed) > 0 && (len(lg) == 0 || krng.Float64() < sp.FixedShare) {
+									kinds[s] = seatFixed + krng.Intn(len(sp.fixed))
+								} else {
+									kinds[s] = seatLeague
+								}
 							}
 						}
 						results[i] = sp.play(kinds, cur, start, first, lg, snap, seed, false)

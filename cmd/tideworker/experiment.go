@@ -18,6 +18,7 @@ import (
 type arm struct {
 	label  string
 	batch  int
+	fixed  []int // frozen league opponents
 	seed   int
 	end    arena.Lineup
 	endV   int
@@ -33,20 +34,41 @@ type arm struct {
 // networks, with one setting changed, then is benchmarked against the
 // experiment's start, fixed anchors and the other arms (paired games, 95%
 // intervals). Each arm is a normal training job (it shows on the Learning
-// page) whose final networks are pinned. Only "batch=…" is supported so far.
+// page) whose final networks are pinned. Settings: "batch=32,96" (games per
+// update) or "fixed=none,4295+1500" (frozen opponents kept in the league).
 func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets trainers, spec, from string, games, seeds int,
 	anchorList string) error {
 	key, vals, ok := strings.Cut(spec, "=")
-	if !ok || key != "batch" {
-		return fmt.Errorf("-experiment %q: want batch=32,96", spec)
+	if !ok || (key != "batch" && key != "fixed") {
+		return fmt.Errorf("-experiment %q: want batch=32,96 or fixed=none,4295+1500", spec)
 	}
-	var batches []int
+	type setting struct {
+		name  string
+		batch int
+		fixed []int
+	}
+	var settings []setting
 	for _, v := range strings.Split(vals, ",") {
-		b, err := strconv.Atoi(strings.TrimSpace(v))
-		if err != nil || b < 1 {
-			return fmt.Errorf("-experiment: bad batch %q", v)
+		v = strings.TrimSpace(v)
+		if key == "batch" {
+			b, err := strconv.Atoi(v)
+			if err != nil || b < 1 {
+				return fmt.Errorf("-experiment: bad batch %q", v)
+			}
+			settings = append(settings, setting{name: "batch " + v, batch: b})
+			continue
 		}
-		batches = append(batches, b)
+		st := setting{name: "fixed " + v}
+		if v != "none" {
+			for _, x := range strings.Split(v, "+") {
+				n, err := strconv.Atoi(x)
+				if err != nil {
+					return fmt.Errorf("-experiment: bad version %q", x)
+				}
+				st.fixed = append(st.fixed, n)
+			}
+		}
+		settings = append(settings, st)
 	}
 	start, startLabel, err := loadLineup(ctx, s, from)
 	if err != nil {
@@ -80,15 +102,16 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 	cfg := engine.DefaultConfig()
 	inner := nets
 	inner.benchPairs = 0 // the experiment benchmarks each arm itself
-	log.Printf("experiment: batch %v, %d games per arm, %d seed(s), from %s, %d anchor(s)", batches, games, seeds, startLabel, len(anchors))
+	log.Printf("experiment: %s, %d games per arm, %d seed(s), from %s, %d anchor(s)", spec, games, seeds, startLabel, len(anchors))
 	var arms []*arm
 	for k := 1; k <= seeds; k++ {
-		for _, b := range batches {
-			a := &arm{label: fmt.Sprintf("batch %d, seed %d", b, k), batch: b, seed: k, games: games, vs: map[string]arena.BenchResult{}}
+		for _, st := range settings {
+			a := &arm{label: fmt.Sprintf("%s, seed %d", st.name, k), batch: st.batch, fixed: st.fixed, seed: k, games: games,
+				vs: map[string]arena.BenchResult{}}
 			arms = append(arms, a)
 			start.Into(nets.agents)
 			p := pgstore.JobParams{Seats: arena.AgentNames(), Games: games, Seed: int64(1_000_003 * k),
-				Train: &pgstore.TrainParams{Batch: b}}
+				Train: &pgstore.TrainParams{Batch: a.batch, LeagueFixed: a.fixed}}
 			id, err := s.AddJob(ctx, "experiment: "+a.label, p)
 			if err != nil {
 				return err

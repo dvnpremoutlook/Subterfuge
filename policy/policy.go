@@ -39,6 +39,9 @@ type Stats struct {
 	Relocations      int            `json:"relocations,omitempty"`        // economy specialists moved to where they work
 	Placements       int            `json:"placements,omitempty"`         // specialists moved between my ports by the place head
 	PackageAttacks   int            `json:"package_attacks,omitempty"`    // attacks planned around a specialist package
+	PackagesOffered  int            `json:"packages_offered,omitempty"`   // package attacks the attack head was offered
+	EscortOffered    map[string]int `json:"escort_offered,omitempty"`     // go-or-stay decisions, by specialist kind
+	EscortWent       map[string]int `json:"escort_went,omitempty"`        // of which it went
 	Hires            map[string]int `json:"hires,omitempty"`              // hires by kind
 }
 
