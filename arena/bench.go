@@ -42,7 +42,9 @@ type BenchResult struct {
 	WinsA  int `json:"wins_a"`
 	WinsB  int `json:"wins_b"`
 	NoWins int `json:"no_winner"`
-	// Share is A's share of the decided games, with a 95% Wilson interval.
+	// Share is A's share of the decided games, with a 95% interval that
+	// treats each pair of games as one sample (the two games of a pair share
+	// a map, so they aren't independent).
 	Share   float64 `json:"share"`
 	ShareLo float64 `json:"share_lo"`
 	ShareHi float64 `json:"share_hi"`
@@ -121,6 +123,7 @@ func Benchmark(ctx context.Context, a, b Lineup, pairs int, seed int64, parallel
 	wg.Wait()
 	var out BenchResult
 	var diffs []float64
+	var pairWins, pairDecided []float64
 	var rewA, rewB, oreA, oreB, nA, nB, hours float64
 	for _, po := range res {
 		if !po.ok {
@@ -133,11 +136,12 @@ func Benchmark(ctx context.Context, a, b Lineup, pairs int, seed int64, parallel
 		rewA, rewB, oreA, oreB, nA, nB = rewA+po.rewA, rewB+po.rewB, oreA+po.oreA, oreB+po.oreB, nA+po.nA, nB+po.nB
 		hours += po.hours
 		diffs = append(diffs, po.rewA/po.nA-po.rewB/po.nB)
+		pairWins, pairDecided = append(pairWins, float64(po.winsA)), append(pairDecided, float64(po.winsA+po.winsB))
 	}
 	if out.Games == 0 {
 		return out
 	}
-	out.Share, out.ShareLo, out.ShareHi = wilson(out.WinsA, out.WinsA+out.WinsB)
+	out.Share, out.ShareLo, out.ShareHi = clusteredShare(pairWins, pairDecided)
 	out.PlaceA, out.PlaceB = rewA/nA, rewB/nB
 	out.OreA, out.OreB = oreA/nA, oreB/nB
 	out.Hours = hours / float64(out.Games)
@@ -154,6 +158,31 @@ func Benchmark(ctx context.Context, a, b Lineup, pairs int, seed int64, parallel
 	half := 1.96 * sd / math.Sqrt(float64(len(diffs)))
 	out.Diff, out.DiffLo, out.DiffHi = mean, mean-half, mean+half
 	return out
+}
+
+// clusteredShare is the share Σwins/Σdecided over pairs of games with a 95%
+// interval from the between-pair variance of a ratio estimate (each pair is
+// one sample). With fewer than 2 informative pairs it falls back to Wilson.
+func clusteredShare(wins, decided []float64) (p, lo, hi float64) {
+	var W, N float64
+	k := 0
+	for i := range wins {
+		W, N = W+wins[i], N+decided[i]
+		if decided[i] > 0 {
+			k++
+		}
+	}
+	if k < 2 || N == 0 {
+		return wilson(int(W), int(N))
+	}
+	p = W / N
+	ss := 0.0
+	for i := range wins {
+		d := wins[i] - p*decided[i]
+		ss += d * d
+	}
+	se := math.Sqrt(float64(k) / float64(k-1) * ss / (N * N))
+	return p, math.Max(0, p-1.96*se), math.Min(1, p+1.96*se)
 }
 
 // wilson is the share k/n with its 95% Wilson score interval.

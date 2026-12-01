@@ -30,3 +30,23 @@ func TestWilson(t *testing.T) {
 		t.Fatalf("%v %v %v", p, lo, hi)
 	}
 }
+
+// Pairs that always split 1-1 carry no information about who is better,
+// yet look decisive game by game; the clustered interval stays honest the
+// other way: pairs won 2-0 or 0-2 give a wider interval than independent
+// games would.
+func TestClusteredShare(t *testing.T) {
+	var w, n []float64
+	for i := 0; i < 50; i++ {
+		if i%2 == 0 {
+			w, n = append(w, 2), append(n, 2)
+		} else {
+			w, n = append(w, 0), append(n, 2)
+		}
+	}
+	p, lo, hi := clusteredShare(w, n)
+	_, wlo, whi := wilson(50, 100)
+	if p != 0.5 || hi-lo <= whi-wlo {
+		t.Fatalf("clustered %v [%v,%v] should be wider than wilson [%v,%v]", p, lo, hi, wlo, whi)
+	}
+}

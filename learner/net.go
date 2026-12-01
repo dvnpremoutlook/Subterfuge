@@ -293,11 +293,15 @@ func (s Spec) Upgrade(n *Net, seed int64) (*Net, bool) {
 
 // forward returns the score and hidden activations for x.
 func (hn *HeadNet) forward(x []float64) (float64, []float64) {
+	return hn.forwardInto(x, make([]float64, Hidden))
+}
+
+// forwardInto is forward writing the hidden activations into h (len Hidden).
+func (hn *HeadNet) forwardInto(x, h []float64) (float64, []float64) {
 	s := 0.0
 	for j, v := range x {
 		s += hn.Lin[j] * v
 	}
-	h := make([]float64, Hidden)
 	for i := 0; i < Hidden; i++ {
 		z := hn.B[i]
 		for j, v := range x {
@@ -316,9 +320,10 @@ func (hn *HeadNet) probs(opts [][]float64) ([]float64, [][]float64) { return hn.
 func (hn *HeadNet) probsT(opts [][]float64, temp float64) ([]float64, [][]float64) {
 	scores := make([]float64, len(opts))
 	hidden := make([][]float64, len(opts))
+	buf := make([]float64, len(opts)*Hidden) // one allocation for every option's activations
 	mx := math.Inf(-1)
 	for i, x := range opts {
-		scores[i], hidden[i] = hn.forward(x)
+		scores[i], hidden[i] = hn.forwardInto(x, buf[i*Hidden:(i+1)*Hidden:(i+1)*Hidden])
 		scores[i] /= temp
 		mx = math.Max(mx, scores[i])
 	}

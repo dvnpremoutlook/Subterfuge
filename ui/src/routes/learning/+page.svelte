@@ -76,7 +76,10 @@
 	});
 	const eta = $derived(running && perHour > 0 ? ((run!.games - run!.games_done) / perHour) * 3.6e6 : 0);
 	const fmtDur = (ms: number) => (ms > 3.6e6 ? `${(ms / 3.6e6).toFixed(1)} h` : `${Math.max(1, Math.round(ms / 6e4))} min`);
-	const checkEvery = $derived((run?.batch ?? 16) * (run?.eval_every ?? 25));
+	// checks run every eval_every updates when set, else every eval_every_games (default 800) games
+	const checkEvery = $derived(
+		run?.eval_every_set ? (run?.batch ?? 32) * run.eval_every_set : Math.max(1, Math.round((run?.eval_every_games ?? 800) / (run?.batch ?? 32))) * (run?.batch ?? 32)
+	);
 
 	// --- charts: one question each
 	const xs = $derived(checks.map((r) => r.games));

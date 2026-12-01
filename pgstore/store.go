@@ -263,9 +263,16 @@ type JobParams struct {
 
 // TrainParams tune a training job (zero values take the defaults).
 type TrainParams struct {
-	Batch     int `json:"batch,omitempty"`      // games per update (16)
-	EvalEvery int `json:"eval_every,omitempty"` // updates between evaluations (25)
+	Batch     int `json:"batch,omitempty"`      // games per update (32)
+	EvalEvery int `json:"eval_every,omitempty"` // updates between evaluations (default: every 800 games)
 	EvalGames int `json:"eval_games,omitempty"` // games per evaluation (24)
+	// EvalEveryGames and LeagueEveryGames set checks and league snapshots in
+	// training games, so runs with different batch sizes are measured on the
+	// same schedule (defaults 800 and 320 games).
+	EvalEveryGames   int     `json:"eval_every_games,omitempty"`
+	LeagueEveryGames int     `json:"league_every_games,omitempty"`
+	LeagueFixed      []int   `json:"league_fixed,omitempty"`       // versions kept in the league for good (opponent diversity)
+	LeagueFixedShare float64 `json:"league_fixed_share,omitempty"` // share of league seats for them (0.5)
 }
 
 // Job is a claimed job.

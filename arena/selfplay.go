@@ -36,6 +36,11 @@ type SelfPlay struct {
 	LeagueSize  int // past versions kept (default 8)
 	EvalEvery   int // updates between evaluations (default 25; 0 = never)
 	EvalGames   int // games per evaluation opponent (default 24)
+	// EvalEveryGames / LeagueEveryGames, when set (and EvalEvery /
+	// LeagueEvery aren't), schedule checks and league snapshots every that
+	// many training games, rounded to whole updates.
+	EvalEveryGames   int
+	LeagueEveryGames int
 	// The guard stops a run whose agents have clearly got worse: when wins
 	// against the run's start average below GuardBelow over the last
 	// GuardChecks checks, every agent goes back to its best checked
@@ -44,6 +49,10 @@ type SelfPlay struct {
 	// < 0 turns it off.
 	GuardChecks int
 	GuardBelow  float64
+	// Start, when set, is the lineup the run started from (a resumed run);
+	// checks, the guard and benchmarks measure against it. Default: the
+	// networks as Run begins.
+	Start *Lineup
 	Seed        int64
 	Cfg         *engine.Config // nil = default rules
 
@@ -69,6 +78,12 @@ func (sp *SelfPlay) defaults() {
 	}
 	if sp.Batch <= 0 {
 		sp.Batch = 32
+	}
+	if sp.EvalEveryGames > 0 && sp.EvalEvery <= 0 { // schedules in games: the same for any batch size
+		sp.EvalEvery = max(1, (sp.EvalEveryGames+sp.Batch/2)/sp.Batch)
+	}
+	if sp.LeagueEveryGames > 0 && sp.LeagueEvery <= 0 {
+		sp.LeagueEvery = max(1, (sp.LeagueEveryGames+sp.Batch/2)/sp.Batch)
 	}
 	if sp.LeagueEvery <= 0 {
 		sp.LeagueEvery = 10
@@ -332,6 +347,9 @@ func (sp *SelfPlay) Run(ctx context.Context, brains map[string]*Brains) error {
 	mem := &rolling{}
 	start := freshAll()
 	first := snapshotAll(brains) // where this run started, to measure it by
+	if sp.Start != nil {         // a resumed run: its true start
+		first = sp.Start.n
+	}
 	// guard: recent wins against the start, and the best networks checked
 	best, bestAvg, bestAt := first, 0.5, 0
 	var guard []float64

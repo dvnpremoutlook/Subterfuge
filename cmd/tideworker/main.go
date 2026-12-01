@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"runtime/pprof"
 	"strconv"
 	"strings"
 	"sync"
@@ -55,6 +56,9 @@ func main() {
 	bench := flag.String("bench", "", `compare two lineups of agent networks in paired games, store the result and exit: "A:B", each "latest", "fresh" or a version (e.g. "latest:1500")`)
 	benchPairs := flag.Int("bench-pairs", 100, "pairs of games per benchmark (each pair swaps seats on one map)")
 	benchAnchor := flag.Int("bench-anchor", 0, "also benchmark each finished training run against this version (0 = only against the run's start)")
+	exportAnalysis := flag.String("export-analysis", "", "write jobs, checks, benchmarks and sampled model metrics (no weights) to this .json.gz file for analysis, then exit")
+	cpuProfile := flag.String("cpuprofile", "", "write a CPU profile of this worker to this file (inspect with: go tool pprof -top FILE)")
+	pin := flag.String("pin", "", `keep every agent's networks at this version ("latest" or a number) forever, then exit`)
 	rollbackTo := flag.Int("rollback-to", 0, "store every agent's networks as they were at this version (or the nearest kept one before it) as their latest versions and exit")
 	flag.Parse()
 
@@ -69,6 +73,52 @@ func main() {
 		if err := benchCmd(ctx, s, *bench, *benchPairs); err != nil {
 			log.Fatal(err)
 		}
+		return
+	}
+	if *cpuProfile != "" {
+		f, perr := os.Create(*cpuProfile)
+		if perr != nil {
+			log.Fatal(perr)
+		}
+		if perr := pprof.StartCPUProfile(f); perr != nil {
+			log.Fatal(perr)
+		}
+		defer pprof.StopCPUProfile()
+		log.Printf("CPU profile to %s (stop the worker with Ctrl-C to finish it)", *cpuProfile)
+	}
+	if *exportAnalysis != "" {
+		f, ferr := os.Create(*exportAnalysis + ".tmp")
+		if ferr != nil {
+			log.Fatal(ferr)
+		}
+		if ferr := s.AnalysisExport(ctx, f); ferr != nil {
+			log.Fatal(ferr)
+		}
+		if ferr := f.Close(); ferr != nil {
+			log.Fatal(ferr)
+		}
+		if ferr := os.Rename(*exportAnalysis+".tmp", *exportAnalysis); ferr != nil {
+			log.Fatal(ferr)
+		}
+		st, _ := os.Stat(*exportAnalysis)
+		log.Printf("wrote %s (%.1f MB)", *exportAnalysis, float64(st.Size())/1e6)
+		return
+	}
+	if *pin != "" {
+		if *pin == "latest" {
+			err = s.PinLatest(ctx)
+		} else if v, perr := strconv.Atoi(*pin); perr != nil {
+			err = fmt.Errorf("-pin %q: want latest or a version", *pin)
+		} else {
+			var got map[string]int
+			if got, err = s.PinVersion(ctx, v); err == nil {
+				log.Printf("pinned %d networks (agent-1 tactics at v%d)", len(got), got["tactics/agent-1"])
+			}
+		}
+		if err != nil {
+			log.Fatal(err)
+		}
+		log.Printf("pinned: those weights will never be dropped")
 		return
 	}
 	if *rollbackTo > 0 {
@@ -241,6 +291,7 @@ func train(ctx context.Context, s *pgstore.Store, j *pgstore.Job, nets trainers)
 	start := time.Now()
 	sp := &arena.SelfPlay{Games: p.Games - j.GamesDone, Parallel: nets.trainParallel, Batch: t.Batch,
 		EvalEvery: t.EvalEvery, EvalGames: t.EvalGames, Seed: p.Seed + int64(j.GamesDone), Cfg: cfg,
+		EvalEveryGames: t.EvalEveryGames, LeagueEveryGames: t.LeagueEveryGames,
 		OnGame: func(int) error {
 			cancelled, err := s.JobGameDone(ctx, j.ID)
 			if cancelled {
@@ -271,11 +322,30 @@ func train(ctx context.Context, s *pgstore.Store, j *pgstore.Job, nets trainers)
 			}
 			return nil
 		}}
-	if sp.EvalEvery == 0 {
-		sp.EvalEvery = 25
+	if sp.EvalEvery == 0 && sp.EvalEveryGames == 0 {
+		sp.EvalEveryGames = 800 // a check every 800 training games, whatever the batch
+	}
+	if sp.LeagueEvery == 0 && sp.LeagueEveryGames == 0 {
+		sp.LeagueEveryGames = 320 // a league snapshot every 320 training games
 	}
 	runStart := arena.LineupFrom(nets.agents)
 	startV := nets.agents["agent-1"].Tactics.Snapshot().Version
+	if sv := s.JobStartVersion(ctx, j.ID); sv == 0 {
+		// a new run: keep the weights it starts from, to measure it by later
+		if err := s.PinLatest(ctx); err != nil {
+			return err
+		}
+		if err := s.SetJobStartVersion(ctx, j.ID, startV); err != nil {
+			return err
+		}
+	} else if sv != startV { // resumed: measure against where the run really started
+		if l, _, lerr := loadLineup(ctx, s, strconv.Itoa(sv)); lerr != nil {
+			log.Printf("job %d: can't load its start (v%d), measuring from v%d: %v", j.ID, sv, startV, lerr)
+		} else {
+			runStart, startV = l, sv
+			sp.Start = &runStart
+		}
+	}
 	err = sp.Run(jobCtx, nets.agents)
 	if errors.Is(err, context.Canceled) && ctx.Err() == nil {
 		return nil // the job was cancelled from the UI

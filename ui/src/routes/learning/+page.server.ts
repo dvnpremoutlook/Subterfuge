@@ -8,6 +8,8 @@ export const load: PageServerLoad = async ({ url }) => {
 		SELECT j.id::int, j.status, j.games_done, (j.params->>'games')::int AS games, j.created_at, j.started_at,
 			j.finished_at, coalesce((j.params->'train'->>'batch')::int, 32) AS batch,
 			coalesce((j.params->'train'->>'eval_every')::int, 25) AS eval_every,
+			(j.params->'train'->>'eval_every_games')::int AS eval_every_games,
+			(j.params->'train'->>'eval_every')::int AS eval_every_set,
 			(SELECT count(*) FROM nets n WHERE n.job_id = j.id)::int AS updates
 		FROM jobs j WHERE j.params ? 'train' ORDER BY j.id DESC LIMIT 50`.catch(() => []);
 	const want = Number(url.searchParams.get('run'));
