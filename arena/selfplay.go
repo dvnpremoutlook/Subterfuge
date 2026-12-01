@@ -49,6 +49,11 @@ type SelfPlay struct {
 	// < 0 turns it off.
 	GuardChecks int
 	GuardBelow  float64
+	// GuardPairs is the size of the paired benchmark (pairs of games against
+	// the run's start) that must confirm a decline before the guard stops
+	// the run: its whole 95% interval must be below even. Default 50; a
+	// negative value trusts the checks alone.
+	GuardPairs int
 	// Fixed are frozen lineups kept in the league for good (opponent
 	// diversity: e.g. earlier versions that played a different style).
 	// FixedShare of the league's seats (about 20% of all seats) go to them,
@@ -92,6 +97,9 @@ func (sp *SelfPlay) defaults() {
 	}
 	if sp.GuardBelow == 0 {
 		sp.GuardBelow = 0.35
+	}
+	if sp.GuardPairs == 0 {
+		sp.GuardPairs = 50
 	}
 	if sp.Parallel <= 0 {
 		sp.Parallel = runtime.NumCPU()
@@ -522,13 +530,28 @@ func (sp *SelfPlay) Run(ctx context.Context, brains map[string]*Brains) error {
 						best, bestAvg, bestAt = cur, avg, updates
 					}
 					if sp.GuardBelow >= 0 && avg < sp.GuardBelow {
-						for a, b := range brains {
-							b.Tactics.Restore(best[a].tac)
-							b.Diplomacy.Restore(best[a].dip)
+						// checks are small and looked at again and again, so a low
+						// average happens by chance; confirm with a paired benchmark
+						// before stopping (GuardPairs pairs; 0 = trust the checks)
+						confirmed, share, hi := true, avg, avg
+						if sp.GuardPairs > 0 {
+							r := Benchmark(ctx, Lineup{cur}, Lineup{first}, sp.GuardPairs, rng.Int63(), sp.Parallel, sp.Cfg)
+							confirmed, share, hi = r.ShareHi < 0.5, r.Share, r.ShareHi
+							eval["guard_bench_share"], eval["guard_bench_hi"] = r.Share, r.ShareHi
 						}
-						eval["guard_restored"] = float64(bestAt)
-						regressed = fmt.Errorf("%w: won %.0f%% against this run's start over the last %d checks; "+
-							"restored the networks from update %d of this run", ErrRegressed, 100*avg, n, bestAt)
+						if confirmed {
+							for a, b := range brains {
+								b.Tactics.Restore(best[a].tac)
+								b.Diplomacy.Restore(best[a].dip)
+							}
+							eval["guard_restored"] = float64(bestAt)
+							regressed = fmt.Errorf("%w: won %.0f%% against this run's start over the last %d checks, and %.0f%% "+
+								"(at most %.0f%%) in a paired benchmark; restored the networks from update %d of this run",
+								ErrRegressed, 100*avg, n, 100*share, 100*hi, bestAt)
+						} else {
+							eval["guard_cleared"] = share
+							guard = guard[:0] // a fresh window: the benchmark found no clear decline
+						}
 					}
 				}
 			}

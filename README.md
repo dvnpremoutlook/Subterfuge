@@ -337,7 +337,9 @@ its own yet, it starts from the shared ones trained before agents had their
 own.
 
 **Guard:** if the agents win clearly less than the networks they started the
-run with (under 35% on average over the last 3 checks), the run stops,
+run with (under 35% on average over the last 3 checks, confirmed by a paired
+benchmark of 50 pairs whose whole 95% interval is below even; checks alone
+dip that low by chance), the run stops,
 every agent goes back to its best checked networks of the run (or its
 start), those are saved as the latest versions, and the Learning page says
 so. Only one worker can train on a database at a time (a Postgres advisory

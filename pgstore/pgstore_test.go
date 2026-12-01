@@ -267,6 +267,9 @@ func TestPinAndAnalysisExport(t *testing.T) {
 			t.Fatalf("export lacks %s", k)
 		}
 	}
+	if !bytes.Contains(doc["benchmarks"], []byte(`"share"`)) || !bytes.Contains(doc["benchmarks"], []byte(`"a"`)) {
+		t.Fatalf("benchmarks exported without their rows: %s", doc["benchmarks"])
+	}
 	if !bytes.Contains(doc["nets"], []byte(`"version":2`)) || bytes.Contains(doc["nets"], []byte(`"data"`)) {
 		t.Fatal("export should hold the pinned version's metrics and no weights")
 	}
