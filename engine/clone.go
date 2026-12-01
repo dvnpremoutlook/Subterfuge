@@ -16,7 +16,8 @@ func (g *Game) Clone(seed int64, bots []Bot) *Game {
 	cfg := *g.Cfg
 	c := &Game{Cfg: &cfg, Seed: seed, T: g.T, W: g.W, H: g.H, bots: bots,
 		rng: rand.New(rand.NewSource(seed)), shipByID: map[int]*Ship{},
-		nextShip: g.nextShip, nextOrder: g.nextOrder, nextSpec: g.nextSpec, made: map[string]int{}}
+		nextShip: g.nextShip, nextOrder: g.nextOrder, nextSpec: g.nextSpec, made: map[string]int{},
+		portDist: g.portDist} // read-only: ports never move
 	for k, n := range g.made {
 		c.made[k] = n
 	}

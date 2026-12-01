@@ -1,13 +1,17 @@
 package pgstore
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
+	"encoding/json"
 	"fmt"
 	"math/rand"
 	"os"
 	"reflect"
 	"strings"
 	"testing"
+	"tidebound/learner"
 
 	"github.com/jackc/pgx/v5"
 
@@ -211,5 +215,59 @@ func TestPauseResume(t *testing.T) {
 	j, _ := s.ClaimJob(ctx, "w2")
 	if j == nil || j.ID != id || j.GamesDone != 2 {
 		t.Fatalf("resume: %+v", j)
+	}
+}
+
+// Pinned weights survive later versions; the analysis export carries jobs,
+// checks, benchmarks and sampled metrics.
+func TestPinAndAnalysisExport(t *testing.T) {
+	s := testDB(t)
+	ctx := context.Background()
+	spec := learner.TacticsSpec().ForAgent("agent-1")
+	save := func(v int) {
+		n := learner.New(spec, 1)
+		n.Version = v
+		if err := s.SaveNet(ctx, n, 0, 0, &learner.Metrics{Model: spec.Model, Version: v}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for v := 1; v <= 2; v++ {
+		save(v)
+	}
+	// pin while v2 still has its weights (it's the latest), as -pin latest does
+	if got, err := s.PinVersion(ctx, 2); err != nil || got[spec.Model] != 2 {
+		t.Fatalf("pin: %v %v", got, err)
+	}
+	for v := 3; v <= 6; v++ {
+		save(v)
+	}
+	if n, err := s.NetAt(ctx, spec.Model, 2); err != nil || n == nil || n.Version != 2 {
+		t.Fatalf("pinned v2 lost: %v %v", n, err)
+	}
+	if n, _ := s.NetAt(ctx, spec.Model, 3); n == nil || n.Version != 2 {
+		t.Fatal("unpinned v3 should have been dropped (nearest kept is v2)")
+	}
+	if err := s.SaveBenchmark(ctx, 0, "a", "b", 2, map[string]float64{"share": 0.5}); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := s.AnalysisExport(ctx, &buf); err != nil {
+		t.Fatal(err)
+	}
+	zr, err := gzip.NewReader(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]json.RawMessage
+	if err := json.NewDecoder(zr).Decode(&doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"jobs", "evals", "benchmarks", "nets"} {
+		if _, ok := doc[k]; !ok {
+			t.Fatalf("export lacks %s", k)
+		}
+	}
+	if !bytes.Contains(doc["nets"], []byte(`"version":2`)) || bytes.Contains(doc["nets"], []byte(`"data"`)) {
+		t.Fatal("export should hold the pinned version's metrics and no weights")
 	}
 }

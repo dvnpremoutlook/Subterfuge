@@ -329,7 +329,12 @@ func TestValidate(t *testing.T) {
 // escort weights; the place head is new.
 func TestMigrateTacticsV1(t *testing.T) {
 	spec := TacticsSpec().ForAgent("agent-5")
-	v1 := spec.From[0]
+	var v1 Spec
+	for _, f := range spec.From {
+		if f.Rev == 1 {
+			v1 = f
+		}
+	}
 	old := New(v1, 4)
 	old.Rev = 1
 	for i := range old.Heads[3].Out {
@@ -344,5 +349,78 @@ func TestMigrateTacticsV1(t *testing.T) {
 	a, b := old.Probs(int(policy.HeadEscort), o), n.Probs(int(policy.HeadEscort), o)
 	if math.Abs(a[0]-b[0]) > 1e-12 || len(n.Heads) != int(policy.NumHeads) {
 		t.Fatalf("escort changed: %v vs %v", a, b)
+	}
+}
+
+// TestMigrateStateV2: a revision-2 network migrates to revision 3 with its
+// policy heads unchanged and its value estimates unchanged even when the
+// situation inputs are set (their weights start at zero).
+func TestMigrateStateV2(t *testing.T) {
+	spec := TacticsSpec().ForAgent("agent-7")
+	v2 := spec.From[0]
+	if v2.Rev != 2 || len(v2.State) != 0 || len(spec.State) == 0 {
+		t.Fatal("specs")
+	}
+	old := New(v2, 5)
+	old.Rev = 2
+	rng := rand.New(rand.NewSource(3))
+	for _, hn := range old.all() {
+		for i := range hn.Out {
+			hn.Out[i] = rng.NormFloat64()
+		}
+	}
+	n, ok := spec.Upgrade(old, 1)
+	if !ok || n.Validate(spec) != nil {
+		t.Fatal("upgrade failed")
+	}
+	opts := [][]float64{make([]float64, policy.FeatureCount(policy.HeadRig)), make([]float64, policy.FeatureCount(policy.HeadRig))}
+	for _, o := range opts {
+		for j := range o {
+			o[j] = rng.Float64()
+		}
+	}
+	state := make([]float64, len(spec.State))
+	for j := range state {
+		state[j] = rng.Float64()
+	}
+	v0, _ := old.Values[policy.HeadRig].forward(meanOption(opts))
+	v1, _ := n.Values[policy.HeadRig].forward(valueInput(opts, state, len(spec.State)))
+	if math.Abs(v0-v1) > 1e-12 {
+		t.Fatalf("value changed: %v vs %v", v0, v1)
+	}
+	a, b := old.Probs(int(policy.HeadRig), opts), n.Probs(int(policy.HeadRig), opts)
+	if math.Abs(a[0]-b[0]) > 1e-12 {
+		t.Fatal("policy changed")
+	}
+}
+
+// TestValueUsesState: the value head learns from the situation when the
+// options say nothing about the outcome.
+func TestValueUsesState(t *testing.T) {
+	tr := NewTrainer(TacticsSpec(), nil, Config{LR: 0.02})
+	rng := rand.New(rand.NewSource(11))
+	opts := [][]float64{option(map[string]float64{"heuristic": 1}), option(map[string]float64{"noop": 1})}
+	var first, last float64
+	for batch := 0; batch < 150; batch++ {
+		net := tr.Snapshot()
+		var seats []Seat
+		for s := 0; s < 8; s++ {
+			st := make([]float64, len(policy.StateNames))
+			r := 0.0
+			if s%2 == 0 {
+				st[0], r = 1, 1 // ahead on ore: will finish well
+			}
+			sm := &Sampler{Net: net, Rng: rng}
+			sm.PickState(policy.HeadAttack, opts, st)
+			seats = append(seats, Seat{Steps: sm.Steps, Reward: r})
+		}
+		m, _ := tr.Learn([]Game{{Seats: seats}})
+		if batch == 0 {
+			first = m.ExplainedVar
+		}
+		last = m.ExplainedVar
+	}
+	if last < 0.5 || last <= first {
+		t.Fatalf("explained variance %.2f -> %.2f: the value head should learn from the situation", first, last)
 	}
 }

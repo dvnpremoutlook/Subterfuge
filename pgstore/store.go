@@ -263,9 +263,16 @@ type JobParams struct {
 
 // TrainParams tune a training job (zero values take the defaults).
 type TrainParams struct {
-	Batch     int `json:"batch,omitempty"`      // games per update (16)
-	EvalEvery int `json:"eval_every,omitempty"` // updates between evaluations (25)
+	Batch     int `json:"batch,omitempty"`      // games per update (32)
+	EvalEvery int `json:"eval_every,omitempty"` // updates between evaluations (default: every 800 games)
 	EvalGames int `json:"eval_games,omitempty"` // games per evaluation (24)
+	// EvalEveryGames and LeagueEveryGames set checks and league snapshots in
+	// training games, so runs with different batch sizes are measured on the
+	// same schedule (defaults 800 and 320 games).
+	EvalEveryGames   int     `json:"eval_every_games,omitempty"`
+	LeagueEveryGames int     `json:"league_every_games,omitempty"`
+	LeagueFixed      []int   `json:"league_fixed,omitempty"`       // versions kept in the league for good (opponent diversity)
+	LeagueFixedShare float64 `json:"league_fixed_share,omitempty"` // share of league seats for them (0.5)
 }
 
 // Job is a claimed job.
@@ -367,4 +374,11 @@ func (s *Store) JobGamesDone(ctx context.Context, id int64) int {
 	var n int
 	_ = s.Pool.QueryRow(ctx, `SELECT games_done FROM jobs WHERE id = $1`, id).Scan(&n)
 	return n
+}
+
+// StartJob marks a job running on worker (for jobs a worker runs itself,
+// such as an experiment's arms, instead of claiming them from the queue).
+func (s *Store) StartJob(ctx context.Context, id int64, worker string) error {
+	_, err := s.Pool.Exec(ctx, `UPDATE jobs SET status = 'running', worker = $2, started_at = now() WHERE id = $1`, id, worker)
+	return err
 }

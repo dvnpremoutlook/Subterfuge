@@ -57,7 +57,8 @@ type Game struct {
 	// lookups is a cache for read-only phases (building an observation,
 	// computing ship speeds between events): specialist counts per player
 	// and the ports with a Boom Keeper. nil outside those phases.
-	lookups *lookupCache
+	lookups  *lookupCache
+	portDist []float64 // port-to-port distances, n×n, built at start (ports never move)
 }
 
 type lookupCache struct {
@@ -178,6 +179,7 @@ func newGame(bots []Bot, seed int64, cfg *Config, names []string) *Game {
 }
 
 func (g *Game) start() {
+	g.buildPortDist()
 	g.nextCheckin = make([]float64, len(g.bots))
 	for p, b := range g.bots {
 		b.Setup(p, rand.New(rand.NewSource(g.Seed*1000+int64(p))), g.Cfg)
@@ -228,10 +230,25 @@ func (g *Game) Dist(ax, ay, bx, by float64) float64 {
 	return math.Hypot(dx, dy)
 }
 
-// PortDist is the distance between two ports.
+// PortDist is the distance between two ports (from the table built when
+// the game starts: ports never move, and the values are the same).
 func (g *Game) PortDist(a, b int) float64 {
+	if n := len(g.Ports); len(g.portDist) == n*n {
+		return g.portDist[a*n+b]
+	}
 	A, B := g.Ports[a], g.Ports[b]
 	return g.Dist(A.X, A.Y, B.X, B.Y)
+}
+
+// buildPortDist fills the port distance table.
+func (g *Game) buildPortDist() {
+	n := len(g.Ports)
+	g.portDist = make([]float64, n*n)
+	for a, A := range g.Ports {
+		for b, B := range g.Ports {
+			g.portDist[a*n+b] = g.Dist(A.X, A.Y, B.X, B.Y)
+		}
+	}
 }
 
 // ------------------------------------------------------------------ queries

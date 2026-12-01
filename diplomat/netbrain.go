@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"math"
 
+	"tidebound/engine"
 	"tidebound/history"
 	"tidebound/learner"
+	"tidebound/policy"
 )
 
 // The diplomacy network's decision heads (indexes into DiplomacySpec).
@@ -61,17 +63,38 @@ func DiplomacySpec() learner.Spec {
 	}
 	// Rev 1: the last four player features are the agent's own record
 	// (me_known, me_betray, me_reliable, me_accept), no longer a persona label.
-	return learner.Spec{Model: "diplomacy", Rev: 1, Init: map[string]float64{"heuristic": 3}, Heads: []learner.HeadDef{
+	// Rev 2: the value heads also read the player's situation (policy.StateNames).
+	heads := []learner.HeadDef{
 		{Name: "answer", Features: withOpts("o_accept", "o_reject", "o_wait", "hours/168")},
 		{Name: "propose", Features: withOpts("o_none", "hours/168")},
 		{Name: "partner", Features: withOpts("o_keep", "o_withdraw", "o_betray", "notice_given", "ends_in/48")},
 		{Name: "stance", Features: withOpts(stance...)},
-	}}
+	}
+	v1 := learner.Spec{Model: "diplomacy", Rev: 1, Init: map[string]float64{"heuristic": 3}, Heads: heads}
+	return learner.Spec{Model: "diplomacy", Rev: 2, Init: map[string]float64{"heuristic": 3}, Heads: heads,
+		State: policy.StateNames, From: []learner.Spec{v1}}
 }
 
 // Picker chooses among options with one head (a *learner.Sampler).
 type Picker interface {
 	PickHead(h int, opts [][]float64) int
+}
+
+// statePicker is a Picker that also records the player's situation with each
+// decision, for its value estimates (a *learner.Sampler).
+type statePicker interface {
+	PickHeadState(h int, opts [][]float64, state []float64) int
+}
+
+// pick asks the network's head h, with the situation when it records it.
+func (b *NetBrain) pick(s *Situation, h int, opts [][]float64) int {
+	if sp, ok := b.Net.(statePicker); ok && s.obs != nil {
+		if b.stateObs != s.obs || b.state == nil {
+			b.state, b.stateObs = policy.StateOf(s.obs, s.MaxH, s.VictoryOre), s.obs
+		}
+		return sp.PickHeadState(h, opts, b.state)
+	}
+	return b.Net.PickHead(h, opts)
 }
 
 // NetBrain is the diplomacy network as a brain. Its reference (the "hint")
@@ -80,9 +103,11 @@ type Picker interface {
 // imitates it, and training moves away from it where that wins more. It makes every diplomatic decision; it writes no chat
 // (an LLM voice can add that).
 type NetBrain struct {
-	Persona string
-	Net     Picker
-	ref     *Scripted
+	Persona  string
+	Net      Picker
+	ref      *Scripted
+	state    []float64 // the situation summary for value estimates, for stateObs
+	stateObs *engine.Observation
 }
 
 // NewNetBrain plays through the network with persona's choices as the hint.
@@ -203,7 +228,7 @@ func (b *NetBrain) Decide(s *Situation) (*Decision, *history.Turn, error) {
 		for i := range answerOpts {
 			opts = append(opts, option(base, oneHot(len(answerOpts), i, k.Hours/168), i == want))
 		}
-		switch b.Net.PickHead(HeadAnswer, opts) {
+		switch b.pick(s, HeadAnswer, opts) {
 		case 0:
 			d.Accept = append(d.Accept, PactReply{Pact: k.ID})
 		case 1:
@@ -228,7 +253,7 @@ func (b *NetBrain) Decide(s *Situation) (*Decision, *history.Turn, error) {
 		for i := range partnerOpts {
 			opts = append(opts, option(base, oneHot(len(partnerOpts), i, b2f(k.Notice), math.Max(0, k.EndsAt-s.T)/48), i == want))
 		}
-		switch b.Net.PickHead(HeadPartner, opts) {
+		switch b.pick(s, HeadPartner, opts) {
 		case 1:
 			if !k.Notice {
 				d.Withdraw = append(d.Withdraw, PactReply{Pact: k.ID})
@@ -262,7 +287,7 @@ func (b *NetBrain) Decide(s *Situation) (*Decision, *history.Turn, error) {
 		}
 		opts = append(opts, option(f.player(nil), []float64{1, 0}, refTo < 0))
 		if len(opts) > 1 {
-			if i := b.Net.PickHead(HeadPropose, opts); i >= 0 && i < len(props) {
+			if i := b.pick(s, HeadPropose, opts); i >= 0 && i < len(props) {
 				d.Propose = append(d.Propose, Proposal{To: props[i].to, Hours: math.Min(props[i].hours, s.MaxPactH)})
 			}
 		}
@@ -299,7 +324,7 @@ func (b *NetBrain) Decide(s *Situation) (*Decision, *history.Turn, error) {
 		for k := range Stances {
 			opts = append(opts, option(base, oneHot(len(Stances), k), k == want))
 		}
-		st := Stances[max(0, b.Net.PickHead(HeadStance, opts))]
+		st := Stances[max(0, b.pick(s, HeadStance, opts))]
 		trust, fear, host := st.Trust, st.Fear, st.Hostility
 		betray := betrayNow[p.ID]
 		d.Relations = append(d.Relations, RelationUpdate{Player: p.ID, Trust: &trust, Fear: &fear, Hostility: &host,

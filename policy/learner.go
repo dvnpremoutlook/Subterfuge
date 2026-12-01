@@ -176,7 +176,7 @@ func (b *Policy) learnRig(obs *engine.Observation, o *engine.Orders, mine map[in
 	noop := base()
 	noop[3], noop[4] = 1, b2f(heurPick == 2)
 	opts = append(opts, noop)
-	i := b.Learner.Pick(HeadRig, opts)
+	i := b.pick(HeadRig, opts)
 	switch {
 	case i >= 0 && i < len(sites):
 		if o.BuildRig(sites[i]) {
@@ -347,7 +347,7 @@ func (b *Policy) learnHire(offers []string) string {
 	none := make([]float64, len(HireFeatureNames))
 	none[0], none[1], none[2], none[3], none[4] = 1, 1, b2f(heur == ""), ports, t
 	opts = append(opts, none)
-	i := b.Learner.Pick(HeadHire, opts)
+	i := b.pick(HeadHire, opts)
 	if i < 0 || i >= len(offers) {
 		return ""
 	}

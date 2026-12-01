@@ -216,6 +216,10 @@ func (b *Policy) escort(t *tactical, src, dest, crew, launch, margin int, only m
 		if !worthAsking(role, launch, destFit) {
 			continue
 		}
+		if b.Stats.EscortOffered == nil {
+			b.Stats.EscortOffered, b.Stats.EscortWent = map[string]int{}, map[string]int{}
+		}
+		b.Stats.EscortOffered[s.Kind]++
 		heur := escortHint(s.Kind, launch, margin, crew, destFit, srcFit, t.threat[src], kinds[s.Kind])
 		goOpt := make([]float64, len(EscortFeatureNames))
 		stay := make([]float64, len(EscortFeatureNames))
@@ -239,7 +243,8 @@ func (b *Policy) escort(t *tactical, src, dest, crew, launch, margin int, only m
 		stay[escortIdx["stay_src_fit"]] = b2f(srcFit)
 		stay[escortIdx["stay_src_threat/50"]] = float64(t.threat[src]) / 50
 		stay[escortIdx["stay_src_home"]] = b2f(src == t.home)
-		if b.Learner.Pick(HeadEscort, [][]float64{goOpt, stay}) == 0 {
+		if b.pick(HeadEscort, [][]float64{goOpt, stay}) == 0 {
+			b.Stats.EscortWent[s.Kind]++
 			ids = append(ids, s.ID)
 			kinds[s.Kind]++
 			t.reserved[s.ID] = true
@@ -368,6 +373,7 @@ func (b *Policy) packages(obs *engine.Observation, targets []target, committed m
 		}
 		*cands = append(*cands, Candidate{Port: tg.id, Src: s.src, Need: bestNeed, Specs: s.ids, Features: f})
 		added++
+		b.Stats.PackagesOffered++
 	}
 }
 
@@ -506,7 +512,7 @@ func (b *Policy) place(o *engine.Orders, t *tactical, ids []int, avail map[int]i
 				f[placeIdx["move_k_"+s.Kind]] = 1
 				opts = append(opts, f)
 			}
-			i := b.Learner.Pick(HeadPlace, opts)
+			i := b.pick(HeadPlace, opts)
 			if i <= 0 || i > len(dests) {
 				continue
 			}

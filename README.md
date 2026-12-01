@@ -307,6 +307,17 @@ average of the places they cover. Smaller games stretch the same curve
 (1st +1, last −1). Checks report the same place reward ("score_vs_*": 50% =
 the same average place reward).
 
+**Value estimates read the situation** (tactics revision 3, diplomacy
+revision 2): besides a decision's mean option, each value head sees a
+summary of the player's position from its own observation
+(`policy.StateNames`: ore against the target, time, ports and share of
+ports, crew against cap, threat, rigs, shipyards, reactors, specialists,
+players alive, ore rank, the leader's ore, pacts, ore rate). Only the
+critics read it; what the networks choose and the reward are unchanged.
+Earlier networks migrate with those inputs at zero weight, so their
+estimates start unchanged. Updates log `explained_var` (share of outcome
+variance the value heads predict) and `adv_std`.
+
 Every agent's networks learn with PPO and a value baseline: every 32 games,
 each decision is credited with how its seat finished against the table (in
 standard deviations) minus what a small value head expected from that
@@ -348,6 +359,32 @@ saved (at most the last batch, about 32 games, was played but not yet learned
 from). **Resume** queues it to continue from its games done;
 **Stop** ends it for good. A resumed training run measures its checks, guard
 and end-of-run benchmark from where it resumed.
+
+**Pinning:** `tideworker -pin latest` (or `-pin 9000`) keeps those networks'
+weights forever; every training run pins the weights it starts from.
+**Analysis export:** `tideworker -export-analysis analysis.json.gz` writes
+jobs, checks, benchmarks and sampled metrics (a few MB, no weights).
+
+**Experiments:** `tideworker -experiment batch=32,96 -exp-from 11073
+-exp-games 48000 -exp-anchors 9000` trains one arm per setting (and per
+`-exp-seeds`) for the same number of games from the same pinned networks,
+then benchmarks each arm against the start, the anchors and the other arms,
+and prints a summary (games per hour and win shares with 95% intervals).
+Each arm is a normal training job on the Learning page; their final
+networks are pinned, and the last arm's are left as the latest.
+
+**Opponent diversity:** training params `league_fixed` (versions, e.g.
+`[1500, 4295]`) keep frozen lineups in the league for good; they get
+`league_fixed_share` (default half) of the past-opponent seats, recent
+snapshots the rest. `-experiment fixed=none,4295+1500` compares settings.
+**Cross-play:** `tideworker -crossplay 1500,4295,9000,latest` benchmarks every
+pair and prints a win-share table with each lineup's betrayals, survival and
+ore. **Diagnosis:** `-bench A:B -bench-persona-a loyal` gives side A a fixed
+persona hint; `-bench-hints-a escort,place` makes those heads of side A play
+their hint, to measure what each learned head adds. Checks also record
+specialist opportunities: `esc_offer/<kind>` and `esc_go/<kind>`
+(go-or-stay decisions per game and how often it went), `pkg_offered` and
+`pkg_taken`, and `spec_lost_per_sent`.
 
 **Rolling back by hand:** `go run ./cmd/tideworker -rollback-to 2250` stores
 every agent's networks as they were at that version (weights are kept every

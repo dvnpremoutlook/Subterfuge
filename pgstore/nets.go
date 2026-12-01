@@ -1,9 +1,11 @@
 package pgstore
 
 import (
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 
 	"github.com/jackc/pgx/v5"
 
@@ -82,7 +84,7 @@ func (s *Store) SaveNet(ctx context.Context, n *learner.Net, jobID, gameID int64
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE nets SET data = NULL WHERE model = $1 AND version < $2 AND version % 250 <> 0
-		AND data IS NOT NULL`, n.Model, n.Version); err != nil {
+		AND data IS NOT NULL AND NOT pinned`, n.Model, n.Version); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -132,4 +134,85 @@ func (s *Store) SaveBenchmark(ctx context.Context, jobID int64, a, b string, gam
 	}
 	_, err = s.Pool.Exec(ctx, `INSERT INTO benchmarks (job_id, a, b, games, data) VALUES ($1, $2, $3, $4, $5)`, job, a, b, games, raw)
 	return err
+}
+
+// PinVersion pins every model's weights at version v (the nearest kept
+// version at or before it, for each model), so they are never dropped.
+// It returns the versions pinned, by model; models are matched by prefix
+// (e.g. "tactics/" and "diplomacy/" for all agents).
+func (s *Store) PinVersion(ctx context.Context, v int) (map[string]int, error) {
+	rows, err := s.Pool.Query(ctx, `UPDATE nets n SET pinned = true FROM (
+			SELECT DISTINCT ON (model) model, version FROM nets
+			WHERE data IS NOT NULL AND version <= $1 AND model LIKE '%/agent-%'
+			ORDER BY model, version DESC) k
+		WHERE n.model = k.model AND n.version = k.version RETURNING n.model, n.version`, v)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var m string
+		var ver int
+		if err := rows.Scan(&m, &ver); err != nil {
+			return nil, err
+		}
+		out[m] = ver
+	}
+	return out, rows.Err()
+}
+
+// PinLatest pins every agent model's latest stored weights.
+func (s *Store) PinLatest(ctx context.Context) error {
+	_, err := s.Pool.Exec(ctx, `UPDATE nets n SET pinned = true FROM (
+			SELECT DISTINCT ON (model) model, version FROM nets
+			WHERE data IS NOT NULL AND model LIKE '%/agent-%' ORDER BY model, version DESC) k
+		WHERE n.model = k.model AND n.version = k.version`)
+	return err
+}
+
+// JobStartVersion is the version a training job started from (0 = not set).
+func (s *Store) JobStartVersion(ctx context.Context, id int64) int {
+	var v *int
+	_ = s.Pool.QueryRow(ctx, `SELECT start_version FROM jobs WHERE id = $1`, id).Scan(&v)
+	if v == nil {
+		return 0
+	}
+	return *v
+}
+
+// SetJobStartVersion records the version a training job started from.
+func (s *Store) SetJobStartVersion(ctx context.Context, id int64, v int) error {
+	_, err := s.Pool.Exec(ctx, `UPDATE jobs SET start_version = $2 WHERE id = $1 AND start_version IS NULL`, id, v)
+	return err
+}
+
+// AnalysisExport writes, as one gzipped JSON document, what analysing
+// training needs and nothing else (no weights, games or frames): every job,
+// every training check and benchmark, and each agent model's metrics at
+// every 25th version, each run's first and last versions and every pinned
+// version. It is usually a few MB.
+func (s *Store) AnalysisExport(ctx context.Context, w io.Writer) error {
+	var doc []byte
+	err := s.Pool.QueryRow(ctx, `SELECT json_build_object(
+		'exported_at', now(),
+		'jobs', (SELECT coalesce(json_agg(j ORDER BY j.id), '[]') FROM (SELECT id, created_at, status, label, params, worker,
+			started_at, finished_at, games_done, error, start_version FROM jobs) j),
+		'evals', (SELECT coalesce(json_agg(e ORDER BY e.id), '[]') FROM (SELECT id, job_id, games, created_at, data FROM evals) e),
+		'benchmarks', (SELECT coalesce(json_agg(b ORDER BY b.id), '[]') FROM (SELECT id, job_id, created_at, a, b, games, data FROM benchmarks) b),
+		'nets', (SELECT coalesce(json_agg(n ORDER BY n.model, n.version), '[]') FROM (
+			SELECT model, version, job_id, games, created_at, pinned, metrics FROM (
+				SELECT *, row_number() OVER (PARTITION BY model, job_id ORDER BY version) AS i,
+					row_number() OVER (PARTITION BY model, job_id ORDER BY version DESC) AS j
+				FROM nets WHERE model LIKE '%/agent-%') x
+			WHERE version % 25 = 0 OR pinned OR i = 1 OR j = 1) n)
+	)`).Scan(&doc)
+	if err != nil {
+		return err
+	}
+	zw := gzip.NewWriter(w)
+	if _, err := zw.Write(doc); err != nil {
+		return err
+	}
+	return zw.Close()
 }

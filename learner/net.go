@@ -44,6 +44,27 @@ type Spec struct {
 	// From are earlier revisions a stored network can be migrated from
 	// (Upgrade): weights carry over by head and feature name.
 	From []Spec
+	// State names a summary of the player's situation that the value heads
+	// read besides a decision's mean option (policy.StateNames); the policy
+	// heads don't see it.
+	State []string
+}
+
+// valueFeatures are the inputs of head h's value estimate.
+func (s Spec) valueFeatures(h int) []string {
+	return append(append([]string(nil), s.Heads[h].Features...), s.State...)
+}
+
+// valueInput is a decision's value-estimate input: its mean option, then
+// the situation (zeros where it wasn't recorded).
+func valueInput(opts [][]float64, state []float64, nState int) []float64 {
+	x := meanOption(opts)
+	if nState == 0 {
+		return x
+	}
+	st := make([]float64, nState)
+	copy(st, state)
+	return append(x, st...)
 }
 
 // TacticsSpec is the tactics model (heads indexed by policy.Head).
@@ -51,12 +72,14 @@ type Spec struct {
 // Revision 1 added the escort head (specialists go along with launches) and
 // the hire head's context features. Revision 2 added specialist packages to
 // the attack head and the place head (moving specialists between my ports).
-// Networks of revisions 0 and 1 migrate.
+// Revision 3 gave the value heads the player's situation (policy.StateNames).
+// Networks of revisions 0, 1 and 2 migrate.
 func TacticsSpec() Spec {
-	s := Spec{Model: "tactics", Rev: 2, Init: map[string]float64{"heuristic": 3, "hostility": 1}}
+	s := Spec{Model: "tactics", Rev: 3, Init: map[string]float64{"heuristic": 3, "hostility": 1}, State: policy.StateNames}
 	for h := policy.Head(0); h < policy.NumHeads; h++ {
 		s.Heads = append(s.Heads, HeadDef{Name: policy.HeadNames[h], Features: policy.FeatureNamesOf(h)})
 	}
+	v2 := Spec{Model: s.Model, Rev: 2, Init: s.Init, Heads: s.Heads} // before the value heads read the situation
 	v1 := Spec{Model: s.Model, Rev: 1, Init: s.Init, Heads: []HeadDef{
 		{Name: "attack", Features: policy.AttackFeatureNamesV1},
 		{Name: "rig", Features: policy.FeatureNamesOf(policy.HeadRig)},
@@ -68,7 +91,7 @@ func TacticsSpec() Spec {
 		{Name: "rig", Features: policy.FeatureNamesOf(policy.HeadRig)},
 		{Name: "hire", Features: policy.HireFeatureNamesV0},
 	}}
-	s.From = []Spec{v1, v0}
+	s.From = []Spec{v2, v1, v0}
 	return s
 }
 
@@ -143,11 +166,12 @@ func New(spec Spec, seed int64) *Net {
 			}
 		}
 		n.Heads = append(n.Heads, hn)
-		vn := &HeadNet{In: in, Lin: make([]float64, in), B: make([]float64, Hidden), Out: make([]float64, Hidden)}
+		vin := in + len(spec.State)
+		vn := &HeadNet{In: vin, Lin: make([]float64, vin), B: make([]float64, Hidden), Out: make([]float64, Hidden)}
 		for i := 0; i < Hidden; i++ {
-			row := make([]float64, in)
+			row := make([]float64, vin)
 			for j := range row {
-				row[j] = rng.NormFloat64() / math.Sqrt(float64(in))
+				row[j] = rng.NormFloat64() / math.Sqrt(float64(vin))
 			}
 			vn.W = append(vn.W, row)
 		}
@@ -194,6 +218,9 @@ func (n *Net) Compatible(spec Spec) bool {
 		if hn == nil || hn.In != len(spec.Heads[h].Features) || len(hn.W) != Hidden {
 			return false
 		}
+		if vn := n.Values[h]; vn == nil || vn.In != len(spec.Heads[h].Features)+len(spec.State) {
+			return false
+		}
 	}
 	return true
 }
@@ -208,9 +235,12 @@ func (n *Net) Validate(spec Spec) error {
 	if !n.Compatible(spec) {
 		return fmt.Errorf("%s: network does not fit the model (revision %d, want %d)", spec.Model, n.Rev, spec.Rev)
 	}
-	for _, group := range [][]*HeadNet{n.Heads, n.Values} {
+	for g, group := range [][]*HeadNet{n.Heads, n.Values} {
 		for h, hn := range group {
 			in := len(spec.Heads[h].Features)
+			if g == 1 {
+				in += len(spec.State)
+			}
 			if hn == nil || hn.In != in || len(hn.Lin) != in || len(hn.B) != Hidden || len(hn.Out) != Hidden || len(hn.W) != Hidden {
 				return fmt.Errorf("%s: head %s is malformed", spec.Model, spec.Heads[h].Name)
 			}
@@ -264,15 +294,19 @@ func (s Spec) Upgrade(n *Net, seed int64) (*Net, bool) {
 		if oh < 0 {
 			continue // a new head: fresh
 		}
-		oidx := map[string]int{}
-		for k, name := range old.Heads[oh].Features {
-			oidx[name] = k
-		}
-		for _, pair := range [][2]*HeadNet{{out.Heads[h], n.Heads[oh]}, {out.Values[h], n.Values[oh]}} {
+		for g, pair := range [][2]*HeadNet{{out.Heads[h], n.Heads[oh]}, {out.Values[h], n.Values[oh]}} {
 			dst, src := pair[0], pair[1]
+			names, oldNames := hd.Features, old.Heads[oh].Features
+			if g == 1 { // value heads also read the situation
+				names, oldNames = s.valueFeatures(h), old.valueFeatures(oh)
+			}
+			oidx := map[string]int{}
+			for k, name := range oldNames {
+				oidx[name] = k
+			}
 			copy(dst.B, src.B)
 			copy(dst.Out, src.Out)
-			for j, name := range hd.Features {
+			for j, name := range names {
 				k, ok := oidx[name]
 				if !ok {
 					dst.Lin[j] = 0
@@ -293,11 +327,15 @@ func (s Spec) Upgrade(n *Net, seed int64) (*Net, bool) {
 
 // forward returns the score and hidden activations for x.
 func (hn *HeadNet) forward(x []float64) (float64, []float64) {
+	return hn.forwardInto(x, make([]float64, Hidden))
+}
+
+// forwardInto is forward writing the hidden activations into h (len Hidden).
+func (hn *HeadNet) forwardInto(x, h []float64) (float64, []float64) {
 	s := 0.0
 	for j, v := range x {
 		s += hn.Lin[j] * v
 	}
-	h := make([]float64, Hidden)
 	for i := 0; i < Hidden; i++ {
 		z := hn.B[i]
 		for j, v := range x {
@@ -316,9 +354,10 @@ func (hn *HeadNet) probs(opts [][]float64) ([]float64, [][]float64) { return hn.
 func (hn *HeadNet) probsT(opts [][]float64, temp float64) ([]float64, [][]float64) {
 	scores := make([]float64, len(opts))
 	hidden := make([][]float64, len(opts))
+	buf := make([]float64, len(opts)*Hidden) // one allocation for every option's activations
 	mx := math.Inf(-1)
 	for i, x := range opts {
-		scores[i], hidden[i] = hn.forward(x)
+		scores[i], hidden[i] = hn.forwardInto(x, buf[i*Hidden:(i+1)*Hidden:(i+1)*Hidden])
 		scores[i] /= temp
 		mx = math.Max(mx, scores[i])
 	}
@@ -344,7 +383,8 @@ type Step struct {
 	Head    int
 	Options [][]float64
 	Chosen  int
-	P       float64 // probability of the chosen option when it was played
+	P       float64   // probability of the chosen option when it was played
+	State   []float64 // the player's situation (Spec.State), for the value estimate only
 }
 
 // Sampler plays one seat with a (frozen) network and records its decisions.
@@ -360,15 +400,39 @@ type Sampler struct {
 	// Temp below 1 plays closer to the best choice (recorded games); 0 = 1.
 	// Steps are only recorded at temperature 1 (training).
 	Temp float64
+	// Hint, for evaluation, makes heads play their hint: head → index of
+	// its "heuristic" feature; the option with it set is taken.
+	Hint map[int]int
 }
 
 // Pick implements policy.Learner.
 func (s *Sampler) Pick(h policy.Head, opts [][]float64) int { return s.PickHead(int(h), opts) }
 
+// PickState implements policy.StateLearner: Pick, recording the player's
+// situation with the decision.
+func (s *Sampler) PickState(h policy.Head, opts [][]float64, state []float64) int {
+	return s.pickHead(int(h), opts, state)
+}
+
+// PickHeadState is PickHead recording the player's situation (diplomacy).
+func (s *Sampler) PickHeadState(h int, opts [][]float64, state []float64) int {
+	return s.pickHead(h, opts, state)
+}
+
 // PickHead chooses one option with head h.
-func (s *Sampler) PickHead(h int, opts [][]float64) int {
+func (s *Sampler) PickHead(h int, opts [][]float64) int { return s.pickHead(h, opts, nil) }
+
+func (s *Sampler) pickHead(h int, opts [][]float64, state []float64) int {
 	if len(opts) == 0 {
 		return -1
+	}
+	if k, ok := s.Hint[h]; ok {
+		for i, x := range opts {
+			if x[k] > 0 {
+				return i
+			}
+		}
+		return len(opts) - 1
 	}
 	temp := s.Temp
 	if temp <= 0 {
@@ -391,7 +455,7 @@ func (s *Sampler) PickHead(h int, opts [][]float64) int {
 		}
 	}
 	if len(opts) > 1 && !s.NoRecord && !s.Greedy && temp == 1 { // single-option "decisions" teach nothing
-		s.Steps = append(s.Steps, Step{Head: h, Options: opts, Chosen: i, P: p[i]})
+		s.Steps = append(s.Steps, Step{Head: h, Options: opts, Chosen: i, P: p[i], State: state})
 	}
 	return i
 }
