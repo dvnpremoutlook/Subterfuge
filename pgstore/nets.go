@@ -191,21 +191,22 @@ func (s *Store) SetJobStartVersion(ctx context.Context, id int64, v int) error {
 // training needs and nothing else (no weights, games or frames): every job,
 // every training check and benchmark, and each agent model's metrics at
 // every 25th version, each run's first and last versions and every pinned
-// version. It is usually a few MB.
+// version. It is usually a few MB. (Row aliases must not match a column
+// name: json_agg(b) over a table with a column b aggregates the column.)
 func (s *Store) AnalysisExport(ctx context.Context, w io.Writer) error {
 	var doc []byte
 	err := s.Pool.QueryRow(ctx, `SELECT json_build_object(
 		'exported_at', now(),
-		'jobs', (SELECT coalesce(json_agg(j ORDER BY j.id), '[]') FROM (SELECT id, created_at, status, label, params, worker,
-			started_at, finished_at, games_done, error, start_version FROM jobs) j),
-		'evals', (SELECT coalesce(json_agg(e ORDER BY e.id), '[]') FROM (SELECT id, job_id, games, created_at, data FROM evals) e),
-		'benchmarks', (SELECT coalesce(json_agg(b ORDER BY b.id), '[]') FROM (SELECT id, job_id, created_at, a, b, games, data FROM benchmarks) b),
-		'nets', (SELECT coalesce(json_agg(n ORDER BY n.model, n.version), '[]') FROM (
+		'jobs', (SELECT coalesce(json_agg(row_j ORDER BY row_j.id), '[]') FROM (SELECT id, created_at, status, label, params, worker,
+			started_at, finished_at, games_done, error, start_version FROM jobs) row_j),
+		'evals', (SELECT coalesce(json_agg(row_e ORDER BY row_e.id), '[]') FROM (SELECT id, job_id, games, created_at, data FROM evals) row_e),
+		'benchmarks', (SELECT coalesce(json_agg(row_b ORDER BY row_b.id), '[]') FROM (SELECT id, job_id, created_at, a, b, games, data FROM benchmarks) row_b),
+		'nets', (SELECT coalesce(json_agg(row_n ORDER BY row_n.model, row_n.version), '[]') FROM (
 			SELECT model, version, job_id, games, created_at, pinned, metrics FROM (
 				SELECT *, row_number() OVER (PARTITION BY model, job_id ORDER BY version) AS i,
 					row_number() OVER (PARTITION BY model, job_id ORDER BY version DESC) AS j
 				FROM nets WHERE model LIKE '%/agent-%') x
-			WHERE version % 25 = 0 OR pinned OR i = 1 OR j = 1) n)
+			WHERE version % 25 = 0 OR pinned OR i = 1 OR j = 1) row_n)
 	)`).Scan(&doc)
 	if err != nil {
 		return err

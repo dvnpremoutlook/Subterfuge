@@ -180,7 +180,7 @@ func TestGuardRestores(t *testing.T) {
 	cfg.MaxHours = 80
 	var restored float64
 	sp := &SelfPlay{Games: 16, Batch: 8, Parallel: 4, EvalEvery: 1, EvalGames: 2, Seed: 5, Cfg: cfg,
-		GuardChecks: 1, GuardBelow: 1.01, // anything counts as worse
+		GuardChecks: 1, GuardBelow: 1.01, GuardPairs: -1, // anything counts as worse; trust the checks
 		OnUpdate: func(u []Update, e map[string]float64) error {
 			if v, ok := e["guard_restored"]; ok {
 				restored = v + 1
@@ -199,5 +199,26 @@ func TestGuardRestores(t *testing.T) {
 		if before.Heads[0].Lin[i] != after.Heads[0].Lin[i] {
 			t.Fatal("weights not restored")
 		}
+	}
+}
+
+// TestGuardNeedsConfirmation: low checks alone don't stop a run when the
+// paired benchmark finds no clear decline (here the networks have barely
+// changed, so it can't).
+func TestGuardNeedsConfirmation(t *testing.T) {
+	brains := trainers()
+	cfg := engine.DefaultConfig()
+	cfg.MaxHours = 80
+	cleared := 0
+	sp := &SelfPlay{Games: 16, Batch: 8, Parallel: 4, EvalEvery: 1, EvalGames: 2, Seed: 6, Cfg: cfg,
+		GuardChecks: 1, GuardBelow: 1.01, GuardPairs: 4,
+		OnUpdate: func(u []Update, e map[string]float64) error {
+			if _, ok := e["guard_cleared"]; ok {
+				cleared++
+			}
+			return nil
+		}}
+	if err := sp.Run(context.Background(), brains); err != nil || cleared == 0 {
+		t.Fatalf("err %v, cleared %d", err, cleared)
 	}
 }

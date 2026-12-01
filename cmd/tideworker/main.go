@@ -349,6 +349,10 @@ func train(ctx context.Context, s *pgstore.Store, j *pgstore.Job, nets trainers)
 				if err := s.SaveEval(ctx, j.ID, played, eval); err != nil {
 					return err
 				}
+				if v, ok := eval["guard_cleared"]; ok {
+					log.Printf("job %d: checks looked worse than the run's start, but a paired benchmark won %.0f%% (up to %.0f%%): no clear decline, carrying on",
+						j.ID, 100*v, 100*eval["guard_bench_hi"])
+				}
 				past := "not yet (no earlier version saved)"
 				if v, ok := eval["win_vs_past"]; ok {
 					past = fmt.Sprintf("%.0f%%", 100*v)
