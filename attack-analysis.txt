@@ -1,0 +1,594 @@
+attack trace analysis — split dev (excluded: map[test:350 validation:448]), 5 grouped folds, 1000 lineage resamples, seed 1
+trace: checkpoint latest, tactics rev 4, greedy true, code unknown
+trace: checkpoint latest, tactics rev 4, greedy true, code unknown
+
+=== enhanced: 544 decisions, 425 puzzles, 33 lineages, 3746 options, 0 single-option
+uniform: mean of 1/K 0.181, 1/mean K 0.145
+
+--- label pipeline: attack options win 1967, lose 1194, unknown 41; mixed decisions 393 (30 lineages)
+A collisions          known  shared  conflicting (options, same decision)  near win-lose pairs (same decision)  wins near a lose
+  all                  3161     466      65 (696, 0)                         0 (0)                  27.5%
+      exact: win enh-1000011-0132-6-85-9-e0#0/0, lose enh-1000011-0132-6-85-9-e1#0/0 
+      exact: win enh-1000011-0132-6-85-9-e0#1/0, lose enh-1000011-0132-6-85-9-e1#1/0 
+      exact: win enh-1000016-0024-0-0-62-e0#0/9, lose enh-1000016-0024-0-0-48-e1#0/9 
+  mechanics            3161     408      62 (749, 0)                         5 (1)                  29.4%
+      exact: win enh-1000011-0132-6-85-9-e0#0/0, lose enh-1000011-0132-6-85-9-e1#0/0 
+      exact: win enh-1000011-0132-6-85-9-e0#1/0, lose enh-1000011-0132-6-85-9-e1#1/0 
+      exact: win enh-1000016-0024-0-0-62-e0#0/9, lose enh-1000016-0024-0-0-48-e1#0/9 
+      near: win enh-1000196-0108-3-88-43-e0#0/3, lose enh-1000196-0108-3-88-43-e0#0/1 travel_h/24: 0.6904 vs 0.6942
+      near: win enh-1000196-0108-3-88-43-e1#0/3, lose enh-1000196-0108-3-88-43-e0#0/1 travel_h/24: 0.6904 vs 0.6942
+      near: win enh-1000196-0108-3-88-43-e2#0/2, lose enh-1000196-0108-3-88-43-e0#0/1 travel_h/24: 0.6904 vs 0.6942
+B contrasts (winner − loser, mixed decisions; top 10 by standardised size)
+  travel_h/24             -0.2118 [-0.3214, -0.1096]  std  -0.84  positive  18%  no difference   0%
+  rig                     +0.1689 [+0.0507, +0.3003]  std  +0.37  positive  72%  no difference  26%
+  reactor                 -0.1767 [-0.3222, -0.0440]  std  -0.36  positive  30%  no difference  25%
+  need/50                 +0.0664 [+0.0126, +0.1263]  std  +0.30  positive  59%  no difference   3%
+  reserve/8               -0.4041 [-1.0318, -0.0256]  std  -0.19  positive  45%  no difference   8%
+  owner_is_leader         -0.0485 [-0.1585, +0.0358]  std  -0.16  positive  41%  no difference  69%
+  heuristic               -0.0408 [-0.1873, +0.0888]  std  -0.13  positive  50%  no difference  20%
+  heuristic_rank/k        +0.0474 [-0.0479, +0.1580]  std  +0.11  positive  50%  no difference  20%
+  pkg_saved/50            -0.0141 [-0.0463, +0.0182]  std  -0.09  positive  40%  no difference  60%
+  pkg                     +0.0334 [-0.0342, +0.1012]  std  +0.08  positive  60%  no difference  68%
+C probes (mixed decisions, out of fold)  concordance             top-1                   minus network
+  uniform             393  0.500 [0.500, 0.500]   0.557 [0.507, 0.616]   
+  hint                393  0.480 [0.406, 0.545]   0.505 [0.325, 0.665]   
+  network             393  0.620 [0.499, 0.719]   0.593 [0.438, 0.736]   
+  linear:all          393  0.751 [0.653, 0.828]   0.807 [0.667, 0.919]   +0.131 [+0.047, +0.234]
+  linear:mechanics    393  0.751 [0.650, 0.828]   0.802 [0.675, 0.906]   +0.131 [+0.054, +0.224]
+  mlp:all             393  0.761 [0.671, 0.831]   0.781 [0.647, 0.890]   +0.140 [+0.049, +0.254]
+  mlp:mechanics       393  0.771 [0.673, 0.855]   0.814 [0.654, 0.938]   +0.150 [+0.038, +0.272]
+D hold                 n    P(hold)               P(attack)  P(win)  P(unknown)  P(win|attack)          uniform  hold argmax  hold taken  zero attack
+  all                 544  0.596 [0.522, 0.674]  0.404      0.267   0.004       0.654 [0.536, 0.757]   0.618     72.6%       72.6%      0
+  winnable            510  0.585 [0.505, 0.682]  0.415      0.285   0.000       0.697 [0.572, 0.797]   0.659     71.0%       71.0%      0
+  no_win_known         28  0.776 [0.693, 0.873]  0.224      0.000   0.000       0.000 [0.000, 0.000]   0.000     96.4%       96.4%      0
+  mixed               393  0.576 [0.506, 0.663]  0.424      0.256   0.000       0.607 [0.473, 0.722]   0.557     70.7%       70.7%      0
+  first_pick          425  0.563 [0.470, 0.659]  0.437      0.268   0.004       0.620 [0.497, 0.738]   0.655     72.0%       72.0%      0
+  later_pick          119  0.713 [0.602, 0.886]  0.287      0.267   0.000       0.774 [0.557, 0.899]   0.484     74.8%       74.8%      0
+  oracle_feasible     309  0.566 [0.492, 0.664]  0.434      0.313   0.006       0.711 [0.590, 0.815]   0.657     68.0%       68.0%      0
+  oracle_infeasible   235  0.635 [0.561, 0.714]  0.365      0.207   0.000       0.578 [0.462, 0.688]   0.567     78.7%       78.7%      0
+
+--- label engine_no_escort: attack options win 1952, lose 1209, unknown 41; mixed decisions 395 (30 lineages)
+A collisions          known  shared  conflicting (options, same decision)  near win-lose pairs (same decision)  wins near a lose
+  all                  3161     466      63 (666, 0)                         0 (0)                  27.2%
+      exact: win enh-1000011-0132-6-85-9-e0#0/0, lose enh-1000011-0132-6-85-9-e1#0/0 
+      exact: win enh-1000011-0132-6-85-9-e0#1/0, lose enh-1000011-0132-6-85-9-e1#1/0 
+      exact: win enh-1000016-0024-0-0-62-e0#0/9, lose enh-1000016-0024-0-0-48-e1#0/9 
+  mechanics            3161     408      60 (700, 0)                         5 (1)                  29.0%
+      exact: win enh-1000011-0132-6-85-9-e0#0/0, lose enh-1000011-0132-6-85-9-e1#0/0 
+      exact: win enh-1000011-0132-6-85-9-e0#1/0, lose enh-1000011-0132-6-85-9-e1#1/0 
+      exact: win enh-1000016-0024-0-0-62-e0#0/9, lose enh-1000016-0024-0-0-48-e1#0/9 
+      near: win enh-1000196-0108-3-88-43-e0#0/3, lose enh-1000196-0108-3-88-43-e0#0/1 travel_h/24: 0.6904 vs 0.6942
+      near: win enh-1000196-0108-3-88-43-e1#0/3, lose enh-1000196-0108-3-88-43-e0#0/1 travel_h/24: 0.6904 vs 0.6942
+      near: win enh-1000196-0108-3-88-43-e2#0/2, lose enh-1000196-0108-3-88-43-e0#0/1 travel_h/24: 0.6904 vs 0.6942
+B contrasts (winner − loser, mixed decisions; top 10 by standardised size)
+  travel_h/24             -0.2094 [-0.3191, -0.1081]  std  -0.83  positive  18%  no difference   0%
+  rig                     +0.1692 [+0.0495, +0.3015]  std  +0.37  positive  71%  no difference  26%
+  reactor                 -0.1772 [-0.3241, -0.0464]  std  -0.36  positive  30%  no difference  26%
+  need/50                 +0.0659 [+0.0124, +0.1256]  std  +0.30  positive  59%  no difference   3%
+  reserve/8               -0.4034 [-1.0310, -0.0227]  std  -0.19  positive  45%  no difference   8%
+  owner_is_leader         -0.0577 [-0.1795, +0.0353]  std  -0.19  positive  39%  no difference  69%
+  heuristic               -0.0439 [-0.1881, +0.0838]  std  -0.13  positive  49%  no difference  20%
+  heuristic_rank/k        +0.0433 [-0.0488, +0.1517]  std  +0.10  positive  49%  no difference  21%
+  pkg                     +0.0436 [-0.0218, +0.1090]  std  +0.10  positive  65%  no difference  68%
+  pkg_specs/3             +0.0375 [-0.0133, +0.0992]  std  +0.09  positive  65%  no difference  68%
+C probes (mixed decisions, out of fold)  concordance             top-1                   minus network
+  uniform             395  0.500 [0.500, 0.500]   0.556 [0.507, 0.617]   
+  hint                395  0.478 [0.403, 0.545]   0.503 [0.324, 0.664]   
+  network             395  0.619 [0.495, 0.719]   0.580 [0.420, 0.735]   
+  linear:all          395  0.755 [0.656, 0.830]   0.810 [0.680, 0.915]   +0.136 [+0.049, +0.248]
+  linear:mechanics    395  0.757 [0.662, 0.830]   0.810 [0.689, 0.913]   +0.139 [+0.053, +0.245]
+  mlp:all             395  0.780 [0.689, 0.847]   0.818 [0.688, 0.919]   +0.161 [+0.060, +0.289]
+  mlp:mechanics       395  0.725 [0.611, 0.823]   0.759 [0.571, 0.912]   +0.107 [-0.031, +0.256]
+D hold                 n    P(hold)               P(attack)  P(win)  P(unknown)  P(win|attack)          uniform  hold argmax  hold taken  zero attack
+  all                 544  0.596 [0.522, 0.674]  0.404      0.264   0.004       0.647 [0.520, 0.757]   0.615     72.6%       72.6%      0
+  winnable            510  0.585 [0.505, 0.682]  0.415      0.281   0.000       0.690 [0.558, 0.797]   0.656     71.0%       71.0%      0
+  no_win_known         28  0.776 [0.693, 0.873]  0.224      0.000   0.000       0.000 [0.000, 0.000]   0.000     96.4%       96.4%      0
+  mixed               395  0.574 [0.503, 0.663]  0.426      0.254   0.000       0.600 [0.449, 0.722]   0.556     70.4%       70.4%      0
+  first_pick          425  0.563 [0.470, 0.659]  0.437      0.263   0.004       0.611 [0.479, 0.738]   0.652     72.0%       72.0%      0
+  later_pick          119  0.713 [0.602, 0.886]  0.287      0.267   0.000       0.774 [0.557, 0.899]   0.484     74.8%       74.8%      0
+  oracle_feasible     309  0.566 [0.492, 0.664]  0.434      0.308   0.006       0.701 [0.569, 0.814]   0.653     68.0%       68.0%      0
+  oracle_infeasible   235  0.635 [0.561, 0.714]  0.365      0.206   0.000       0.576 [0.455, 0.686]   0.566     78.7%       78.7%      0
+
+--- label engine_best_escort: attack options win 2010, lose 1151, unknown 41; mixed decisions 393 (30 lineages)
+A collisions          known  shared  conflicting (options, same decision)  near win-lose pairs (same decision)  wins near a lose
+  all                  3161     466      65 (687, 0)                         0 (0)                  27.4%
+      exact: win enh-1000011-0132-6-85-9-e0#0/0, lose enh-1000011-0132-6-85-9-e1#0/0 
+      exact: win enh-1000011-0132-6-85-9-e0#1/0, lose enh-1000011-0132-6-85-9-e1#1/0 
+      exact: win enh-1000016-0024-0-0-62-e0#0/9, lose enh-1000016-0024-0-0-48-e1#0/9 
+  mechanics            3161     408      61 (723, 0)                         5 (1)                  29.4%
+      exact: win enh-1000011-0132-6-85-9-e0#0/0, lose enh-1000011-0132-6-85-9-e1#0/0 
+      exact: win enh-1000011-0132-6-85-9-e0#1/0, lose enh-1000011-0132-6-85-9-e1#1/0 
+      exact: win enh-1000016-0024-0-0-62-e0#0/9, lose enh-1000016-0024-0-0-48-e1#0/9 
+      near: win enh-1000196-0108-3-88-43-e0#0/3, lose enh-1000196-0108-3-88-43-e0#0/1 travel_h/24: 0.6904 vs 0.6942
+      near: win enh-1000196-0108-3-88-43-e1#0/3, lose enh-1000196-0108-3-88-43-e0#0/1 travel_h/24: 0.6904 vs 0.6942
+      near: win enh-1000196-0108-3-88-43-e2#0/2, lose enh-1000196-0108-3-88-43-e0#0/1 travel_h/24: 0.6904 vs 0.6942
+B contrasts (winner − loser, mixed decisions; top 10 by standardised size)
+  travel_h/24             -0.2120 [-0.3219, -0.1094]  std  -0.84  positive  18%  no difference   0%
+  rig                     +0.1595 [+0.0485, +0.2783]  std  +0.35  positive  71%  no difference  26%
+  reactor                 -0.1545 [-0.3030, -0.0213]  std  -0.31  positive  35%  no difference  25%
+  need/50                 +0.0657 [+0.0121, +0.1256]  std  +0.30  positive  59%  no difference   3%
+  heuristic               -0.0526 [-0.2069, +0.0882]  std  -0.16  positive  50%  no difference  20%
+  reserve/8               -0.3061 [-0.7314, -0.0245]  std  -0.14  positive  45%  no difference   8%
+  spare_crew/50           -0.0869 [-0.2172, +0.0099]  std  -0.13  positive  44%  no difference   2%
+  heuristic_rank/k        +0.0526 [-0.0479, +0.1692]  std  +0.12  positive  49%  no difference  20%
+  pkg_saved/50            -0.0144 [-0.0466, +0.0177]  std  -0.09  positive  40%  no difference  60%
+  owner_ore/victory       +0.0174 [-0.0117, +0.0441]  std  +0.09  positive  63%  no difference  16%
+C probes (mixed decisions, out of fold)  concordance             top-1                   minus network
+  uniform             393  0.500 [0.500, 0.500]   0.569 [0.515, 0.628]   
+  hint                393  0.474 [0.394, 0.545]   0.505 [0.325, 0.665]   
+  network             393  0.622 [0.505, 0.719]   0.644 [0.482, 0.776]   
+  linear:all          393  0.752 [0.652, 0.832]   0.799 [0.656, 0.912]   +0.130 [+0.050, +0.221]
+  linear:mechanics    393  0.750 [0.651, 0.826]   0.804 [0.682, 0.909]   +0.127 [+0.050, +0.216]
+  mlp:all             393  0.743 [0.632, 0.830]   0.776 [0.624, 0.895]   +0.120 [+0.004, +0.244]
+  mlp:mechanics       393  0.681 [0.582, 0.774]   0.740 [0.567, 0.882]   +0.059 [-0.035, +0.152]
+D hold                 n    P(hold)               P(attack)  P(win)  P(unknown)  P(win|attack)          uniform  hold argmax  hold taken  zero attack
+  all                 544  0.596 [0.522, 0.674]  0.404      0.278   0.004       0.679 [0.568, 0.771]   0.626     72.6%       72.6%      0
+  winnable            510  0.585 [0.505, 0.682]  0.415      0.297   0.000       0.724 [0.616, 0.808]   0.668     71.0%       71.0%      0
+  no_win_known         28  0.776 [0.693, 0.873]  0.224      0.000   0.000       0.000 [0.000, 0.000]   0.000     96.4%       96.4%      0
+  mixed               393  0.576 [0.506, 0.663]  0.424      0.270   0.000       0.642 [0.532, 0.738]   0.569     70.7%       70.7%      0
+  first_pick          425  0.563 [0.470, 0.659]  0.437      0.281   0.004       0.652 [0.540, 0.749]   0.666     72.0%       72.0%      0
+  later_pick          119  0.713 [0.602, 0.886]  0.287      0.267   0.000       0.774 [0.557, 0.899]   0.484     74.8%       74.8%      0
+  oracle_feasible     309  0.566 [0.492, 0.664]  0.434      0.324   0.006       0.736 [0.628, 0.829]   0.666     68.0%       68.0%      0
+  oracle_infeasible   235  0.635 [0.561, 0.714]  0.365      0.218   0.000       0.604 [0.502, 0.704]   0.575     78.7%       78.7%      0
+
+--- label static_no_escort: attack options win 2229, lose 973, unknown 0; mixed decisions 357 (24 lineages)
+A collisions          known  shared  conflicting (options, same decision)  near win-lose pairs (same decision)  wins near a lose
+  all                  3202     474       3 (10, 0)                         0 (0)                   0.2%
+      exact: win enh-1000040-0144-0-0-53-e1#0/6, lose enh-1000040-0144-0-0-68-e0#0/6 
+      exact: win enh-1000107-0096-2-11-18-e2#0/6, lose enh-1000107-0096-2-11-76-e2#0/6 
+      exact: win enh-1000107-0096-2-11-32-e2#0/6, lose enh-1000107-0096-2-11-68-e1#0/6 
+  mechanics            3202     416       3 (10, 0)                        20 (4)                   0.4%
+      exact: win enh-1000040-0144-0-0-53-e1#0/6, lose enh-1000040-0144-0-0-68-e0#0/6 
+      exact: win enh-1000107-0096-2-11-18-e2#0/6, lose enh-1000107-0096-2-11-76-e2#0/6 
+      exact: win enh-1000107-0096-2-11-32-e2#0/6, lose enh-1000107-0096-2-11-68-e1#0/6 
+      near: win enh-1000196-0108-3-88-43-e0#0/3, lose enh-1000196-0108-3-88-43-e0#0/1 travel_h/24: 0.6904 vs 0.6942
+      near: win enh-1000196-0108-3-88-43-e0#0/3, lose enh-1000196-0108-3-88-43-e1#0/1 travel_h/24: 0.6904 vs 0.6942
+      near: win enh-1000196-0108-3-88-43-e0#0/3, lose enh-1000196-0108-3-88-44-e1#0/1 travel_h/24: 0.6904 vs 0.6942
+B contrasts (winner − loser, mixed decisions; top 10 by standardised size)
+  travel_h/24             -0.2375 [-0.3841, -0.0918]  std  -0.94  positive  20%  no difference   0%
+  rig                     +0.3229 [+0.2070, +0.4540]  std  +0.71  positive  98%  no difference  27%
+  partner                 +0.0701 [+0.0000, +0.2215]  std  +0.40  positive 100%  no difference  90%
+  betray                  +0.0701 [+0.0000, +0.2137]  std  +0.40  positive 100%  no difference  90%
+  pkg                     +0.1458 [+0.0731, +0.2151]  std  +0.33  positive  93%  no difference  66%
+  reactor                 -0.1579 [-0.3102, -0.0175]  std  -0.32  positive  24%  no difference  26%
+  pkg_saved/50            +0.0456 [+0.0267, +0.0703]  std  +0.30  positive  91%  no difference  65%
+  pkg_specs/3             +0.1058 [+0.0505, +0.1589]  std  +0.25  positive  93%  no difference  66%
+  reserve/8               -0.3208 [-1.1043, +0.1119]  std  -0.15  positive  52%  no difference   5%
+  owner_ore/victory       +0.0287 [-0.0050, +0.0656]  std  +0.15  positive  58%  no difference  16%
+C probes (mixed decisions, out of fold)  concordance             top-1                   minus network
+  uniform             357  0.500 [0.500, 0.500]   0.598 [0.524, 0.686]   
+  hint                357  0.497 [0.415, 0.563]   0.600 [0.411, 0.768]   
+  network             357  0.614 [0.420, 0.772]   0.734 [0.545, 0.870]   
+  linear:all          357  0.897 [0.844, 0.942]   0.950 [0.869, 1.000]   +0.283 [+0.162, +0.438]
+  linear:mechanics    357  0.897 [0.846, 0.943]   0.950 [0.869, 1.000]   +0.284 [+0.163, +0.439]
+  mlp:all             357  0.939 [0.895, 0.972]   0.975 [0.941, 0.997]   +0.326 [+0.188, +0.513]
+  mlp:mechanics       357  0.957 [0.922, 0.980]   0.978 [0.943, 1.000]   +0.343 [+0.196, +0.536]
+D hold                 n    P(hold)               P(attack)  P(win)  P(unknown)  P(win|attack)          uniform  hold argmax  hold taken  zero attack
+  all                 544  0.596 [0.522, 0.674]  0.404      0.345   0.000       0.797 [0.676, 0.884]   0.716     72.6%       72.6%      0
+  winnable            533  0.594 [0.520, 0.678]  0.406      0.352   0.000       0.814 [0.707, 0.909]   0.731     72.0%       72.0%      0
+  no_win_known         11  0.672 [0.528, 0.923]  0.328      0.000   0.000       0.000 [0.000, 0.000]   0.000    100.0%      100.0%      0
+  mixed               357  0.575 [0.500, 0.670]  0.425      0.345   0.000       0.722 [0.569, 0.847]   0.598     72.5%       72.5%      0
+  first_pick          425  0.563 [0.470, 0.659]  0.437      0.368   0.000       0.806 [0.686, 0.897]   0.768     72.0%       72.0%      0
+  later_pick          119  0.713 [0.602, 0.886]  0.287      0.262   0.000       0.766 [0.528, 0.907]   0.531     74.8%       74.8%      0
+  oracle_feasible     309  0.566 [0.492, 0.664]  0.434      0.373   0.000       0.794 [0.658, 0.891]   0.702     68.0%       68.0%      0
+  oracle_infeasible   235  0.635 [0.561, 0.714]  0.365      0.308   0.000       0.801 [0.695, 0.882]   0.735     78.7%       78.7%      0
+
+--- label static_best_escort: attack options win 2308, lose 894, unknown 0; mixed decisions 336 (23 lineages)
+A collisions          known  shared  conflicting (options, same decision)  near win-lose pairs (same decision)  wins near a lose
+  all                  3202     474       3 (10, 0)                         0 (0)                   0.2%
+      exact: win enh-1000040-0144-0-0-53-e1#0/6, lose enh-1000040-0144-0-0-68-e0#0/6 
+      exact: win enh-1000107-0096-2-11-18-e2#0/6, lose enh-1000107-0096-2-11-76-e2#0/6 
+      exact: win enh-1000107-0096-2-11-32-e2#0/6, lose enh-1000107-0096-2-11-68-e1#0/6 
+  mechanics            3202     416       3 (10, 0)                        20 (4)                   0.4%
+      exact: win enh-1000040-0144-0-0-53-e1#0/6, lose enh-1000040-0144-0-0-68-e0#0/6 
+      exact: win enh-1000107-0096-2-11-18-e2#0/6, lose enh-1000107-0096-2-11-76-e2#0/6 
+      exact: win enh-1000107-0096-2-11-32-e2#0/6, lose enh-1000107-0096-2-11-68-e1#0/6 
+      near: win enh-1000196-0108-3-88-43-e0#0/3, lose enh-1000196-0108-3-88-43-e0#0/1 travel_h/24: 0.6904 vs 0.6942
+      near: win enh-1000196-0108-3-88-43-e0#0/3, lose enh-1000196-0108-3-88-43-e1#0/1 travel_h/24: 0.6904 vs 0.6942
+      near: win enh-1000196-0108-3-88-43-e0#0/3, lose enh-1000196-0108-3-88-44-e1#0/1 travel_h/24: 0.6904 vs 0.6942
+B contrasts (winner − loser, mixed decisions; top 10 by standardised size)
+  travel_h/24             -0.2182 [-0.3666, -0.0794]  std  -0.87  positive  21%  no difference   0%
+  rig                     +0.3300 [+0.2184, +0.4622]  std  +0.72  positive  98%  no difference  23%
+  pkg                     +0.1478 [+0.0758, +0.2158]  std  +0.33  positive  93%  no difference  64%
+  pkg_saved/50            +0.0474 [+0.0257, +0.0752]  std  +0.31  positive  91%  no difference  63%
+  reactor                 -0.1384 [-0.3004, +0.0052]  std  -0.28  positive  34%  no difference  22%
+  pkg_specs/3             +0.1072 [+0.0497, +0.1628]  std  +0.26  positive  93%  no difference  64%
+  spare_crew/50           -0.1646 [-0.3510, -0.0296]  std  -0.25  positive  34%  no difference   1%
+  owner_ore/victory       +0.0434 [+0.0143, +0.0779]  std  +0.22  positive  71%  no difference  17%
+  reserve/8               -0.2414 [-0.7419, +0.1164]  std  -0.11  positive  49%  no difference   5%
+  owner_ports/my_ports    +0.0328 [-0.0333, +0.1320]  std  +0.11  positive  54%  no difference   7%
+C probes (mixed decisions, out of fold)  concordance             top-1                   minus network
+  uniform             336  0.500 [0.500, 0.500]   0.622 [0.534, 0.711]   
+  hint                336  0.486 [0.384, 0.569]   0.606 [0.390, 0.803]   
+  network             336  0.592 [0.410, 0.758]   0.795 [0.655, 0.896]   
+  linear:all          336  0.912 [0.872, 0.949]   0.940 [0.859, 0.996]   +0.321 [+0.180, +0.486]
+  linear:mechanics    336  0.914 [0.874, 0.951]   0.940 [0.859, 0.996]   +0.322 [+0.183, +0.483]
+  mlp:all             336  0.933 [0.888, 0.967]   0.988 [0.974, 1.000]   +0.341 [+0.181, +0.519]
+  mlp:mechanics       336  0.952 [0.916, 0.975]   0.997 [0.989, 1.000]   +0.360 [+0.200, +0.542]
+D hold                 n    P(hold)               P(attack)  P(win)  P(unknown)  P(win|attack)          uniform  hold argmax  hold taken  zero attack
+  all                 544  0.596 [0.522, 0.674]  0.404      0.360   0.000       0.831 [0.758, 0.894]   0.746     72.6%       72.6%      0
+  winnable            533  0.594 [0.520, 0.678]  0.406      0.367   0.000       0.849 [0.778, 0.912]   0.762     72.0%       72.0%      0
+  no_win_known         11  0.672 [0.528, 0.923]  0.328      0.000   0.000       0.000 [0.000, 0.000]   0.000    100.0%      100.0%      0
+  mixed               336  0.574 [0.503, 0.675]  0.426      0.365   0.000       0.760 [0.658, 0.849]   0.622     70.8%       70.8%      0
+  first_pick          425  0.563 [0.470, 0.659]  0.437      0.387   0.000       0.850 [0.781, 0.907]   0.807     72.0%       72.0%      0
+  later_pick          119  0.713 [0.602, 0.886]  0.287      0.262   0.000       0.766 [0.528, 0.907]   0.531     74.8%       74.8%      0
+  oracle_feasible     309  0.566 [0.492, 0.664]  0.434      0.390   0.000       0.831 [0.745, 0.904]   0.738     68.0%       68.0%      0
+  oracle_infeasible   235  0.635 [0.561, 0.714]  0.365      0.321   0.000       0.831 [0.755, 0.895]   0.757     78.7%       78.7%      0
+
+=== extreme: 139 decisions, 93 puzzles, 16 lineages, 1320 options, 0 single-option
+uniform: mean of 1/K 0.125, 1/mean K 0.105
+
+--- label pipeline: attack options win 645, lose 515, unknown 21; mixed decisions 124 (13 lineages)
+A collisions          known  shared  conflicting (options, same decision)  near win-lose pairs (same decision)  wins near a lose
+  all                  1160     178      23 (198, 0)                         0 (0)                  24.7%
+      exact: win enh-1000007-0024-5-25-38-e2#0/3, lose enh-1000007-0024-5-25-51-e1#0/3 
+      exact: win enh-1000016-0024-0-0-14-e1#0/11, lose enh-1000016-0024-0-0-13-e0#0/11 
+      exact: win enh-1000016-0024-0-0-13-e1#1/7, lose enh-1000016-0024-0-0-13-e0#1/7 
+  mechanics            1160     147      19 (204, 0)                         0 (0)                  25.6%
+      exact: win enh-1000007-0024-5-25-38-e2#0/3, lose enh-1000007-0024-5-25-51-e1#0/3 
+      exact: win enh-1000016-0024-0-0-13-e1#1/7, lose enh-1000016-0024-0-0-13-e0#0/11 
+      exact: win enh-1000036-0096-6-30-105-e0#0/0, lose enh-1000036-0096-6-30-105-e1#0/0 
+B contrasts (winner − loser, mixed decisions; top 10 by standardised size)
+  travel_h/24             -0.0954 [-0.1570, -0.0293]  std  -0.56  positive  24%  no difference   0%
+  reactor                 -0.2722 [-0.4836, +0.0036]  std  -0.55  positive  22%  no difference  15%
+  rig                     +0.1997 [+0.0324, +0.3220]  std  +0.52  positive  86%  no difference  19%
+  pkg                     +0.1941 [+0.0342, +0.2812]  std  +0.43  positive  83%  no difference  52%
+  pkg_specs/3             +0.2159 [+0.0496, +0.3055]  std  +0.41  positive  83%  no difference  52%
+  need/50                 +0.0704 [-0.0010, +0.1339]  std  +0.31  positive  63%  no difference   2%
+  pkg_saved/50            +0.0503 [-0.0047, +0.0807]  std  +0.30  positive  81%  no difference  50%
+  owner_ports/my_ports    -0.0639 [-0.1602, +0.0323]  std  -0.24  positive  33%  no difference   0%
+  spare_crew/50           -0.0853 [-0.1699, +0.0940]  std  -0.23  positive  28%  no difference   2%
+  owner_ore/victory       -0.0144 [-0.0441, +0.0005]  std  -0.17  positive  24%  no difference  73%
+C probes (mixed decisions, out of fold)  concordance             top-1                   minus network
+  uniform             124  0.500 [0.500, 0.500]   0.514 [0.402, 0.644]   
+  hint                124  0.484 [0.416, 0.536]   0.514 [0.234, 0.716]   
+  network             124  0.608 [0.506, 0.687]   0.710 [0.402, 0.893]   
+  linear:all          124  0.738 [0.636, 0.819]   0.790 [0.513, 0.962]   +0.130 [+0.014, +0.229]
+  linear:mechanics    124  0.779 [0.670, 0.860]   0.774 [0.492, 0.948]   +0.171 [+0.026, +0.280]
+  mlp:all             124  0.775 [0.636, 0.861]   0.823 [0.549, 0.981]   +0.167 [+0.057, +0.247]
+  mlp:mechanics       124  0.792 [0.678, 0.878]   0.774 [0.516, 0.928]   +0.184 [+0.070, +0.278]
+D hold                 n    P(hold)               P(attack)  P(win)  P(unknown)  P(win|attack)          uniform  hold argmax  hold taken  zero attack
+  all                 139  0.555 [0.474, 0.680]  0.445      0.318   0.007       0.643 [0.471, 0.744]   0.538     61.2%       61.2%      0
+  winnable            135  0.556 [0.471, 0.663]  0.444      0.327   0.000       0.662 [0.487, 0.773]   0.554     60.7%       60.7%      0
+  no_win_known          2  0.585 [0.585, 0.585]  0.415      0.000   0.000       0.000 [0.000, 0.000]   0.000    100.0%      100.0%      0
+  mixed               124  0.572 [0.501, 0.678]  0.428      0.300   0.000       0.632 [0.443, 0.746]   0.514     62.9%       62.9%      0
+  first_pick           93  0.352 [0.155, 0.579]  0.648      0.466   0.011       0.690 [0.426, 0.845]   0.609     41.9%       41.9%      0
+  later_pick           46  0.967 [0.932, 0.989]  0.033      0.017   0.000       0.547 [0.371, 0.712]   0.394    100.0%      100.0%      0
+  oracle_feasible      94  0.519 [0.438, 0.642]  0.481      0.384   0.011       0.674 [0.504, 0.775]   0.550     55.3%       55.3%      0
+  oracle_infeasible    45  0.632 [0.511, 0.748]  0.368      0.178   0.000       0.578 [0.384, 0.718]   0.513     73.3%       73.3%      0
+
+--- label engine_no_escort: attack options win 645, lose 515, unknown 21; mixed decisions 124 (13 lineages)
+A collisions          known  shared  conflicting (options, same decision)  near win-lose pairs (same decision)  wins near a lose
+  all                  1160     178      23 (198, 0)                         0 (0)                  24.7%
+      exact: win enh-1000007-0024-5-25-38-e2#0/3, lose enh-1000007-0024-5-25-51-e1#0/3 
+      exact: win enh-1000016-0024-0-0-14-e1#0/11, lose enh-1000016-0024-0-0-13-e0#0/11 
+      exact: win enh-1000016-0024-0-0-13-e1#1/7, lose enh-1000016-0024-0-0-13-e0#1/7 
+  mechanics            1160     147      19 (204, 0)                         0 (0)                  25.6%
+      exact: win enh-1000007-0024-5-25-38-e2#0/3, lose enh-1000007-0024-5-25-51-e1#0/3 
+      exact: win enh-1000016-0024-0-0-13-e1#1/7, lose enh-1000016-0024-0-0-13-e0#0/11 
+      exact: win enh-1000036-0096-6-30-105-e0#0/0, lose enh-1000036-0096-6-30-105-e1#0/0 
+B contrasts (winner − loser, mixed decisions; top 10 by standardised size)
+  travel_h/24             -0.0954 [-0.1570, -0.0293]  std  -0.56  positive  24%  no difference   0%
+  reactor                 -0.2722 [-0.4836, +0.0036]  std  -0.55  positive  22%  no difference  15%
+  rig                     +0.1997 [+0.0324, +0.3220]  std  +0.52  positive  86%  no difference  19%
+  pkg                     +0.1941 [+0.0342, +0.2812]  std  +0.43  positive  83%  no difference  52%
+  pkg_specs/3             +0.2159 [+0.0496, +0.3055]  std  +0.41  positive  83%  no difference  52%
+  need/50                 +0.0704 [-0.0010, +0.1339]  std  +0.31  positive  63%  no difference   2%
+  pkg_saved/50            +0.0503 [-0.0047, +0.0807]  std  +0.30  positive  81%  no difference  50%
+  owner_ports/my_ports    -0.0639 [-0.1602, +0.0323]  std  -0.24  positive  33%  no difference   0%
+  spare_crew/50           -0.0853 [-0.1699, +0.0940]  std  -0.23  positive  28%  no difference   2%
+  owner_ore/victory       -0.0144 [-0.0441, +0.0005]  std  -0.17  positive  24%  no difference  73%
+C probes (mixed decisions, out of fold)  concordance             top-1                   minus network
+  uniform             124  0.500 [0.500, 0.500]   0.514 [0.402, 0.644]   
+  hint                124  0.484 [0.416, 0.536]   0.514 [0.234, 0.716]   
+  network             124  0.608 [0.506, 0.687]   0.710 [0.402, 0.893]   
+  linear:all          124  0.738 [0.636, 0.819]   0.790 [0.513, 0.962]   +0.130 [+0.014, +0.229]
+  linear:mechanics    124  0.779 [0.670, 0.860]   0.774 [0.492, 0.948]   +0.171 [+0.026, +0.280]
+  mlp:all             124  0.775 [0.636, 0.861]   0.823 [0.549, 0.981]   +0.167 [+0.057, +0.247]
+  mlp:mechanics       124  0.792 [0.678, 0.878]   0.774 [0.516, 0.928]   +0.184 [+0.070, +0.278]
+D hold                 n    P(hold)               P(attack)  P(win)  P(unknown)  P(win|attack)          uniform  hold argmax  hold taken  zero attack
+  all                 139  0.555 [0.474, 0.680]  0.445      0.318   0.007       0.643 [0.471, 0.744]   0.538     61.2%       61.2%      0
+  winnable            135  0.556 [0.471, 0.663]  0.444      0.327   0.000       0.662 [0.487, 0.773]   0.554     60.7%       60.7%      0
+  no_win_known          2  0.585 [0.585, 0.585]  0.415      0.000   0.000       0.000 [0.000, 0.000]   0.000    100.0%      100.0%      0
+  mixed               124  0.572 [0.501, 0.678]  0.428      0.300   0.000       0.632 [0.443, 0.746]   0.514     62.9%       62.9%      0
+  first_pick           93  0.352 [0.155, 0.579]  0.648      0.466   0.011       0.690 [0.426, 0.845]   0.609     41.9%       41.9%      0
+  later_pick           46  0.967 [0.932, 0.989]  0.033      0.017   0.000       0.547 [0.371, 0.712]   0.394    100.0%      100.0%      0
+  oracle_feasible      94  0.519 [0.438, 0.642]  0.481      0.384   0.011       0.674 [0.504, 0.775]   0.550     55.3%       55.3%      0
+  oracle_infeasible    45  0.632 [0.511, 0.748]  0.368      0.178   0.000       0.578 [0.384, 0.718]   0.513     73.3%       73.3%      0
+
+--- label engine_best_escort: attack options win 664, lose 496, unknown 21; mixed decisions 124 (13 lineages)
+A collisions          known  shared  conflicting (options, same decision)  near win-lose pairs (same decision)  wins near a lose
+  all                  1160     178      23 (198, 0)                         0 (0)                  23.9%
+      exact: win enh-1000007-0024-5-25-38-e2#0/3, lose enh-1000007-0024-5-25-51-e1#0/3 
+      exact: win enh-1000016-0024-0-0-14-e1#0/11, lose enh-1000016-0024-0-0-13-e0#0/11 
+      exact: win enh-1000016-0024-0-0-13-e1#1/7, lose enh-1000016-0024-0-0-13-e0#1/7 
+  mechanics            1160     147      19 (204, 0)                         0 (0)                  24.8%
+      exact: win enh-1000007-0024-5-25-38-e2#0/3, lose enh-1000007-0024-5-25-51-e1#0/3 
+      exact: win enh-1000016-0024-0-0-13-e1#1/7, lose enh-1000016-0024-0-0-13-e0#0/11 
+      exact: win enh-1000036-0096-6-30-105-e0#0/0, lose enh-1000036-0096-6-30-105-e1#0/0 
+B contrasts (winner − loser, mixed decisions; top 10 by standardised size)
+  travel_h/24             -0.0911 [-0.1507, -0.0293]  std  -0.53  positive  24%  no difference   0%
+  rig                     +0.1927 [+0.0292, +0.3100]  std  +0.50  positive  86%  no difference  22%
+  reactor                 -0.2474 [-0.4722, +0.0374]  std  -0.50  positive  26%  no difference  16%
+  pkg                     +0.1801 [+0.0342, +0.2518]  std  +0.40  positive  83%  no difference  52%
+  pkg_specs/3             +0.2014 [+0.0496, +0.2774]  std  +0.39  positive  83%  no difference  52%
+  spare_crew/50           -0.1280 [-0.2179, +0.0246]  std  -0.35  positive  26%  no difference   2%
+  need/50                 +0.0675 [-0.0056, +0.1341]  std  +0.30  positive  63%  no difference   2%
+  pkg_saved/50            +0.0469 [-0.0047, +0.0769]  std  +0.28  positive  81%  no difference  50%
+  owner_ports/my_ports    -0.0602 [-0.1519, +0.0354]  std  -0.22  positive  33%  no difference   0%
+  owner_ore/victory       -0.0132 [-0.0424, +0.0022]  std  -0.15  positive  30%  no difference  73%
+C probes (mixed decisions, out of fold)  concordance             top-1                   minus network
+  uniform             124  0.500 [0.500, 0.500]   0.528 [0.426, 0.655]   
+  hint                124  0.480 [0.410, 0.534]   0.514 [0.234, 0.716]   
+  network             124  0.598 [0.506, 0.678]   0.726 [0.441, 0.910]   
+  linear:all          124  0.683 [0.577, 0.755]   0.782 [0.505, 0.952]   +0.085 [-0.050, +0.178]
+  linear:mechanics    124  0.721 [0.593, 0.801]   0.774 [0.492, 0.948]   +0.123 [-0.048, +0.236]
+  mlp:all             124  0.720 [0.601, 0.788]   0.669 [0.352, 0.909]   +0.122 [+0.022, +0.189]
+  mlp:mechanics       124  0.724 [0.579, 0.828]   0.613 [0.302, 0.851]   +0.125 [-0.009, +0.235]
+D hold                 n    P(hold)               P(attack)  P(win)  P(unknown)  P(win|attack)          uniform  hold argmax  hold taken  zero attack
+  all                 139  0.555 [0.474, 0.680]  0.445      0.322   0.007       0.653 [0.486, 0.753]   0.550     61.2%       61.2%      0
+  winnable            135  0.556 [0.471, 0.663]  0.444      0.331   0.000       0.672 [0.499, 0.779]   0.567     60.7%       60.7%      0
+  no_win_known          2  0.585 [0.585, 0.585]  0.415      0.000   0.000       0.000 [0.000, 0.000]   0.000    100.0%      100.0%      0
+  mixed               124  0.572 [0.501, 0.678]  0.428      0.305   0.000       0.643 [0.461, 0.756]   0.528     62.9%       62.9%      0
+  first_pick           93  0.352 [0.155, 0.579]  0.648      0.472   0.011       0.705 [0.455, 0.854]   0.627     41.9%       41.9%      0
+  later_pick           46  0.967 [0.932, 0.989]  0.033      0.017   0.000       0.547 [0.371, 0.712]   0.394    100.0%      100.0%      0
+  oracle_feasible      94  0.519 [0.438, 0.642]  0.481      0.390   0.011       0.689 [0.539, 0.786]   0.566     55.3%       55.3%      0
+  oracle_infeasible    45  0.632 [0.511, 0.748]  0.368      0.178   0.000       0.578 [0.384, 0.718]   0.516     73.3%       73.3%      0
+
+--- label static_no_escort: attack options win 526, lose 655, unknown 0; mixed decisions 124 (12 lineages)
+A collisions          known  shared  conflicting (options, same decision)  near win-lose pairs (same decision)  wins near a lose
+  all                  1181     178       0 (0, 0)                         0 (0)                   0.0%
+  mechanics            1181     147       0 (0, 0)                         0 (0)                   0.0%
+B contrasts (winner − loser, mixed decisions; top 10 by standardised size)
+  rig                     +0.4344 [+0.2711, +0.5883]  std  +1.13  positive 100%  no difference  13%
+  pkg                     +0.2728 [+0.1724, +0.3236]  std  +0.61  positive  98%  no difference  49%
+  pkg_specs/3             +0.2998 [+0.1823, +0.3540]  std  +0.57  positive  98%  no difference  49%
+  pkg_saved/50            +0.0742 [+0.0480, +0.0972]  std  +0.45  positive  93%  no difference  45%
+  travel_h/24             -0.0702 [-0.1582, -0.0039]  std  -0.41  positive  41%  no difference   0%
+  reactor                 -0.1439 [-0.3060, +0.1024]  std  -0.29  positive  35%  no difference  11%
+  spare_crew/50           -0.0962 [-0.1785, +0.0280]  std  -0.26  positive  23%  no difference   0%
+  owner_is_leader         -0.0548 [-0.1474, +0.0533]  std  -0.18  positive  27%  no difference  61%
+  partner                 +0.0150 [+0.0000, +0.0529]  std  +0.16  positive 100%  no difference  98%
+  betray                  +0.0150 [+0.0000, +0.0577]  std  +0.16  positive 100%  no difference  98%
+C probes (mixed decisions, out of fold)  concordance             top-1                   minus network
+  uniform             124  0.500 [0.500, 0.500]   0.440 [0.362, 0.565]   
+  hint                124  0.519 [0.422, 0.585]   0.597 [0.313, 0.827]   
+  network             124  0.547 [0.410, 0.715]   0.669 [0.412, 0.962]   
+  linear:all          124  0.919 [0.849, 0.974]   0.992 [0.972, 1.000]   +0.372 [+0.165, +0.546]
+  linear:mechanics    124  0.937 [0.884, 0.974]   1.000 [1.000, 1.000]   +0.390 [+0.186, +0.546]
+  mlp:all             124  0.922 [0.860, 0.960]   0.992 [0.972, 1.000]   +0.375 [+0.178, +0.534]
+  mlp:mechanics       124  0.951 [0.895, 0.983]   0.992 [0.972, 1.000]   +0.404 [+0.210, +0.542]
+D hold                 n    P(hold)               P(attack)  P(win)  P(unknown)  P(win|attack)          uniform  hold argmax  hold taken  zero attack
+  all                 139  0.555 [0.474, 0.680]  0.445      0.360   0.000       0.610 [0.481, 0.770]   0.472     61.2%       61.2%      0
+  winnable            135  0.557 [0.470, 0.669]  0.443      0.370   0.000       0.628 [0.489, 0.819]   0.486     60.0%       60.0%      0
+  no_win_known          4  0.513 [0.513, 0.513]  0.487      0.000   0.000       0.000 [0.000, 0.000]   0.000    100.0%      100.0%      0
+  mixed               124  0.546 [0.460, 0.653]  0.454      0.374   0.000       0.595 [0.457, 0.761]   0.440     59.7%       59.7%      0
+  first_pick           93  0.352 [0.155, 0.579]  0.648      0.530   0.000       0.743 [0.617, 0.858]   0.566     41.9%       41.9%      0
+  later_pick           46  0.967 [0.932, 0.989]  0.033      0.016   0.000       0.342 [0.101, 0.654]   0.282    100.0%      100.0%      0
+  oracle_feasible      94  0.519 [0.438, 0.642]  0.481      0.394   0.000       0.595 [0.447, 0.771]   0.442     55.3%       55.3%      0
+  oracle_infeasible    45  0.632 [0.511, 0.748]  0.368      0.289   0.000       0.641 [0.476, 0.807]   0.534     73.3%       73.3%      0
+
+--- label static_best_escort: attack options win 547, lose 634, unknown 0; mixed decisions 123 (11 lineages)
+A collisions          known  shared  conflicting (options, same decision)  near win-lose pairs (same decision)  wins near a lose
+  all                  1181     178       0 (0, 0)                         0 (0)                   0.0%
+  mechanics            1181     147       0 (0, 0)                         0 (0)                   0.0%
+B contrasts (winner − loser, mixed decisions; top 10 by standardised size)
+  rig                     +0.4255 [+0.2539, +0.5696]  std  +1.11  positive 100%  no difference  12%
+  pkg                     +0.2502 [+0.1582, +0.3132]  std  +0.56  positive  98%  no difference  49%
+  pkg_specs/3             +0.2752 [+0.1728, +0.3434]  std  +0.53  positive  98%  no difference  49%
+  pkg_saved/50            +0.0693 [+0.0400, +0.0958]  std  +0.42  positive  93%  no difference  45%
+  spare_crew/50           -0.1369 [-0.2358, -0.0414]  std  -0.37  positive  21%  no difference   0%
+  travel_h/24             -0.0603 [-0.1461, +0.0149]  std  -0.35  positive  41%  no difference   0%
+  reactor                 -0.1182 [-0.2574, +0.1034]  std  -0.24  positive  45%  no difference  12%
+  owner_is_leader         -0.0465 [-0.1406, +0.0771]  std  -0.15  positive  27%  no difference  61%
+  heuristic_rank/k        -0.0667 [-0.2564, +0.1581]  std  -0.14  positive  27%  no difference  12%
+  trust                   -0.0122 [-0.0311, +0.0000]  std  -0.11  positive  64%  no difference  20%
+C probes (mixed decisions, out of fold)  concordance             top-1                   minus network
+  uniform             123  0.500 [0.500, 0.500]   0.454 [0.392, 0.602]   
+  hint                123  0.513 [0.422, 0.581]   0.598 [0.329, 0.824]   
+  network             123  0.530 [0.368, 0.719]   0.683 [0.427, 0.980]   
+  linear:all          123  0.887 [0.798, 0.979]   0.992 [0.972, 1.000]   +0.357 [+0.141, +0.585]
+  linear:mechanics    123  0.915 [0.869, 0.974]   1.000 [1.000, 1.000]   +0.386 [+0.189, +0.581]
+  mlp:all             123  0.855 [0.784, 0.932]   0.992 [0.972, 1.000]   +0.326 [+0.136, +0.519]
+  mlp:mechanics       123  0.880 [0.833, 0.937]   0.992 [0.972, 1.000]   +0.350 [+0.172, +0.526]
+D hold                 n    P(hold)               P(attack)  P(win)  P(unknown)  P(win|attack)          uniform  hold argmax  hold taken  zero attack
+  all                 139  0.555 [0.474, 0.680]  0.445      0.364   0.000       0.620 [0.491, 0.783]   0.488     61.2%       61.2%      0
+  winnable            135  0.557 [0.470, 0.669]  0.443      0.375   0.000       0.639 [0.505, 0.832]   0.503     60.0%       60.0%      0
+  no_win_known          4  0.513 [0.513, 0.513]  0.487      0.000   0.000       0.000 [0.000, 0.000]   0.000    100.0%      100.0%      0
+  mixed               123  0.546 [0.464, 0.660]  0.454      0.379   0.000       0.604 [0.468, 0.761]   0.454     59.3%       59.3%      0
+  first_pick           93  0.352 [0.155, 0.579]  0.648      0.536   0.000       0.758 [0.638, 0.876]   0.590     41.9%       41.9%      0
+  later_pick           46  0.967 [0.932, 0.989]  0.033      0.016   0.000       0.342 [0.101, 0.654]   0.282    100.0%      100.0%      0
+  oracle_feasible      94  0.519 [0.438, 0.642]  0.481      0.400   0.000       0.610 [0.464, 0.787]   0.465     55.3%       55.3%      0
+  oracle_infeasible    45  0.632 [0.511, 0.748]  0.368      0.289   0.000       0.641 [0.476, 0.807]   0.538     73.3%       73.3%      0
+
+=== natural: 253 decisions, 201 puzzles, 33 lineages, 1845 options, 0 single-option
+uniform: mean of 1/K 0.176, 1/mean K 0.137
+
+--- label pipeline: attack options win 947, lose 604, unknown 41; mixed decisions 184 (29 lineages)
+A collisions          known  shared  conflicting (options, same decision)  near win-lose pairs (same decision)  wins near a lose
+  all                  1551     297      38 (168, 0)                         0 (0)                  12.4%
+      exact: win nat-1000016-0024-0-0-13#0/11, lose nat-1000016-0024-0-0-23#0/11 
+      exact: win nat-1000016-0024-0-0-13#1/7, lose nat-1000016-0024-0-0-23#1/7 
+      exact: win nat-1000030-0084-3-61-51#0/5, lose nat-1000030-0084-3-61-95#0/5 
+  mechanics            1551     280      36 (168, 0)                         0 (0)                  12.4%
+      exact: win nat-1000016-0024-0-0-13#0/11, lose nat-1000016-0024-0-0-23#0/11 
+      exact: win nat-1000030-0084-3-61-51#0/5, lose nat-1000030-0084-3-61-95#0/5 
+      exact: win nat-1000042-0096-6-30-19#0/1, lose nat-1000042-0096-6-30-18#0/1 
+B contrasts (winner − loser, mixed decisions; top 10 by standardised size)
+  travel_h/24             -0.1933 [-0.2867, -0.0981]  std  -0.79  positive  20%  no difference   0%
+  rig                     +0.2164 [+0.0851, +0.3555]  std  +0.47  positive  78%  no difference  24%
+  reactor                 -0.2264 [-0.3812, -0.0887]  std  -0.45  positive  24%  no difference  22%
+  need/50                 +0.0725 [+0.0172, +0.1237]  std  +0.33  positive  62%  no difference   2%
+  reserve/8               -0.4397 [-1.1151, -0.0060]  std  -0.22  positive  49%  no difference  11%
+  pkg_specs/3             +0.0527 [+0.0025, +0.0983]  std  +0.19  positive  73%  no difference  67%
+  pkg                     +0.0742 [-0.0055, +0.1405]  std  +0.18  positive  73%  no difference  67%
+  owner_is_leader         -0.0521 [-0.1541, +0.0305]  std  -0.16  positive  40%  no difference  64%
+  fear                    +0.0156 [-0.0074, +0.0464]  std  +0.10  positive  64%  no difference  42%
+  heuristic               -0.0292 [-0.1707, +0.1087]  std  -0.09  positive  50%  no difference  13%
+C probes (mixed decisions, out of fold)  concordance             top-1                   minus network
+  uniform             184  0.500 [0.500, 0.500]   0.541 [0.480, 0.610]   
+  hint                184  0.485 [0.419, 0.546]   0.504 [0.330, 0.678]   
+  network             184  0.618 [0.520, 0.702]   0.576 [0.379, 0.749]   
+  linear:all          184  0.794 [0.719, 0.863]   0.777 [0.653, 0.895]   +0.176 [+0.083, +0.282]
+  linear:mechanics    184  0.800 [0.726, 0.868]   0.783 [0.654, 0.900]   +0.182 [+0.088, +0.287]
+  mlp:all             184  0.784 [0.718, 0.839]   0.777 [0.609, 0.917]   +0.166 [+0.060, +0.293]
+  mlp:mechanics       184  0.810 [0.747, 0.876]   0.804 [0.694, 0.915]   +0.192 [+0.098, +0.305]
+D hold                 n    P(hold)               P(attack)  P(win)  P(unknown)  P(win|attack)          uniform  hold argmax  hold taken  zero attack
+  all                 253  0.609 [0.543, 0.678]  0.391      0.239   0.009       0.631 [0.520, 0.736]   0.603     74.7%       74.7%      0
+  winnable            237  0.603 [0.531, 0.685]  0.397      0.255   0.000       0.673 [0.551, 0.788]   0.644     73.4%       73.4%      0
+  no_win_known         11  0.765 [0.675, 0.848]  0.235      0.000   0.000       0.000 [0.000, 0.000]   0.000    100.0%      100.0%      0
+  mixed               184  0.592 [0.535, 0.671]  0.408      0.225   0.000       0.579 [0.439, 0.705]   0.541     71.7%       71.7%      0
+  first_pick          201  0.561 [0.466, 0.658]  0.439      0.253   0.011       0.616 [0.483, 0.740]   0.653     72.1%       72.1%      0
+  later_pick           52  0.793 [0.644, 0.939]  0.207      0.184   0.000       0.687 [0.505, 0.854]   0.410     84.6%       84.6%      0
+  oracle_feasible     166  0.584 [0.514, 0.683]  0.416      0.267   0.013       0.662 [0.538, 0.771]   0.609     69.9%       69.9%      0
+  oracle_infeasible    87  0.657 [0.599, 0.712]  0.343      0.187   0.000       0.572 [0.449, 0.696]   0.591     83.9%       83.9%      0
+
+--- label engine_no_escort: attack options win 948, lose 603, unknown 41; mixed decisions 185 (29 lineages)
+A collisions          known  shared  conflicting (options, same decision)  near win-lose pairs (same decision)  wins near a lose
+  all                  1551     297      38 (168, 0)                         0 (0)                  12.3%
+      exact: win nat-1000016-0024-0-0-13#0/11, lose nat-1000016-0024-0-0-23#0/11 
+      exact: win nat-1000016-0024-0-0-13#1/7, lose nat-1000016-0024-0-0-23#1/7 
+      exact: win nat-1000030-0084-3-61-51#0/5, lose nat-1000030-0084-3-61-95#0/5 
+  mechanics            1551     280      36 (168, 0)                         0 (0)                  12.3%
+      exact: win nat-1000016-0024-0-0-13#0/11, lose nat-1000016-0024-0-0-23#0/11 
+      exact: win nat-1000030-0084-3-61-51#0/5, lose nat-1000030-0084-3-61-95#0/5 
+      exact: win nat-1000042-0096-6-30-19#0/1, lose nat-1000042-0096-6-30-18#0/1 
+B contrasts (winner − loser, mixed decisions; top 10 by standardised size)
+  travel_h/24             -0.1964 [-0.2922, -0.1027]  std  -0.80  positive  20%  no difference   0%
+  rig                     +0.2125 [+0.0808, +0.3467]  std  +0.47  positive  78%  no difference  24%
+  reactor                 -0.2225 [-0.3770, -0.0838]  std  -0.45  positive  25%  no difference  22%
+  need/50                 +0.0721 [+0.0171, +0.1233]  std  +0.33  positive  62%  no difference   2%
+  reserve/8               -0.4373 [-1.1151, -0.0060]  std  -0.21  positive  49%  no difference  12%
+  pkg_specs/3             +0.0524 [+0.0025, +0.0983]  std  +0.19  positive  73%  no difference  68%
+  pkg                     +0.0738 [-0.0054, +0.1405]  std  +0.17  positive  73%  no difference  68%
+  owner_is_leader         -0.0519 [-0.1532, +0.0305]  std  -0.16  positive  40%  no difference  64%
+  fear                    +0.0147 [-0.0088, +0.0451]  std  +0.10  positive  63%  no difference  42%
+  heuristic               -0.0291 [-0.1698, +0.1066]  std  -0.09  positive  50%  no difference  14%
+C probes (mixed decisions, out of fold)  concordance             top-1                   minus network
+  uniform             185  0.500 [0.500, 0.500]   0.540 [0.479, 0.608]   
+  hint                185  0.485 [0.420, 0.546]   0.503 [0.330, 0.676]   
+  network             185  0.620 [0.522, 0.704]   0.578 [0.382, 0.751]   
+  linear:all          185  0.795 [0.720, 0.863]   0.778 [0.653, 0.896]   +0.175 [+0.083, +0.279]
+  linear:mechanics    185  0.801 [0.728, 0.868]   0.784 [0.656, 0.901]   +0.181 [+0.088, +0.285]
+  mlp:all             185  0.758 [0.680, 0.820]   0.795 [0.668, 0.916]   +0.138 [+0.008, +0.273]
+  mlp:mechanics       185  0.778 [0.697, 0.848]   0.795 [0.682, 0.909]   +0.158 [+0.023, +0.280]
+D hold                 n    P(hold)               P(attack)  P(win)  P(unknown)  P(win|attack)          uniform  hold argmax  hold taken  zero attack
+  all                 253  0.609 [0.543, 0.678]  0.391      0.240   0.009       0.634 [0.525, 0.736]   0.604     74.7%       74.7%      0
+  winnable            238  0.604 [0.533, 0.685]  0.396      0.255   0.000       0.674 [0.552, 0.788]   0.642     73.5%       73.5%      0
+  no_win_known         10  0.754 [0.657, 0.840]  0.246      0.000   0.000       0.000 [0.000, 0.000]   0.000    100.0%      100.0%      0
+  mixed               185  0.593 [0.537, 0.672]  0.407      0.225   0.000       0.581 [0.440, 0.706]   0.540     71.9%       71.9%      0
+  first_pick          201  0.561 [0.466, 0.658]  0.439      0.254   0.011       0.620 [0.491, 0.741]   0.655     72.1%       72.1%      0
+  later_pick           52  0.793 [0.644, 0.939]  0.207      0.184   0.000       0.687 [0.505, 0.854]   0.410     84.6%       84.6%      0
+  oracle_feasible     166  0.584 [0.514, 0.683]  0.416      0.267   0.013       0.662 [0.538, 0.771]   0.609     69.9%       69.9%      0
+  oracle_infeasible    87  0.657 [0.599, 0.712]  0.343      0.188   0.000       0.581 [0.461, 0.701]   0.595     83.9%       83.9%      0
+
+--- label engine_best_escort: attack options win 974, lose 577, unknown 41; mixed decisions 185 (29 lineages)
+A collisions          known  shared  conflicting (options, same decision)  near win-lose pairs (same decision)  wins near a lose
+  all                  1551     297      38 (168, 0)                         0 (0)                  12.0%
+      exact: win nat-1000016-0024-0-0-13#0/11, lose nat-1000016-0024-0-0-23#0/11 
+      exact: win nat-1000016-0024-0-0-13#1/7, lose nat-1000016-0024-0-0-23#1/7 
+      exact: win nat-1000030-0084-3-61-51#0/5, lose nat-1000030-0084-3-61-95#0/5 
+  mechanics            1551     280      36 (168, 0)                         0 (0)                  12.0%
+      exact: win nat-1000016-0024-0-0-13#0/11, lose nat-1000016-0024-0-0-23#0/11 
+      exact: win nat-1000030-0084-3-61-51#0/5, lose nat-1000030-0084-3-61-95#0/5 
+      exact: win nat-1000042-0096-6-30-19#0/1, lose nat-1000042-0096-6-30-18#0/1 
+B contrasts (winner − loser, mixed decisions; top 10 by standardised size)
+  travel_h/24             -0.1956 [-0.2898, -0.1023]  std  -0.80  positive  20%  no difference   0%
+  rig                     +0.2009 [+0.0764, +0.3369]  std  +0.44  positive  77%  no difference  26%
+  reactor                 -0.1952 [-0.3667, -0.0497]  std  -0.39  positive  32%  no difference  22%
+  need/50                 +0.0716 [+0.0158, +0.1238]  std  +0.33  positive  62%  no difference   2%
+  pkg_specs/3             +0.0501 [+0.0019, +0.0938]  std  +0.18  positive  73%  no difference  68%
+  spare_crew/50           -0.1022 [-0.2289, +0.0086]  std  -0.17  positive  41%  no difference   2%
+  pkg                     +0.0703 [-0.0061, +0.1352]  std  +0.17  positive  73%  no difference  68%
+  reserve/8               -0.3276 [-0.7927, -0.0060]  std  -0.16  positive  49%  no difference  12%
+  heuristic               -0.0428 [-0.1896, +0.0990]  std  -0.13  positive  50%  no difference  14%
+  heuristic_rank/k        +0.0474 [-0.0472, +0.1578]  std  +0.10  positive  48%  no difference  15%
+C probes (mixed decisions, out of fold)  concordance             top-1                   minus network
+  uniform             185  0.500 [0.500, 0.500]   0.555 [0.487, 0.630]   
+  hint                185  0.479 [0.411, 0.545]   0.503 [0.330, 0.676]   
+  network             185  0.619 [0.523, 0.703]   0.632 [0.446, 0.800]   
+  linear:all          185  0.762 [0.692, 0.827]   0.778 [0.653, 0.896]   +0.143 [+0.067, +0.229]
+  linear:mechanics    185  0.769 [0.700, 0.833]   0.784 [0.656, 0.901]   +0.150 [+0.071, +0.236]
+  mlp:all             185  0.721 [0.660, 0.778]   0.724 [0.585, 0.855]   +0.103 [+0.016, +0.198]
+  mlp:mechanics       185  0.780 [0.712, 0.847]   0.876 [0.755, 0.967]   +0.161 [+0.071, +0.268]
+D hold                 n    P(hold)               P(attack)  P(win)  P(unknown)  P(win|attack)          uniform  hold argmax  hold taken  zero attack
+  all                 253  0.609 [0.543, 0.678]  0.391      0.251   0.009       0.661 [0.559, 0.755]   0.615     74.7%       74.7%      0
+  winnable            238  0.604 [0.533, 0.685]  0.396      0.267   0.000       0.703 [0.594, 0.795]   0.654     73.5%       73.5%      0
+  no_win_known         10  0.754 [0.657, 0.840]  0.246      0.000   0.000       0.000 [0.000, 0.000]   0.000    100.0%      100.0%      0
+  mixed               185  0.593 [0.537, 0.672]  0.407      0.240   0.000       0.617 [0.484, 0.723]   0.555     71.9%       71.9%      0
+  first_pick          201  0.561 [0.466, 0.658]  0.439      0.268   0.011       0.654 [0.533, 0.761]   0.668     72.1%       72.1%      0
+  later_pick           52  0.793 [0.644, 0.939]  0.207      0.184   0.000       0.687 [0.505, 0.854]   0.410     84.6%       84.6%      0
+  oracle_feasible     166  0.584 [0.514, 0.683]  0.416      0.277   0.013       0.686 [0.572, 0.794]   0.620     69.9%       69.9%      0
+  oracle_infeasible    87  0.657 [0.599, 0.712]  0.343      0.201   0.000       0.613 [0.500, 0.722]   0.606     83.9%       83.9%      0
+
+--- label static_no_escort: attack options win 1006, lose 586, unknown 0; mixed decisions 181 (23 lineages)
+A collisions          known  shared  conflicting (options, same decision)  near win-lose pairs (same decision)  wins near a lose
+  all                  1592     297       0 (0, 0)                         0 (0)                   0.0%
+  mechanics            1592     280       0 (0, 0)                         4 (2)                   0.2%
+      near: win nat-1000196-0108-3-88-43#0/3, lose nat-1000196-0108-3-88-43#0/1 travel_h/24: 0.6904 vs 0.6942
+      near: win nat-1000196-0108-3-88-43#0/3, lose nat-1000196-0108-3-88-44#0/1 travel_h/24: 0.6904 vs 0.6942
+      near: win nat-1000196-0108-3-88-44#0/3, lose nat-1000196-0108-3-88-43#0/1 travel_h/24: 0.6904 vs 0.6942
+B contrasts (winner − loser, mixed decisions; top 10 by standardised size)
+  travel_h/24             -0.1979 [-0.3182, -0.0893]  std  -0.81  positive  26%  no difference   0%
+  rig                     +0.3670 [+0.2473, +0.5038]  std  +0.80  positive  99%  no difference  24%
+  partner                 +0.0725 [+0.0024, +0.2102]  std  +0.43  positive 100%  no difference  91%
+  betray                  +0.0725 [+0.0024, +0.2087]  std  +0.43  positive 100%  no difference  91%
+  pkg                     +0.1515 [+0.0777, +0.2129]  std  +0.36  positive  95%  no difference  66%
+  pkg_specs/3             +0.0962 [+0.0455, +0.1398]  std  +0.35  positive  95%  no difference  66%
+  pkg_saved/50            +0.0447 [+0.0242, +0.0667]  std  +0.33  positive  96%  no difference  62%
+  reactor                 -0.1402 [-0.2521, -0.0185]  std  -0.28  positive  27%  no difference  24%
+  reserve/8               -0.2942 [-0.9783, +0.1635]  std  -0.14  positive  52%  no difference   6%
+  owner_ports/my_ports    -0.0411 [-0.1627, +0.0724]  std  -0.14  positive  47%  no difference   4%
+C probes (mixed decisions, out of fold)  concordance             top-1                   minus network
+  uniform             181  0.500 [0.500, 0.500]   0.571 [0.503, 0.653]   
+  hint                181  0.500 [0.433, 0.558]   0.605 [0.419, 0.775]   
+  network             181  0.588 [0.446, 0.725]   0.724 [0.550, 0.862]   
+  linear:all          181  0.935 [0.890, 0.968]   0.978 [0.940, 1.000]   +0.347 [+0.228, +0.477]
+  linear:mechanics    181  0.931 [0.892, 0.963]   0.978 [0.940, 1.000]   +0.343 [+0.223, +0.467]
+  mlp:all             181  0.934 [0.892, 0.968]   0.994 [0.984, 1.000]   +0.345 [+0.218, +0.475]
+  mlp:mechanics       181  0.949 [0.917, 0.974]   1.000 [1.000, 1.000]   +0.360 [+0.232, +0.499]
+D hold                 n    P(hold)               P(attack)  P(win)  P(unknown)  P(win|attack)          uniform  hold argmax  hold taken  zero attack
+  all                 253  0.609 [0.543, 0.678]  0.391      0.323   0.000       0.753 [0.659, 0.839]   0.669     74.7%       74.7%      0
+  winnable            247  0.608 [0.541, 0.687]  0.392      0.331   0.000       0.772 [0.673, 0.862]   0.685     74.1%       74.1%      0
+  no_win_known          6  0.648 [0.513, 0.900]  0.352      0.000   0.000       0.000 [0.000, 0.000]   0.000    100.0%      100.0%      0
+  mixed               181  0.581 [0.516, 0.664]  0.419      0.336   0.000       0.688 [0.552, 0.804]   0.571     72.4%       72.4%      0
+  first_pick          201  0.561 [0.466, 0.658]  0.439      0.358   0.000       0.779 [0.671, 0.865]   0.732     72.1%       72.1%      0
+  later_pick           52  0.793 [0.644, 0.939]  0.207      0.185   0.000       0.655 [0.403, 0.882]   0.425     84.6%       84.6%      0
+  oracle_feasible     166  0.584 [0.514, 0.683]  0.416      0.347   0.000       0.744 [0.632, 0.842]   0.626     69.9%       69.9%      0
+  oracle_infeasible    87  0.657 [0.599, 0.712]  0.343      0.276   0.000       0.771 [0.668, 0.867]   0.751     83.9%       83.9%      0
+
+--- label static_best_escort: attack options win 1044, lose 548, unknown 0; mixed decisions 170 (22 lineages)
+A collisions          known  shared  conflicting (options, same decision)  near win-lose pairs (same decision)  wins near a lose
+  all                  1592     297       0 (0, 0)                         0 (0)                   0.0%
+  mechanics            1592     280       0 (0, 0)                         4 (2)                   0.2%
+      near: win nat-1000196-0108-3-88-43#0/3, lose nat-1000196-0108-3-88-43#0/1 travel_h/24: 0.6904 vs 0.6942
+      near: win nat-1000196-0108-3-88-43#0/3, lose nat-1000196-0108-3-88-44#0/1 travel_h/24: 0.6904 vs 0.6942
+      near: win nat-1000196-0108-3-88-44#0/3, lose nat-1000196-0108-3-88-43#0/1 travel_h/24: 0.6904 vs 0.6942
+B contrasts (winner − loser, mixed decisions; top 10 by standardised size)
+  rig                     +0.3765 [+0.2551, +0.5066]  std  +0.82  positive  99%  no difference  19%
+  travel_h/24             -0.1742 [-0.2996, -0.0663]  std  -0.71  positive  28%  no difference   0%
+  pkg                     +0.1544 [+0.0820, +0.2131]  std  +0.37  positive  95%  no difference  64%
+  pkg_specs/3             +0.0978 [+0.0544, +0.1391]  std  +0.35  positive  95%  no difference  64%
+  pkg_saved/50            +0.0462 [+0.0271, +0.0686]  std  +0.34  positive  96%  no difference  60%
+  spare_crew/50           -0.1457 [-0.2752, -0.0484]  std  -0.24  positive  30%  no difference   0%
+  reactor                 -0.1181 [-0.2346, +0.0007]  std  -0.24  positive  39%  no difference  19%
+  owner_ore/victory       +0.0280 [+0.0039, +0.0565]  std  +0.14  positive  66%  no difference  31%
+  reserve/8               -0.2120 [-0.7281, +0.1266]  std  -0.10  positive  48%  no difference   6%
+  partner                 +0.0125 [+0.0000, +0.0337]  std  +0.07  positive 100%  no difference  96%
+C probes (mixed decisions, out of fold)  concordance             top-1                   minus network
+  uniform             170  0.500 [0.500, 0.500]   0.592 [0.521, 0.680]   
+  hint                170  0.491 [0.419, 0.554]   0.611 [0.422, 0.798]   
+  network             170  0.559 [0.405, 0.692]   0.765 [0.612, 0.886]   
+  linear:all          170  0.939 [0.908, 0.963]   0.976 [0.932, 1.000]   +0.381 [+0.259, +0.521]
+  linear:mechanics    170  0.942 [0.910, 0.967]   0.994 [0.982, 1.000]   +0.384 [+0.262, +0.525]
+  mlp:all             170  0.924 [0.881, 0.958]   0.994 [0.982, 1.000]   +0.366 [+0.236, +0.522]
+  mlp:mechanics       170  0.935 [0.900, 0.963]   1.000 [1.000, 1.000]   +0.377 [+0.251, +0.518]
+D hold                 n    P(hold)               P(attack)  P(win)  P(unknown)  P(win|attack)          uniform  hold argmax  hold taken  zero attack
+  all                 253  0.609 [0.543, 0.678]  0.391      0.335   0.000       0.783 [0.711, 0.851]   0.702     74.7%       74.7%      0
+  winnable            247  0.608 [0.541, 0.687]  0.392      0.343   0.000       0.802 [0.726, 0.876]   0.719     74.1%       74.1%      0
+  no_win_known          6  0.648 [0.513, 0.900]  0.352      0.000   0.000       0.000 [0.000, 0.000]   0.000    100.0%      100.0%      0
+  mixed               170  0.580 [0.512, 0.661]  0.420      0.349   0.000       0.712 [0.629, 0.804]   0.592     70.6%       70.6%      0
+  first_pick          201  0.561 [0.466, 0.658]  0.439      0.374   0.000       0.816 [0.743, 0.879]   0.774     72.1%       72.1%      0
+  later_pick           52  0.793 [0.644, 0.939]  0.207      0.185   0.000       0.655 [0.403, 0.882]   0.425     84.6%       84.6%      0
+  oracle_feasible     166  0.584 [0.514, 0.683]  0.416      0.358   0.000       0.771 [0.679, 0.856]   0.658     69.9%       69.9%      0
+  oracle_infeasible    87  0.657 [0.599, 0.712]  0.343      0.291   0.000       0.805 [0.730, 0.876]   0.785     83.9%       83.9%      0
