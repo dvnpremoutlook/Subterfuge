@@ -79,3 +79,5 @@ go build -o /tmp/tidecv ./cmd/tidecv
 | Wide intervals or failed replays | Inconclusive; improve sampling or fidelity only if justified |
 
 A null result can come from limited candidates, sample size, variance or genuinely good choices; it doesn't prove optimality. A positive one is conditional on this population. Nothing here trains anything. Q estimates stay out of PPO.
+
+Results for v15105: `docs/STRATEGIC-PILOT-FINDINGS.md`.
