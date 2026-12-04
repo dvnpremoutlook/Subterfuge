@@ -54,6 +54,7 @@ func main() {
 	limit := fs.Int("limit", 0, "keep at most this many puzzles (0 = all)")
 	budget := fs.Int("budget", puzzle.DefaultBudget, "predictor calls per fight before the search is marked incomplete")
 	greedy := fs.Bool("greedy", true, "evaluate: the policy plays its most likely choices (false: samples, as in training)")
+	atkHint := fs.Float64("attack-hint", 1, "evaluate: the attack head sees its hint input multiplied by this (1 = unchanged, 0 = unseen), for diagnosis")
 	fs.Parse(args)
 	ctx := context.Background()
 	opt := puzzle.Options{Budget: *budget, Seed: *seed}
@@ -138,6 +139,7 @@ func main() {
 		check(err)
 		l := lineup(ctx, *db, *checkpoint)
 		rs := make([]puzzle.Result, len(ps))
+		eo := puzzle.EvalOptions{AttackHint: *atkHint, SetAttackHint: *atkHint != 1}
 		var wg sync.WaitGroup
 		jobs := make(chan int)
 		for w := 0; w < *parallel; w++ {
@@ -145,7 +147,7 @@ func main() {
 			go func() {
 				defer wg.Done()
 				for i := range jobs {
-					rs[i] = puzzle.Evaluate(ps[i], l, *seed+int64(i), *greedy)
+					rs[i] = puzzle.Evaluate(ps[i], l, *seed+int64(i), *greedy, eo)
 				}
 			}()
 		}
@@ -156,6 +158,9 @@ func main() {
 		wg.Wait()
 		groups, fails := puzzle.Summarise(rs)
 		rep := puzzle.Report{Checkpoint: *checkpoint, Greedy: *greedy, Groups: groups, Failures: fails, Results: rs}
+		if *atkHint != 1 {
+			rep.AttackHint = *atkHint
+		}
 		if *out != "" {
 			writeJSON(*out, rep)
 		}

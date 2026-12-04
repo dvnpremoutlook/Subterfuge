@@ -96,3 +96,40 @@ func TestFixedLeague(t *testing.T) {
 		t.Fatal(err, ups)
 	}
 }
+
+// An attack hint factor of 1 changes nothing; another factor changes play,
+// and only on the side it is given to.
+func TestBenchAttackHint(t *testing.T) {
+	cfg := engine.DefaultConfig()
+	cfg.MaxHours = 100
+	l := FreshLineup()
+	one, half := 1.0, 0.0
+	base := Benchmark(context.Background(), l, l, 3, 2, 4, cfg)
+	same := Benchmark(context.Background(), l, l, 3, 2, 4, cfg, BenchOptions{AttackHintA: &one, AttackHintB: &one})
+	if same != base {
+		t.Fatalf("factor 1 changed the games: %+v vs %+v", same, base)
+	}
+	diff := Benchmark(context.Background(), l, l, 3, 2, 4, cfg, BenchOptions{AttackHintA: &half})
+	if diff == base {
+		t.Fatal("hiding side A's attack hint changed nothing")
+	}
+}
+
+// The attack diagnosis is read-only and repeatable, and hiding the hint
+// moves probability away from the hint's option.
+func TestAttackDiagnosis(t *testing.T) {
+	cfg := engine.DefaultConfig()
+	cfg.MaxHours = 100
+	l := FreshLineup()
+	a := AttackDiagnosis(context.Background(), l, 4, 1, 4, cfg, nil)
+	b := AttackDiagnosis(context.Background(), l, 4, 1, 4, cfg, nil)
+	if a["att_decisions"] == 0 || a["att_p_hint"] != b["att_p_hint"] {
+		t.Fatalf("%v vs %v", a, b)
+	}
+	zero := 0.0
+	c := AttackDiagnosis(context.Background(), l, 4, 1, 4, cfg, &zero)
+	if c["att_p_hint"] >= a["att_p_hint"] {
+		t.Fatalf("hint hidden: p_hint %v, plain %v", c["att_p_hint"], a["att_p_hint"])
+	}
+	t.Logf("p_hint %.3f -> %.3f with the hint hidden; p_res %.3f -> %.3f", a["att_p_hint"], c["att_p_hint"], a["att_p_res"], c["att_p_res"])
+}

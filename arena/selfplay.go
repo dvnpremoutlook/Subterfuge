@@ -66,6 +66,7 @@ type SelfPlay struct {
 	persona map[int]string
 	hints   map[int]map[int]map[int]int // seat kind → model (0 tactics, 1 diplomacy) → head → heuristic feature
 	noRes   map[int]bool                // seat kind → never offer attacks that commit the reserve
+	atkHint map[int]float64             // seat kind → factor on the attack head's hint input
 	// RecordEvery > 0 records the orders of every RecordEvery-th training
 	// game (it changes nothing in the game) and hands it to OnRecord, so
 	// its positions can be rebuilt exactly later (cmd/tidepuzzle).
@@ -388,6 +389,9 @@ func (sp *SelfPlay) buildSeats(kinds []int, cur, start, first nets, league []net
 		if h := sp.hints[min(k, seatFixed)]; h != nil { // evaluation: some heads play their hint
 			setHints(a, h)
 		}
+		if f, ok := sp.atkHint[min(k, seatFixed)]; ok {
+			SetAttackHint(a, f)
+		}
 		if sp.noRes[min(k, seatFixed)] {
 			if p, ok := a.Tactics.(*policy.Policy); ok {
 				p.NoReserve = true
@@ -415,6 +419,10 @@ type played struct {
 	g     *engine.Game
 	seats []engine.Bot
 	kinds []int
+	// attack decisions of the learning seats (training games only), and
+	// how many such seats played
+	diag  policy.AttackDiag
+	diagN float64
 }
 
 func (sp *SelfPlay) play(kinds []int, cur, start, first nets, league []nets, mem diplomat.ProfileSource, seed int64,
@@ -426,10 +434,33 @@ func (sp *SelfPlay) play(kinds []int, cur, start, first nets, league []nets, mem
 		c := *sp.Cfg
 		cfg = &c
 	}
+	out := played{seats: seats, kinds: kinds}
+	if !greedy { // training: watch how the learning seats' attack heads choose
+		for s, k := range kinds {
+			if k != seatCurrent {
+				continue
+			}
+			ag, _ := seats[s].(*diplomat.Agent)
+			if ag == nil {
+				continue
+			}
+			if p := TacticsOf(ag); p != nil {
+				if smp, ok := p.Learner.(*learner.Sampler); ok {
+					smp.Probe = func(h int, opts [][]float64, pr []float64, chosen int) {
+						if h == int(policy.HeadAttack) {
+							out.diag.Add(opts, pr, chosen)
+						}
+					}
+					out.diagN++
+				}
+			}
+		}
+	}
 	g := engine.New(seats, seed, cfg, AgentNames()[:len(kinds)])
 	g.RecordOrders = len(record) > 0 && record[0] // only logs orders; changes nothing in the game
 	g.Run()
-	return played{g, seats, kinds}
+	out.g = g
+	return out
 }
 
 // Run plays the training games and updates every agent's trainers in place.
@@ -509,6 +540,8 @@ func (sp *SelfPlay) Run(ctx context.Context, brains map[string]*Brains) error {
 
 	rng := rand.New(rand.NewSource(sp.Seed))
 	updates, done := 0, 0
+	var diag policy.AttackDiag // training attack decisions since the last check
+	diagN := 0.0
 	for results := range batches {
 		games := map[string][]AgentGames{}
 		for _, p := range results {
@@ -516,6 +549,8 @@ func (sp *SelfPlay) Run(ctx context.Context, brains map[string]*Brains) error {
 				games[agent] = append(games[agent], ag)
 			}
 			mem.add(history.FromGame(p.g, Seats(p.g)))
+			diag.Merge(p.diag)
+			diagN += p.diagN
 			if p.g.RecordOrders && sp.OnRecord != nil {
 				if err := sp.OnRecord(RecordOf(p.g)); err != nil {
 					return err
@@ -546,6 +581,10 @@ func (sp *SelfPlay) Run(ctx context.Context, brains map[string]*Brains) error {
 			cur := snapshotAll(brains)
 			eval = sp.Evaluate(ctx, cur, start, first, leagueNow(), snap, rng.Int63())
 			Behaviour(eval, snap)
+			// how the attack heads chose in training (temperature 1) since
+			// the last check: "att_*" (see policy.AttackDiag)
+			diag.Metrics(eval, "att_", diagN)
+			diag, diagN = policy.AttackDiag{}, 0
 			if v, ok := eval["win_vs_run_start"]; ok {
 				guard = append(guard, v)
 				if n := sp.GuardChecks; len(guard) >= n {

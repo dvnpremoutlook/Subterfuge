@@ -412,6 +412,21 @@ type Sampler struct {
 	// Hint, for evaluation, makes heads play their hint: head → index of
 	// its "heuristic" feature; the option with it set is taken.
 	Hint map[int]int
+	// Scale, for evaluation and experiments, multiplies one input feature
+	// of a head's options before the network scores them: head → feature
+	// and factor (e.g. the attack head's hint × 0.5). Recorded steps keep
+	// the scaled options, so training would see what was played.
+	Scale map[int]FeatureScale
+	// Probe, when set, is told every decision the network makes: the
+	// options as scored, each option's probability at the temperature
+	// played (1 when greedy) and the choice. Diagnostics only.
+	Probe func(head int, opts [][]float64, p []float64, chosen int)
+}
+
+// FeatureScale is one Sampler.Scale entry.
+type FeatureScale struct {
+	Feature int
+	By      float64
 }
 
 // Pick implements policy.Learner.
@@ -443,6 +458,17 @@ func (s *Sampler) pickHead(h int, opts [][]float64, state []float64) int {
 		}
 		return len(opts) - 1
 	}
+	if sc, ok := s.Scale[h]; ok && sc.By != 1 {
+		scaled := make([][]float64, len(opts))
+		for i, x := range opts {
+			y := append([]float64(nil), x...)
+			if sc.Feature >= 0 && sc.Feature < len(y) {
+				y[sc.Feature] *= sc.By
+			}
+			scaled[i] = y
+		}
+		opts = scaled
+	}
 	temp := s.Temp
 	if temp <= 0 {
 		temp = 1
@@ -462,6 +488,9 @@ func (s *Sampler) pickHead(h int, opts [][]float64, state []float64) int {
 				break
 			}
 		}
+	}
+	if s.Probe != nil {
+		s.Probe(h, opts, p, i)
 	}
 	if len(opts) > 1 && !s.NoRecord && !s.Greedy && temp == 1 { // single-option "decisions" teach nothing
 		s.Steps = append(s.Steps, Step{Head: h, Options: opts, Chosen: i, P: p[i], State: state})

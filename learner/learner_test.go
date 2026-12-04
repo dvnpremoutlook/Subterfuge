@@ -469,3 +469,68 @@ func TestMigrateReserveV3(t *testing.T) {
 		}
 	}
 }
+
+// A feature scale of 1 plays exactly as before; another scales only that
+// head's feature, and the recorded step holds the options as scored, with
+// the probe's probability of the choice equal to the recorded one (so
+// training recomputes the same probability it played with).
+func TestSamplerScaleAndProbe(t *testing.T) {
+	spec := TacticsSpec()
+	n := New(spec, 3)
+	rng := rand.New(rand.NewSource(9))
+	for _, hn := range n.all() {
+		for i := range hn.Out {
+			hn.Out[i] = rng.NormFloat64()
+		}
+	}
+	nf := policy.FeatureCount(policy.HeadAttack)
+	opts := make([][]float64, 4)
+	for i := range opts {
+		opts[i] = make([]float64, nf)
+		for j := range opts[i] {
+			opts[i][j] = rng.Float64()
+		}
+	}
+	play := func(sc map[int]FeatureScale) (*Sampler, []float64) {
+		var probe []float64
+		s := &Sampler{Net: n, Rng: rand.New(rand.NewSource(1)), Scale: sc,
+			Probe: func(h int, o [][]float64, p []float64, c int) { probe = append([]float64(nil), p...) }}
+		for k := 0; k < 20; k++ {
+			s.PickHead(int(policy.HeadAttack), opts)
+		}
+		return s, probe
+	}
+	a, pa := play(nil)
+	b, pb := play(map[int]FeatureScale{int(policy.HeadAttack): {Feature: policy.FeatHint, By: 1}})
+	for i := range a.Steps {
+		if a.Steps[i].Chosen != b.Steps[i].Chosen || a.Steps[i].P != b.Steps[i].P {
+			t.Fatal("factor 1 changed play")
+		}
+	}
+	for i := range pa {
+		if pa[i] != pb[i] {
+			t.Fatal("factor 1 changed probabilities")
+		}
+	}
+	c, pc := play(map[int]FeatureScale{int(policy.HeadAttack): {Feature: policy.FeatHint, By: 0.5}})
+	last := c.Steps[len(c.Steps)-1]
+	if last.Options[0][policy.FeatHint] != opts[0][policy.FeatHint]*0.5 || opts[0][policy.FeatHint] == last.Options[0][policy.FeatHint] {
+		t.Fatal("recorded options should be the scaled ones, and the caller's untouched")
+	}
+	if pc[last.Chosen] != last.P {
+		t.Fatalf("probe %v vs recorded %v", pc[last.Chosen], last.P)
+	}
+	recomputed, _ := n.Heads[policy.HeadAttack].probs(last.Options)
+	if math.Abs(recomputed[last.Chosen]-last.P) > 1e-12 {
+		t.Fatal("training would recompute a different probability")
+	}
+	other := &Sampler{Net: n, Rng: rand.New(rand.NewSource(1)), Scale: map[int]FeatureScale{int(policy.HeadAttack): {Feature: policy.FeatHint, By: 0}}}
+	ro := [][]float64{make([]float64, policy.FeatureCount(policy.HeadRig)), make([]float64, policy.FeatureCount(policy.HeadRig))}
+	ro[0][0], ro[1][1] = 1, 1
+	plain := &Sampler{Net: n, Rng: rand.New(rand.NewSource(1))}
+	for k := 0; k < 10; k++ {
+		if other.PickHead(int(policy.HeadRig), ro) != plain.PickHead(int(policy.HeadRig), ro) {
+			t.Fatal("the attack factor changed another head")
+		}
+	}
+}

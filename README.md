@@ -335,6 +335,19 @@ migrate with the new features at zero weight. Checks log `res_offered`
 networks, `-bench latest:latest -bench-no-reserve-b` turns reserve attacks
 off for side B. See `docs/PUZZLE-PR-B-REPORT.md`.
 
+**Attack-head diagnostics** (read-only): checks log how the learning seats'
+attack heads chose in training since the last check, at temperature 1
+(`att_*`: decisions per seat and game, options per decision, probability on
+the hint's option and how often it was taken, the share of decisions
+offering a reserve attack and the probability on them, the best reserve
+attack's rank and log-probability gap to the best ordinary attack, the same
+for packages, launching nothing, and reserve probability by game phase).
+`tideworker -attack-diag 400` measures the same on frozen networks without
+training; `-attack-diag-hint 0.5`, `-bench-attack-hint-a/-b 0.5` and
+`tidepuzzle evaluate -attack-hint 0.5` show the attack head its hint input
+scaled (1 = unchanged), to see how much the hint holds it back. See
+`docs/ATTACK-DIAGNOSIS.md`.
+
 Every agent's networks learn with PPO and a value baseline: every 32 games,
 each decision is credited with how its seat finished against the table (in
 standard deviations) minus what a small value head expected from that
