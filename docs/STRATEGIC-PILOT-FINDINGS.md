@@ -13,7 +13,7 @@
 ## Validity checks
 - **Replay fidelity:** 100 of 100 states passed the no-op check (end hash and reward reproduced).
 - **Continuations:** 8,624 played, 0 invalid (no stale fingerprints or unreached decisions), 0 refused launches. 7,024 forced attacks launched; 1,600 were holds.
-- **Distinct trajectories:** 8,444. 180 duplicates sit in 12 state-option cells where the forced option didn't change the game's course enough for the reseeded streams to diverge; they are kept as played.
+- **Distinct trajectories:** 8,444. 180 duplicates sit in 12 state-option cells where the forced option didn't change the game's course enough for the reseeded streams to diverge. They stay in the primary analysis as sampled outcomes. Intervals resample source games, not continuations, so neither duplicates nor unique trajectories are treated as independent draws.
 - **Cost:** 0.49 CPU-seconds per continuation.
 
 ## Results (reward = production place table; win = finishing first)
@@ -45,21 +45,22 @@
 **Per state:** 6% of states have a clearly positive held-out difference and 1% clearly negative, about what noise would give across 100 states.
 
 ## Reading
-- **Matches "little uplift, tight intervals".** The all-states interval excludes any effect beyond ±0.035 reward. For scale, the rejected probe ranker cost −0.252 and the travel ranker −0.133 in full benchmarks; a single-decision effect of that order would be visible here.
+- **Matches "little uplift, tight intervals".** The all-states interval excludes a mean held-out uplift beyond about ±0.035 reward. The estimand is the value of a discovery-selected alternative at one sampled decision. It is not a bound on the best possible action, and it isn't comparable in size to the whole-game ranking benchmarks (probe −0.252, travel −0.133), which change every decision.
 - **Not "concentrated in hold decisions".** Neither direction of hold/attack helps: holding instead of attacking is −0.014, attacking instead of holding is 0.000. This agrees with the earlier finding that holding isn't the lever.
-- **Package is the one positive point estimate**, +0.049, with an interval crossing 0. It is one of four strata, so it is a hint, not a finding. Does not trigger "targeted scenario-start PPO" on its own.
+- **Package is the one positive point estimate**, +0.049, with an interval crossing 0. It is one of four strata, so it is exploratory. It doesn't justify a new experiment on its own, and it must not be used to select checkpoints or authorise training.
 - **The attack stratum leans negative** (win −0.045, interval just clear of 0). Read with the same multiplicity caution: the network's attack choices, where it attacks, are at least not worse than the alternatives offered.
-- **Timing doesn't change it.** By fraction of game elapsed at the decision (game length averages 167 h): first third −0.041 (n=29), middle +0.038 (25), last third 0.000 (46). None stands out given the noise.
+- **Timing doesn't change it.** By fraction of game elapsed at the decision (game length averages 167 h): first third −0.041 (n=29), middle +0.038 (25), last third 0.000 (46). None stands out given the noise. This fraction uses the game's eventual length, so it is descriptive only and must never be an input to an observation-safe policy.
 
 ## Caveats
-- **Population:** conclusions hold for v15105 self-play at temperature 1. Greedy play, other checkpoints or mixed opponents could differ.
-- **One decision, limited candidates:** each branch forces one decision once; 263 of 802 offered options weren't played. Value from multi-decision plans, or from options outside the six, isn't measured.
-- **Sampling skew:** 51 of 100 selections fell back to another phase or any decision, because the stratum and phase together often had no decision. Chosen phase labels: 85 early, 15 mid, 0 late. By fraction of the actual game, though, decisions are spread out (median 0.60, 25% 0.20, 75% 0.82), since games are shorter than the phase bands assume. Late-game decisions in long games are under-covered.
+- **Scope:** v15105 in all ten seats (homogeneous, all active), temperature 1, no reputations, one forced decision, sampled options. Greedy play, other checkpoints or mixed opponents could differ. This doesn't show the policy is optimal.
+- **One decision, limited candidates:** each branch forces one decision once; 263 of 802 offered options weren't played. A noisy discovery step can also miss good alternatives among those played. Multi-step improvements aren't excluded.
+- **Sampling skew:** 51 of 100 selections fell back to another phase or any decision, because the stratum and phase together often had no decision. Chosen phase labels: 85 early, 15 mid, 0 late. By fraction of the actual game, though, decisions are spread out (median 0.60, 25% 0.20, 75% 0.82), since games are shorter than the phase bands assume. Late-game decisions in long games are under-covered. Future sampling should use phase bins observable before the decision, and report quotas against realised counts instead of silently substituting strata.
 - **Strata aren't pure:** baseline hold within the package stratum was 10 hold / 15 attack, within reserve 18 / 7. Picks: 58 first of a check-in, 42 later.
 - **Noise:** per-replicate paired-difference SD 0.378; per state-option reward SD median 0.252. More replicates would tighten per-state estimates but not change the population mean much.
-- **Dirty build:** the revision reads `+dirty`. `scripts/cv-pilot.sh` checks tracked files only, so this is most likely untracked files in the working tree. The networks fingerprint matches, every replay check passed, and the code is the merged `0f1a1d0`, so this doesn't change the reading; future runs should build from a fully clean tree.
+- **Dirty build (unresolved provenance):** the revision reads `+dirty`. `scripts/cv-pilot.sh` checks tracked files only, so untracked files are a likely cause, but that isn't established. Passing replay checks show the runs were internally consistent, not that the build was clean. Future runs should record `git status --porcelain --untracked-files=all` and a hash of the relevant sources. If needed, a small clean smoke reproduction is enough; the full pilot shouldn't be rerun automatically.
 
 ## Recommendation
-1. **Deprioritise attack ranking** (labels, probes, rankers, single-decision Q). Three independent tests now agree: capture-label ranking hurt, travel ranking hurt, and forced alternatives don't help.
-2. **Next, look at the other plateau hypotheses**, still diagnostic only: training dynamics (advantage scale, critic explained variance per head, entropy over time), opponent diversity (how results change against older checkpoints), and critic quality at attack decisions.
-3. **No training, reward, feature, hint or rule change** follows from this pilot. The package hint could be rechecked only as part of a separate, approved, predeclared run.
+1. **Keep** the current attack ranking, reserve options (52.4% win share, an independent result), specialist handling and the tactical puzzle regression suite.
+2. **Deprioritise sampled single-decision alternatives** and attack-ranking interventions. Capture-label ranking and travel ranking were rejected in whole-game benchmarks; forced alternatives here showed no held-out gain. Don't add capture supervision, reranking, hold overrides or continuation labels to PPO.
+3. **Next, a separate diagnostic-only proposal on training health:** PPO correctness and telemetry, critic quality and gradient variance on held-out self-play, and the existing opponent-variety evidence before any new frozen cross-play.
+4. **No training, reward, feature, hint or rule change** follows from this pilot.
