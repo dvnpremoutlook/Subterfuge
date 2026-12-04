@@ -55,7 +55,9 @@ What the probes find:
 - **The hint doesn't rank winners at all** (0.485).
 - **Winning options are also cheaper.** They lose 0.16 specialists against 0.57 for losing options. So "captures" isn't buying the capture at a cost the label hides.
 
-## 3. Holding is not rational restraint
+## 3. The head often holds when a capture is available
+High hold rates alone don't show irrational restraint: the puzzle labels measure capture, not value (see the benchmark results below).
+
 Natural, pipeline:
 
 | Category | n | P(hold) | Hold is argmax |
@@ -82,8 +84,8 @@ Natural, pipeline:
 
 Removing the hint changes almost nothing, as the phase 1 sweep showed. In full games the head holds 41% of the time where the hint attacks.
 
-## Conclusion
-The evidence points to **learning, not information**:
+## Conclusion (before the benchmark; superseded below)
+The evidence pointed to **learning, not information**, for *predicting a capture*:
 - the attack features already separate winning from losing options, linearly, with no aliasing within decisions;
 - the network uses little of that, and keeps most of its mass on holding even when a capture is available.
 
@@ -190,3 +192,76 @@ A +2 point win share is the practical reference.
 | Wins and place disagree | Report both; inspect before any change |
 
 No training, migration or reward change follows from any row.
+
+## Benchmark results (v15105, 5,000 pairs each, seed 1)
+**The setup:**
+- built at `163b8da`, a clean tree;
+- both sides played networks hash `bbb6ba105fea0e8a`;
+- the probe hash is `072c1a78fe6a…`;
+- greedy, pairs swap seats, intervals are clustered by pair;
+- 5,000 of 5,000 pairs completed in each run.
+
+**Checks:**
+- **The no-op check** (policy order, 20 pairs) reproduced the baseline exactly: 50.0%, place difference 0, identical side stats, 0 of 6,448 changed, top agreement 100%.
+- **The smoke run** had no hold violations and no missing probabilities.
+
+| Arm (side B) | B win share | B − A place reward | Changed attacks (of eligible) | Hold violations |
+|---|---|---|---|---|
+| **B: probe ranking** | **30.7% [29.9, 31.6]** | **−0.252 [−0.258, −0.245]** | 72% | 0 |
+| C: travel only | 40.4% [39.5, 41.2] | −0.133 [−0.138, −0.127] | 57% | 0 |
+
+Behaviour per seat-game, side B against side A:
+
+| | Player attacks | Dormant attacks | Reserve attacks | Ore at end | Betrayals |
+|---|---|---|---|---|---|
+| Probe | 19.2 vs 12.7 | 19.3 vs 20.1 | 7.3 vs 2.6 | 105.9 vs 128.7 | 3.33 vs 3.04 |
+| Travel | 16.7 vs 12.2 | 19.0 vs 19.9 | 3.9 vs 2.3 | 117.1 vs 128.6 | 3.76 vs 2.84 |
+
+### Decision: "B is worse"
+Both rankings are clearly harmful. Both intervals sit far below 50%, and wins and place reward agree.
+
+What changes when attacks are re-ranked:
+- The network still decided when to attack, and held as often as before.
+- It launches against other players about 50% more often: +6.5 player attacks per seat-game for the probe.
+- Dormant attacks fall slightly.
+- Reserve attacks nearly triple.
+- It ends with less ore.
+- It breaks more pacts.
+
+The capture proxy favours short, winnable hits on other players. In full games those cost the reserve and invite retaliation, and they are worth less than the targets the network picks.
+
+### What this changes
+The earlier reading, that this was learning and not information, was correct only about *predicting a capture*. It doesn't follow that the attack head should rank by capture:
+- Its weak capture concordance (0.62) looks like it reflects other values: economy, defence, diplomacy and timing. No puzzle label sees them.
+- Overriding it with a capture ranker loses about 19 points of win share; travel alone loses about 10.
+
+**Next steps:**
+- **Reject** this intervention and any capture-ranking supervision: no auxiliary capture head, no distillation toward the probe.
+- **Don't train toward puzzle capture labels.** Puzzle scores shouldn't guide the attack head's ranking.
+- **Leave alone:**
+  - the hold diagnostic (arm D);
+  - restraint questions: the head's holding may also be value-driven, and the rank result is a warning against forcing more attacks;
+  - the critic and credit assignment.
+
+  These are separate questions, and nothing here supports changing them.
+- **A natural follow-up (no approval assumed):** the puzzle labels ignore what an attack costs. A value-aware label — the place outcome of forcing each option at a check-in, played out over whole games against active opponents — would show whether the head's ranking is near what value dictates. It is expensive, and should be considered only if the attack head remains the suspect.
+
+These results come from one checkpoint (v15105) against itself, greedy play, and a frozen probe that wasn't tuned on the benchmark.
+
+## Closeout
+- **Decision:** reject probe- and travel-ranked attacks, and any supervision toward the current capture labels.
+- **Production stays as it is:** the attack policy, and PR B's reserve options.
+- **This changes nothing else:** hold behaviour, the critic, features, hints, PPO, rewards and architecture are untouched.
+- **The reserve result stands separately:** reserve attacks on vs off gave 52.4% [51.6, 53.1] (`docs/PUZZLE-PR-B-REPORT.md`). The ranking result doesn't touch it.
+- **The gate is local.** The hold gate keeps the network's hold at every state it visits. It doesn't keep whole-game hold rates, attack counts or the states visited: those diverge once a different attack is launched, as the side stats show.
+- **Provenance:**
+  - the raw outputs are on branch `data/probe-bench`: `bench-noop-check.json`, `bench-probe-smoke.json`, `bench-probe-5000.json`, `bench-travel-5000.json`;
+  - each records the code revision `163b8da`, both networks' hash `bbb6ba105fea0e8a`, seed 1, greedy mode, the exact flags, timing and the full probe;
+  - the probe is `probes/attack-probe-v15105-natural-dev.json`, hash `072c1a78fe6a…`;
+  - the traces and analysis are on `data/attack-features`.
+- **The rankers stay opt-in.** They live behind `-bench-attack-rank-a/-b` and are nil in play and training. The no-op, hold-gate and rank-permutation tests stay.
+- **Where puzzles still fit.** Natural, enhanced and extreme puzzles remain mechanics, legality, candidate-coverage and execution regression fixtures. They are not for choosing checkpoints: capture solve rate is not strength.
+- **Open, not pursued here:**
+  - a read-only continuation-value pilot (forcing options at real decision states and playing whole games against active frozen opponents), which needs separate approval;
+  - other plateau hypotheses: opponent diversity, reproducible resume, PPO and critic diagnostics;
+  - scenario-start PPO.
