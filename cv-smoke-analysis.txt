@@ -1,0 +1,20 @@
+continuation-value pilot — v15105 (networks bbb6ba105fea0e8a, code 0f1a1d025ff2); 16 reps (8 discovery, 8 confirmation); 2000 source-game resamples
+states: 10 sampled, 0 failed the replay check, 10 used, from 10 source games (4 selection fallbacks)
+options: 86 offered, 54 played as candidates, 32 not played; continuations 864 (0 invalid), forced attacks refused 0, unique trajectories 864
+
+PRIMARY: selected alternative minus baseline, held-out reps only
+                                                          n  place reward              win                          >0  clear+  clear-     ore   betr    atk
+  all states                                             10  -0.048 [-0.135, +0.021]  -0.062 [-0.163, +0.000]    20%     0%    10%    -3.1  +0.01   -0.9
+  stratum hold                                            3  -0.000 [-0.000, +0.000]  +0.000 [+0.000, +0.000]     0%     0%     0%    -2.5  +0.12   +0.5
+  stratum attack                                          3  -0.113 [-0.375, +0.037]  +0.000 [+0.000, +0.000]    33%     0%     0%    -7.1  -0.17   -2.6
+  stratum package                                         2  -0.100 [-0.200, +0.000]  -0.250 [-0.500, +0.000]     0%     0%    50%    -3.7  -0.06   +0.4
+  stratum reserve                                         2  +0.031 [-0.050, +0.113]  -0.062 [-0.125, +0.000]    50%     0%     0%    +2.4  +0.19   -1.6
+
+PRESPECIFIED (all reps, no selection)
+                                                          n  place reward              win                          >0  clear+  clear-     ore   betr    atk
+  hold instead of the network's attack                    5  -0.064 [-0.102, -0.025]  +0.000 [-0.037, +0.037]     0%     0%    20%    -4.5  +0.10   -1.1
+  most likely attack instead of the network's hold        5  -0.014 [-0.071, +0.047]  -0.075 [-0.200, +0.000]    20%     0%     0%    +2.7  +0.06   +0.2
+
+EXPLORATORY (in-sample maxima; do not read as regret)
+                                                          n  place reward              win                          >0  clear+  clear-     ore   betr    atk
+  best alternative on discovery reps (in-sample, biased upwards)   10  +0.025 [-0.004, +0.059]  +0.075 [-0.013, +0.188]    30%     0%     0%    +0.0  +0.00   +0.0

@@ -1,0 +1,681 @@
+{
+ "schema_version": 1,
+ "networks": "v15105",
+ "networks_hash": "bbb6ba105fea0e8a",
+ "code_revision": "0f1a1d025ff2a449a71a6958648f7ff28eacd7dd+dirty",
+ "reps": 16,
+ "discovery_reps": 8,
+ "bootstrap": 2000,
+ "states_sampled": 10,
+ "states_failing_replay": 0,
+ "states_used": 10,
+ "source_games": 10,
+ "candidates": 54,
+ "continuations": 864,
+ "invalid_continuations": 0,
+ "forced_attacks_refused": 0,
+ "unique_trajectories": 864,
+ "selection_fallbacks": 4,
+ "options_not_played": 32,
+ "options_offered": 86,
+ "held_out_uplift": [
+  {
+   "name": "all states",
+   "states": 10,
+   "reward": -0.0475,
+   "reward_ci95": [
+    -0.135,
+    0.021249999999999998
+   ],
+   "win": -0.0625,
+   "win_ci95": [
+    -0.1625,
+    0
+   ],
+   "share_positive": 0.2,
+   "share_clear": 0,
+   "share_clear_negative": 0.1,
+   "ore": -3.1212500000000007,
+   "betrayals": 0.01249999999999999,
+   "attacks": -0.8875
+  },
+  {
+   "name": "stratum hold",
+   "states": 3,
+   "reward": -2.3129646346357427e-18,
+   "reward_ci95": [
+    -6.938893903907228e-18,
+    0
+   ],
+   "win": 0,
+   "win_ci95": [
+    0,
+    0
+   ],
+   "share_positive": 0,
+   "share_clear": 0,
+   "share_clear_negative": 0,
+   "ore": -2.4616666666666664,
+   "betrayals": 0.125,
+   "attacks": 0.5
+  },
+  {
+   "name": "stratum attack",
+   "states": 3,
+   "reward": -0.11250000000000003,
+   "reward_ci95": [
+    -0.37500000000000006,
+    0.037499999999999964
+   ],
+   "win": 0,
+   "win_ci95": [
+    0,
+    0
+   ],
+   "share_positive": 0.3333333333333333,
+   "share_clear": 0,
+   "share_clear_negative": 0,
+   "ore": -7.072916666666668,
+   "betrayals": -0.16666666666666666,
+   "attacks": -2.625
+  },
+  {
+   "name": "stratum package",
+   "states": 2,
+   "reward": -0.1,
+   "reward_ci95": [
+    -0.2,
+    0
+   ],
+   "win": -0.25,
+   "win_ci95": [
+    -0.5,
+    0
+   ],
+   "share_positive": 0,
+   "share_clear": 0,
+   "share_clear_negative": 0.5,
+   "ore": -3.6875,
+   "betrayals": -0.0625,
+   "attacks": 0.375
+  },
+  {
+   "name": "stratum reserve",
+   "states": 2,
+   "reward": 0.03125000000000001,
+   "reward_ci95": [
+    -0.04999999999999999,
+    0.1125
+   ],
+   "win": -0.0625,
+   "win_ci95": [
+    -0.125,
+    0
+   ],
+   "share_positive": 0.5,
+   "share_clear": 0,
+   "share_clear_negative": 0,
+   "ore": 2.383124999999999,
+   "betrayals": 0.1875,
+   "attacks": -1.625
+  }
+ ],
+ "prespecified": [
+  {
+   "name": "hold instead of the network's attack",
+   "states": 5,
+   "reward": -0.06375,
+   "reward_ci95": [
+    -0.1025,
+    -0.024999999999999994
+   ],
+   "win": 0,
+   "win_ci95": [
+    -0.0375,
+    0.0375
+   ],
+   "share_positive": 0,
+   "share_clear": 0,
+   "share_clear_negative": 0.2,
+   "ore": -4.46725,
+   "betrayals": 0.09999999999999999,
+   "attacks": -1.1124999999999998
+  },
+  {
+   "name": "most likely attack instead of the network's hold",
+   "states": 5,
+   "reward": -0.013750000000000004,
+   "reward_ci95": [
+    -0.07125000000000001,
+    0.047499999999999994
+   ],
+   "win": -0.075,
+   "win_ci95": [
+    -0.2,
+    0
+   ],
+   "share_positive": 0.2,
+   "share_clear": 0,
+   "share_clear_negative": 0,
+   "ore": 2.667,
+   "betrayals": 0.0625,
+   "attacks": 0.22499999999999998
+  }
+ ],
+ "exploratory_discovery_max": [
+  {
+   "name": "best alternative on discovery reps (in-sample, biased upwards)",
+   "states": 10,
+   "reward": 0.025,
+   "reward_ci95": [
+    -0.003749999999999999,
+    0.058750000000000004
+   ],
+   "win": 0.075,
+   "win_ci95": [
+    -0.0125,
+    0.1875
+   ],
+   "share_positive": 0.3,
+   "share_clear": 0,
+   "share_clear_negative": 0,
+   "ore": 0,
+   "betrayals": 0,
+   "attacks": 0
+  }
+ ],
+ "per_state": [
+  {
+   "id": "s000",
+   "stratum": "hold",
+   "phase": "early",
+   "baseline_hold": true,
+   "baseline_reward": -0.5999999999999999,
+   "selected": 3,
+   "selected_reason": "top_p",
+   "discovery_diff": 0,
+   "held_out_diff": 0,
+   "held_out_win_diff": 0,
+   "options": [
+    {
+     "option": 0,
+     "reason": "top_p",
+     "class": "crew",
+     "reward": -0.025,
+     "se": 0.024999999999999984,
+     "reps": 16
+    },
+    {
+     "option": 2,
+     "reason": "reserve",
+     "class": "reserve_crew",
+     "reward": -0.025,
+     "se": 0.024999999999999984,
+     "reps": 16
+    },
+    {
+     "option": 1,
+     "reason": "random",
+     "class": "crew",
+     "reward": -0.025,
+     "se": 0.024999999999999984,
+     "reps": 16
+    },
+    {
+     "option": 3,
+     "reason": "top_p",
+     "class": "reserve_crew",
+     "reward": 0,
+     "se": 0,
+     "reps": 16
+    }
+   ]
+  },
+  {
+   "id": "s001",
+   "stratum": "attack",
+   "phase": "early",
+   "baseline_hold": false,
+   "baseline_reward": -0.05000000000000001,
+   "selected": 6,
+   "selected_reason": "random",
+   "discovery_diff": 0.11249999999999999,
+   "held_out_diff": -0.37500000000000006,
+   "held_out_win_diff": 0,
+   "options": [
+    {
+     "option": 9,
+     "reason": "hold",
+     "class": "hold",
+     "reward": -0.07499999999999998,
+     "se": 0.16188988026845078,
+     "reps": 16
+    },
+    {
+     "option": 0,
+     "reason": "top_p",
+     "class": "crew",
+     "reward": -0.11250000000000002,
+     "se": 0.09077215064838627,
+     "reps": 16
+    },
+    {
+     "option": 7,
+     "reason": "random",
+     "class": "crew",
+     "reward": -0.09375,
+     "se": 0.1343095770970931,
+     "reps": 16
+    },
+    {
+     "option": 1,
+     "reason": "top_p",
+     "class": "crew",
+     "reward": -0.13125,
+     "se": 0.1299739557244707,
+     "reps": 16
+    },
+    {
+     "option": 6,
+     "reason": "random",
+     "class": "crew",
+     "reward": -0.13125000000000003,
+     "se": 0.1867972943237312,
+     "reps": 16
+    }
+   ]
+  },
+  {
+   "id": "s002",
+   "stratum": "package",
+   "phase": "early",
+   "baseline_hold": true,
+   "baseline_reward": 0.7687499999999999,
+   "selected": 0,
+   "selected_reason": "top_p",
+   "discovery_diff": -0.012499999999999997,
+   "held_out_diff": -0.2,
+   "held_out_win_diff": -0.5,
+   "options": [
+    {
+     "option": 0,
+     "reason": "top_p",
+     "class": "crew",
+     "reward": -0.10625000000000001,
+     "se": 0.07717337083908327,
+     "reps": 16
+    },
+    {
+     "option": 9,
+     "reason": "reserve",
+     "class": "reserve_crew",
+     "reward": -0.31875000000000003,
+     "se": 0.1391098936093332,
+     "reps": 16
+    },
+    {
+     "option": 8,
+     "reason": "package",
+     "class": "package",
+     "reward": -0.13125,
+     "se": 0.0767673704555957,
+     "reps": 16
+    },
+    {
+     "option": 4,
+     "reason": "random",
+     "class": "crew",
+     "reward": -0.28125,
+     "se": 0.14697470020381057,
+     "reps": 16
+    },
+    {
+     "option": 6,
+     "reason": "top_p",
+     "class": "package",
+     "reward": -0.23125,
+     "se": 0.08352581936144057,
+     "reps": 16
+    }
+   ]
+  },
+  {
+   "id": "s003",
+   "stratum": "reserve",
+   "phase": "early",
+   "baseline_hold": false,
+   "baseline_reward": 0.4750000000000001,
+   "selected": 3,
+   "selected_reason": "hold",
+   "discovery_diff": 0,
+   "held_out_diff": -0.04999999999999999,
+   "held_out_win_diff": 0,
+   "options": [
+    {
+     "option": 3,
+     "reason": "hold",
+     "class": "hold",
+     "reward": -0.024999999999999994,
+     "se": 0.017078251276599326,
+     "reps": 16
+    },
+    {
+     "option": 0,
+     "reason": "top_p",
+     "class": "reserve_package",
+     "reward": -6.938893903907228e-18,
+     "se": 0.02581988897471611,
+     "reps": 16
+    },
+    {
+     "option": 1,
+     "reason": "reserve",
+     "class": "reserve_package",
+     "reward": -0.1375,
+     "se": 0.05836308764964376,
+     "reps": 16
+    }
+   ]
+  },
+  {
+   "id": "s004",
+   "stratum": "hold",
+   "phase": "mid",
+   "baseline_hold": true,
+   "baseline_reward": -0.975,
+   "selected": 1,
+   "selected_reason": "top_p",
+   "discovery_diff": 0,
+   "held_out_diff": 0,
+   "held_out_win_diff": 0,
+   "options": [
+    {
+     "option": 1,
+     "reason": "top_p",
+     "class": "reserve_crew",
+     "reward": 0,
+     "se": 0,
+     "reps": 16
+    },
+    {
+     "option": 0,
+     "reason": "reserve",
+     "class": "reserve_crew",
+     "reward": 0,
+     "se": 0,
+     "reps": 16
+    }
+   ]
+  },
+  {
+   "id": "s005",
+   "stratum": "attack",
+   "phase": "early",
+   "baseline_hold": false,
+   "baseline_reward": 1,
+   "selected": 12,
+   "selected_reason": "hold",
+   "discovery_diff": 0,
+   "held_out_diff": 0,
+   "held_out_win_diff": 0,
+   "options": [
+    {
+     "option": 12,
+     "reason": "hold",
+     "class": "hold",
+     "reward": 0,
+     "se": 0,
+     "reps": 16
+    },
+    {
+     "option": 11,
+     "reason": "top_p",
+     "class": "crew",
+     "reward": 0,
+     "se": 0,
+     "reps": 16
+    },
+    {
+     "option": 8,
+     "reason": "package",
+     "class": "package",
+     "reward": 0,
+     "se": 0,
+     "reps": 16
+    },
+    {
+     "option": 4,
+     "reason": "random",
+     "class": "crew",
+     "reward": 0,
+     "se": 0,
+     "reps": 16
+    },
+    {
+     "option": 1,
+     "reason": "top_p",
+     "class": "crew",
+     "reward": 0,
+     "se": 0,
+     "reps": 16
+    }
+   ]
+  },
+  {
+   "id": "s006",
+   "stratum": "package",
+   "phase": "mid",
+   "baseline_hold": false,
+   "baseline_reward": -0.17500000000000004,
+   "selected": 0,
+   "selected_reason": "top_p",
+   "discovery_diff": 0,
+   "held_out_diff": 0,
+   "held_out_win_diff": 0,
+   "options": [
+    {
+     "option": 8,
+     "reason": "hold",
+     "class": "hold",
+     "reward": -0.1,
+     "se": 0.043779751788545665,
+     "reps": 16
+    },
+    {
+     "option": 0,
+     "reason": "top_p",
+     "class": "crew",
+     "reward": 0,
+     "se": 0,
+     "reps": 16
+    },
+    {
+     "option": 7,
+     "reason": "reserve",
+     "class": "reserve_package",
+     "reward": -0.05625000000000001,
+     "se": 0.027338541170540416,
+     "reps": 16
+    },
+    {
+     "option": 4,
+     "reason": "package",
+     "class": "package",
+     "reward": -0.1,
+     "se": 0.043779751788545665,
+     "reps": 16
+    },
+    {
+     "option": 6,
+     "reason": "random",
+     "class": "reserve_package",
+     "reward": -0.10624999999999998,
+     "se": 0.04229731078922158,
+     "reps": 16
+    }
+   ]
+  },
+  {
+   "id": "s007",
+   "stratum": "reserve",
+   "phase": "early",
+   "baseline_hold": true,
+   "baseline_reward": 0.225,
+   "selected": 1,
+   "selected_reason": "random",
+   "discovery_diff": -0.024999999999999994,
+   "held_out_diff": 0.1125,
+   "held_out_win_diff": -0.125,
+   "options": [
+    {
+     "option": 0,
+     "reason": "top_p",
+     "class": "crew",
+     "reward": -0.03750000000000002,
+     "se": 0.1244571546088586,
+     "reps": 16
+    },
+    {
+     "option": 7,
+     "reason": "reserve",
+     "class": "reserve_crew",
+     "reward": -0.04375000000000001,
+     "se": 0.10526504247216484,
+     "reps": 16
+    },
+    {
+     "option": 1,
+     "reason": "random",
+     "class": "crew",
+     "reward": 0.043750000000000004,
+     "se": 0.11104381642697024,
+     "reps": 16
+    },
+    {
+     "option": 5,
+     "reason": "top_p",
+     "class": "crew",
+     "reward": -0.18125,
+     "se": 0.11804615975682282,
+     "reps": 16
+    },
+    {
+     "option": 2,
+     "reason": "random",
+     "class": "crew",
+     "reward": -0.09375000000000003,
+     "se": 0.10346849359426602,
+     "reps": 16
+    }
+   ]
+  },
+  {
+   "id": "s008",
+   "stratum": "hold",
+   "phase": "early",
+   "baseline_hold": true,
+   "baseline_reward": 0.0875,
+   "selected": 5,
+   "selected_reason": "random",
+   "discovery_diff": 0.125,
+   "held_out_diff": -6.938893903907228e-18,
+   "held_out_win_diff": 0,
+   "options": [
+    {
+     "option": 8,
+     "reason": "top_p",
+     "class": "crew",
+     "reward": 0.09999999999999999,
+     "se": 0.0670820393249937,
+     "reps": 16
+    },
+    {
+     "option": 0,
+     "reason": "random",
+     "class": "crew",
+     "reward": 0.06875000000000002,
+     "se": 0.06501201811972922,
+     "reps": 16
+    },
+    {
+     "option": 1,
+     "reason": "top_p",
+     "class": "crew",
+     "reward": -0.006249999999999992,
+     "se": 0.08488656646764944,
+     "reps": 16
+    },
+    {
+     "option": 5,
+     "reason": "random",
+     "class": "crew",
+     "reward": 0.06250000000000001,
+     "se": 0.06446898479113815,
+     "reps": 16
+    },
+    {
+     "option": 2,
+     "reason": "top_p",
+     "class": "crew",
+     "reward": -0.006249999999999985,
+     "se": 0.07329662907210217,
+     "reps": 16
+    }
+   ]
+  },
+  {
+   "id": "s009",
+   "stratum": "attack",
+   "phase": "early",
+   "baseline_hold": false,
+   "baseline_reward": 0.5499999999999999,
+   "selected": 7,
+   "selected_reason": "random",
+   "discovery_diff": 0.04999999999999999,
+   "held_out_diff": 0.037499999999999964,
+   "held_out_win_diff": 0,
+   "options": [
+    {
+     "option": 9,
+     "reason": "hold",
+     "class": "hold",
+     "reward": -0.11874999999999998,
+     "se": 0.12523935417165538,
+     "reps": 16
+    },
+    {
+     "option": 5,
+     "reason": "top_p",
+     "class": "crew",
+     "reward": 0,
+     "se": 0,
+     "reps": 16
+    },
+    {
+     "option": 6,
+     "reason": "random",
+     "class": "crew",
+     "reward": -0.05625,
+     "se": 0.1338434253148058,
+     "reps": 16
+    },
+    {
+     "option": 4,
+     "reason": "top_p",
+     "class": "crew",
+     "reward": 0,
+     "se": 0,
+     "reps": 16
+    },
+    {
+     "option": 7,
+     "reason": "random",
+     "class": "crew",
+     "reward": 0.04374999999999998,
+     "se": 0.13813301258810895,
+     "reps": 16
+    }
+   ]
+  }
+ ]
+}
