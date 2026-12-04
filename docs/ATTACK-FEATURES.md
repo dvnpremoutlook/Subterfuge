@@ -100,6 +100,15 @@ go run ./cmd/tidepuzzle evaluate -input enhanced.jsonl -checkpoint latest -trace
 go run ./cmd/tidepuzzle analyse -trace natural-trace.jsonl,enhanced-trace.jsonl -out attack-analysis.json > attack-analysis.txt
 ```
 
+Fit and freeze the linear probe (natural, dev, pipeline label, mechanics features), and check it once on validation:
+```bash
+go run ./cmd/tidepuzzle analyse -trace natural-trace.jsonl,enhanced-trace.jsonl -labels pipeline -probe-out attack-probe.json
+```
+```bash
+go run ./cmd/tidepuzzle analyse -trace natural-trace.jsonl,enhanced-trace.jsonl -labels pipeline -split validation -probe attack-probe.json
+```
+To see whether a better attack ranking places higher in full games, use `tideworker -bench … -bench-attack-rank-b probe -bench-attack-probe FILE -bench-out result.json`. See `docs/ATTACK-FEATURES-FINDINGS.md` for the protocol.
+
 Traces are large (about 4 KB per decision). Keep them out of the repository and share the analysis output.
 
 ## Reading it

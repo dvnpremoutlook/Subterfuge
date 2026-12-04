@@ -29,6 +29,7 @@ import (
 	"tidebound/arena"
 	"tidebound/engine"
 	"tidebound/pgstore"
+	"tidebound/policy"
 	"tidebound/puzzle"
 )
 
@@ -63,6 +64,11 @@ func main() {
 	folds := fs.Int("folds", 5, "analyse: grouped (by lineage) folds for the probes")
 	boot := fs.Int("boot", 1000, "analyse: lineage bootstrap resamples")
 	nearTol := fs.Float64("near", 0.02, "analyse: near collision when no feature differs by more than this")
+	probeOut := fs.String("probe-out", "", "analyse: also fit the linear probe on the dev split's mixed decisions of -probe-collection and freeze it to this file (for tideworker -bench-attack-probe)")
+	probeIn := fs.String("probe", "", "analyse: also score this frozen probe (e.g. fit on dev, checked with -split validation)")
+	probeColl := fs.String("probe-collection", "natural", "analyse -probe-out: the collection to fit on")
+	probeLabel := fs.String("probe-label", "pipeline", "analyse -probe-out: the label to fit")
+	probeFeats := fs.String("probe-features", "mechanics", "analyse -probe-out: mechanics (without the hint and its rank) or all")
 	fs.Parse(args)
 	ctx := context.Background()
 	opt := puzzle.Options{Budget: *budget, Seed: *seed}
@@ -148,6 +154,21 @@ func main() {
 		ao := puzzle.AnalyseOptions{Split: *split, Folds: *folds, Boot: *boot, Seed: *seed, NearTol: *nearTol}
 		if *labels != "" {
 			ao.Labels = strings.Split(*labels, ",")
+		}
+		if *probeIn != "" {
+			fz, err := policy.LoadAttackProbe(*probeIn)
+			check(err)
+			ao.Frozen = fz
+			log.Printf("frozen probe %s: %s %s %s, hash %.12s", *probeIn, fz.Collection, fz.Split, fz.Label, fz.Hash)
+		}
+		if *probeOut != "" {
+			p, err := puzzle.FitProbe(hs, ds, ao, puzzle.ProbeSpec{Collection: *probeColl, Label: *probeLabel, Features: *probeFeats})
+			check(err)
+			b, err := json.MarshalIndent(p, "", "  ")
+			check(err)
+			check(os.WriteFile(*probeOut, b, 0o644))
+			log.Printf("probe: %s %s %s (%s features), %d decisions, %d lineages, hash %.12s → %s",
+				p.Collection, p.Split, p.Label, p.FeatureSet, p.Decisions, p.Lineages, p.Hash, *probeOut)
 		}
 		a, err := puzzle.Analyse(hs, ds, ao)
 		check(err)

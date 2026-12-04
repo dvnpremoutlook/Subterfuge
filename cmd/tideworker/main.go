@@ -73,6 +73,10 @@ func main() {
 	noResB := flag.Bool("bench-no-reserve-b", false, "with -bench: the same for side B")
 	atkHintA := flag.Float64("bench-attack-hint-a", 1, "with -bench: side A's attack head sees its hint input multiplied by this (1 = unchanged, 0 = unseen), for diagnosis")
 	atkHintB := flag.Float64("bench-attack-hint-b", 1, "with -bench: the same for side B")
+	rankA := flag.String("bench-attack-rank-a", "", "with -bench: re-rank side A's attacks (the network still decides whether to attack): probe (needs -bench-attack-probe), travel (shorter first) or policy (the network's own order: a no-op check)")
+	rankB := flag.String("bench-attack-rank-b", "", "with -bench: the same for side B")
+	rankProbe := flag.String("bench-attack-probe", "", "with -bench-attack-rank-a/-b probe: the frozen probe (tidepuzzle analyse -probe-out)")
+	benchOut := flag.String("bench-out", "", "with -bench: also write the result, with its provenance (revision, networks, probe, flags), to this JSON file")
 	attackDiag := flag.Int("attack-diag", 0, "play this many games with -attack-diag-of's networks at training temperature, learning nothing, print how the attack heads spread their probability (att_* metrics), then exit")
 	attackDiagOf := flag.String("attack-diag-of", "latest", `with -attack-diag: the networks ("latest", "fresh" or a version)`)
 	attackDiagHint := flag.Float64("attack-diag-hint", 1, "with -attack-diag: the attack heads see their hint input multiplied by this (1 = unchanged)")
@@ -167,7 +171,32 @@ func main() {
 				*h.dst = m
 			}
 		}
-		if err := benchCmd(ctx, s, *bench, *benchPairs, opt); err != nil {
+		var probe *policy.AttackProbe
+		if *rankProbe != "" {
+			p, err := policy.LoadAttackProbe(*rankProbe)
+			if err != nil {
+				log.Fatal(err) // fail closed: never run untreated
+			}
+			probe = p
+		}
+		for _, x := range []struct {
+			mode  string
+			hints map[int]map[int]int
+			dst   **arena.AttackRank
+		}{{*rankA, opt.HintsA, &opt.AttackRankA}, {*rankB, opt.HintsB, &opt.AttackRankB}} {
+			if x.mode == "" {
+				continue
+			}
+			r := &arena.AttackRank{Mode: x.mode, Probe: probe}
+			if err := r.Check(); err != nil {
+				log.Fatal(err)
+			}
+			if _, ok := x.hints[int(policy.HeadAttack)]; ok {
+				log.Fatal("-bench-attack-rank: that side's attack head plays its hint (-bench-hints); nothing to re-rank")
+			}
+			*x.dst = r
+		}
+		if err := benchCmd(ctx, s, *bench, *benchPairs, opt, *benchOut); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -705,7 +734,7 @@ func loadLineup(ctx context.Context, s *pgstore.Store, which string) (arena.Line
 }
 
 // benchCmd runs "A:B" (tideworker -bench).
-func benchCmd(ctx context.Context, s *pgstore.Store, spec string, pairs int, opt arena.BenchOptions) error {
+func benchCmd(ctx context.Context, s *pgstore.Store, spec string, pairs int, opt arena.BenchOptions, outPath string) error {
 	l, r, ok := strings.Cut(spec, ":")
 	if !ok {
 		return fmt.Errorf("-bench %q: want A:B, e.g. latest:1500", spec)
@@ -742,8 +771,79 @@ func benchCmd(ctx context.Context, s *pgstore.Store, spec string, pairs int, opt
 	if opt.NoReserveB {
 		lb += " [no reserve attacks]"
 	}
-	runBench(ctx, s, 0, a, b, la, lb, pairs, 1, runtime.NumCPU(), engine.DefaultConfig(), opt)
-	return nil
+	if opt.AttackRankA != nil {
+		la += " [attacks ranked by " + opt.AttackRankA.Mode + "]"
+	}
+	if opt.AttackRankB != nil {
+		lb += " [attacks ranked by " + opt.AttackRankB.Mode + "]"
+	}
+	start := time.Now()
+	res := runBench(ctx, s, 0, a, b, la, lb, pairs, 1, runtime.NumCPU(), engine.DefaultConfig(), opt)
+	for _, x := range []struct {
+		side string
+		st   *policy.RankStats
+	}{{"A", res.RankA}, {"B", res.RankB}} {
+		if st := x.st; st != nil {
+			log.Printf("side %s re-ranking: %d attack decisions (%d first picks), hold kept %d, attacks %d, eligible %d, changed %d (first %d, later %d), top agree %d, hold violations %d, invalid scores %d",
+				x.side, st.Decisions, st.First, st.HoldKept, st.Attacks, st.Eligible, st.Changed, st.ChangedFirst, st.ChangedLater, st.TopAgree, st.HoldViolations, st.Invalid)
+			if st.HoldViolations > 0 || st.MissingP > 0 {
+				return fmt.Errorf("side %s: re-ranking broke the hold gate (%d) or lacked probabilities (%d): result invalid", x.side, st.HoldViolations, st.MissingP)
+			}
+		}
+	}
+	if outPath == "" {
+		return nil
+	}
+	rep := benchReport{Schema: 1, Spec: spec, A: la, B: lb, HashA: a.Hash(), HashB: b.Hash(), PairsAsked: pairs, Seed: 1,
+		Mode: "greedy (best choices), no reputations, paired games swapping seats on one map", Revision: arena.BuildRevision(),
+		Args: os.Args[1:], Started: start.UTC().Format(time.RFC3339), Seconds: time.Since(start).Seconds(), CPUs: runtime.NumCPU(),
+		Result: res, ShareB: 1 - res.Share, ShareBLo: 1 - res.ShareHi, ShareBHi: 1 - res.ShareLo,
+		PlaceDiffB: -res.Diff, PlaceDiffBLo: -res.DiffHi, PlaceDiffBHi: -res.DiffLo}
+	if res.Games > 0 {
+		rep.GamesPerSecond = float64(res.Games) / rep.Seconds
+	}
+	for _, r := range []*arena.AttackRank{opt.AttackRankA, opt.AttackRankB} {
+		if r != nil && r.Probe != nil {
+			rep.Probe = r.Probe
+		}
+	}
+	b2, err := json.MarshalIndent(rep, "", " ")
+	if err == nil {
+		err = os.WriteFile(outPath, b2, 0o644)
+	}
+	if err == nil {
+		log.Printf("result → %s", outPath)
+	}
+	return err
+}
+
+// benchReport is what -bench-out writes (schema 1).
+type benchReport struct {
+	Schema         int                 `json:"schema_version"`
+	Spec           string              `json:"spec"`
+	A              string              `json:"a"`
+	B              string              `json:"b"`
+	HashA          string              `json:"networks_a_hash"`
+	HashB          string              `json:"networks_b_hash"`
+	PairsAsked     int                 `json:"pairs_asked"`
+	Seed           int64               `json:"seed"` // game seeds are seed*7919+pair
+	Mode           string              `json:"mode"`
+	Revision       string              `json:"code_revision"`
+	Args           []string            `json:"args"`
+	Started        string              `json:"started"`
+	Seconds        float64             `json:"seconds"`
+	CPUs           int                 `json:"cpus"`
+	GamesPerSecond float64             `json:"games_per_second"`
+	Probe          *policy.AttackProbe `json:"probe,omitempty"`
+	// side B's view (the treated side, usually): win share of decided
+	// games and place reward minus A's, with pair-clustered 95% intervals
+	ShareB       float64           `json:"share_b"`
+	ShareBLo     float64           `json:"share_b_lo"`
+	ShareBHi     float64           `json:"share_b_hi"`
+	PlaceDiffB   float64           `json:"place_diff_b"`
+	PlaceDiffBLo float64           `json:"place_diff_b_lo"`
+	PlaceDiffBHi float64           `json:"place_diff_b_hi"`
+	Result       arena.BenchResult `json:"result"`
 }
 
 // crossplayCmd benchmarks every pair of lineups (tideworker -crossplay) and

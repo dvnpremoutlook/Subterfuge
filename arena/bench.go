@@ -69,6 +69,12 @@ type BenchResult struct {
 	AliveA  float64 `json:"alive_a"`
 	AliveB  float64 `json:"alive_b"`
 	Pacts   float64 `json:"pacts"`
+	// attack behaviour per seat and game, and what any re-ranking did
+	SideA SideStats         `json:"side_a"`
+	SideB SideStats         `json:"side_b"`
+	RankA *policy.RankStats `json:"rank_a,omitempty"`
+	RankB *policy.RankStats `json:"rank_b,omitempty"`
+	Pairs int               `json:"pairs_completed"`
 }
 
 // BenchOptions change how a side plays in a benchmark, for diagnosis: a
@@ -86,6 +92,84 @@ type BenchOptions struct {
 	// (the "heuristic" feature) by this factor before its networks score
 	// the options (1 = unchanged, 0 = the hint unseen), for diagnosis.
 	AttackHintA, AttackHintB *float64
+	// AttackRankA/B, when set, re-rank that side's attacks (the network
+	// still decides whether to attack; see policy.AttackRanker).
+	AttackRankA, AttackRankB *AttackRank
+}
+
+// AttackRank is a re-ranking of a side's attacks: a mode of policy.RankModes
+// and, for "probe", the frozen probe.
+type AttackRank struct {
+	Mode  string
+	Probe *policy.AttackProbe
+}
+
+// Check refuses a re-ranking that can't run as asked.
+func (r *AttackRank) Check() error {
+	ok := false
+	for _, m := range policy.RankModes {
+		ok = ok || m == r.Mode
+	}
+	if !ok {
+		return fmt.Errorf("attack rank mode %q: one of %v", r.Mode, policy.RankModes)
+	}
+	if r.Mode == policy.RankProbe {
+		if r.Probe == nil {
+			return fmt.Errorf("attack rank %q needs a probe", r.Mode)
+		}
+		return r.Probe.Check()
+	}
+	return nil
+}
+
+// attachRanker gives an agent seat's policy a ranker, fed the attack head's
+// probabilities by the learner's probe hook.
+func attachRanker(a *diplomat.Agent, r *AttackRank) {
+	p, ok := a.Tactics.(*policy.Policy)
+	if !ok {
+		return
+	}
+	s, ok := p.Learner.(*learner.Sampler)
+	if !ok {
+		return
+	}
+	rk := &policy.AttackRanker{Mode: r.Mode, Probe: r.Probe}
+	prev := s.Probe
+	s.Probe = func(h int, opts [][]float64, pr []float64, chosen int) {
+		if h == int(policy.HeadAttack) {
+			rk.P = pr
+		}
+		if prev != nil {
+			prev(h, opts, pr, chosen)
+		}
+	}
+	p.Rank = rk
+}
+
+// SideStats are a side's attack behaviour, per seat and game.
+type SideStats struct {
+	Attacks        float64 `json:"attacks"`
+	PlayerAttacks  float64 `json:"player_attacks"`
+	DormantAttacks float64 `json:"dormant_attacks"`
+	ReserveAttacks float64 `json:"reserve_attacks"`
+	PackageAttacks float64 `json:"package_attacks"`
+	SpecsLaunched  float64 `json:"specs_launched"`
+}
+
+func (s *SideStats) add(st policy.Stats) {
+	s.Attacks += float64(st.Attacks)
+	s.PlayerAttacks += float64(st.PlayerAttacks)
+	s.DormantAttacks += float64(st.DormantAttacks)
+	s.ReserveAttacks += float64(st.ReserveAttacks)
+	s.PackageAttacks += float64(st.PackageAttacks)
+	s.SpecsLaunched += float64(st.SpecsLaunched)
+}
+
+func (s *SideStats) scale(n float64) {
+	if n > 0 {
+		s.Attacks, s.PlayerAttacks, s.DormantAttacks = s.Attacks/n, s.PlayerAttacks/n, s.DormantAttacks/n
+		s.ReserveAttacks, s.PackageAttacks, s.SpecsLaunched = s.ReserveAttacks/n, s.PackageAttacks/n, s.SpecsLaunched/n
+	}
 }
 
 // SetAttackHint makes an agent seat's attack head see its hint input
@@ -110,7 +194,8 @@ func SetAttackHint(a *diplomat.Agent, f float64) {
 // the map and seat cancels out. Both play their best choices (greedy), with
 // no reputations, so the comparison stays fixed however training goes.
 func Benchmark(ctx context.Context, a, b Lineup, pairs int, seed int64, parallel int, cfg *engine.Config, opts ...BenchOptions) BenchResult {
-	sp := &SelfPlay{Parallel: parallel, Cfg: cfg, persona: map[int]string{}, hints: map[int]map[int]map[int]int{}, noRes: map[int]bool{}, atkHint: map[int]float64{}}
+	sp := &SelfPlay{Parallel: parallel, Cfg: cfg, persona: map[int]string{}, hints: map[int]map[int]map[int]int{}, noRes: map[int]bool{}, atkHint: map[int]float64{},
+		rank: map[int]*AttackRank{}}
 	sp.defaults()
 	for _, o := range opts {
 		if o.PersonaA != "" {
@@ -133,8 +218,16 @@ func Benchmark(ctx context.Context, a, b Lineup, pairs int, seed int64, parallel
 		}
 		sp.noRes[seatCurrent] = sp.noRes[seatCurrent] || o.NoReserveA
 		sp.noRes[seatStart] = sp.noRes[seatStart] || o.NoReserveB
+		if o.AttackRankA != nil {
+			sp.rank[seatCurrent] = o.AttackRankA
+		}
+		if o.AttackRankB != nil {
+			sp.rank[seatStart] = o.AttackRankB
+		}
 	}
 	type pairOut struct {
+		sideA, sideB           SideStats
+		rankA, rankB           policy.RankStats
 		ok                     bool
 		winsA, winsB, none     int
 		rewA, rewB, oreA, oreB float64
@@ -172,6 +265,18 @@ func Benchmark(ctx context.Context, a, b Lineup, pairs int, seed int64, parallel
 						po.winsB++
 					}
 					for s, k := range kinds {
+						if ag, ok := p.seats[s].(*diplomat.Agent); ok {
+							if pol, ok := ag.Tactics.(*policy.Policy); ok {
+								side, rk := &po.sideB, &po.rankB
+								if k == seatCurrent {
+									side, rk = &po.sideA, &po.rankA
+								}
+								side.add(pol.Stats)
+								if pol.Rank != nil {
+									rk.Merge(pol.Rank.Stats)
+								}
+							}
+						}
 						al := 0.0
 						if r.Alive[s] {
 							al = 1
@@ -209,11 +314,26 @@ func Benchmark(ctx context.Context, a, b Lineup, pairs int, seed int64, parallel
 	var diffs []float64
 	var pairWins, pairDecided []float64
 	var rewA, rewB, oreA, oreB, nA, nB, hours, brA, brB, alA, alB, pacts float64
+	var rankA, rankB policy.RankStats
 	for _, po := range res {
 		if !po.ok {
 			continue
 		}
+		out.Pairs++
 		out.Games += 2
+		for _, x := range []struct {
+			dst *SideStats
+			src SideStats
+		}{{&out.SideA, po.sideA}, {&out.SideB, po.sideB}} {
+			x.dst.Attacks += x.src.Attacks
+			x.dst.PlayerAttacks += x.src.PlayerAttacks
+			x.dst.DormantAttacks += x.src.DormantAttacks
+			x.dst.ReserveAttacks += x.src.ReserveAttacks
+			x.dst.PackageAttacks += x.src.PackageAttacks
+			x.dst.SpecsLaunched += x.src.SpecsLaunched
+		}
+		rankA.Merge(po.rankA)
+		rankB.Merge(po.rankB)
 		out.WinsA += po.winsA
 		out.WinsB += po.winsB
 		out.NoWins += po.none
@@ -227,6 +347,14 @@ func Benchmark(ctx context.Context, a, b Lineup, pairs int, seed int64, parallel
 		return out
 	}
 	out.Share, out.ShareLo, out.ShareHi = clusteredShare(pairWins, pairDecided)
+	out.SideA.scale(nA)
+	out.SideB.scale(nB)
+	if sp.rank[seatCurrent] != nil {
+		out.RankA = &rankA
+	}
+	if sp.rank[seatStart] != nil {
+		out.RankB = &rankB
+	}
 	out.PlaceA, out.PlaceB = rewA/nA, rewB/nB
 	out.OreA, out.OreB = oreA/nA, oreB/nB
 	out.Hours = hours / float64(out.Games)

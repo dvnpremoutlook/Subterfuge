@@ -3,10 +3,12 @@ package arena
 import (
 	"context"
 	"math"
+	"reflect"
 	"testing"
 
 	"tidebound/engine"
 	"tidebound/learner"
+	"tidebound/policy"
 )
 
 // A lineup against itself is even: paired games swap seats, so every
@@ -132,4 +134,41 @@ func TestAttackDiagnosis(t *testing.T) {
 		t.Fatalf("hint hidden: p_hint %v, plain %v", c["att_p_hint"], a["att_p_hint"])
 	}
 	t.Logf("p_hint %.3f -> %.3f with the hint hidden; p_res %.3f -> %.3f", a["att_p_hint"], c["att_p_hint"], a["att_p_res"], c["att_p_res"])
+}
+
+// Re-ranking by the network's own order changes nothing; by a probe it
+// changes attacks but never holds, and a fail-closed check refuses bad specs.
+func TestBenchAttackRank(t *testing.T) {
+	cfg := engine.DefaultConfig()
+	cfg.MaxHours = 100
+	l := FreshLineup()
+	base := Benchmark(context.Background(), l, l, 3, 2, 4, cfg)
+	same := Benchmark(context.Background(), l, l, 3, 2, 4, cfg, BenchOptions{AttackRankB: &AttackRank{Mode: policy.RankPolicy}})
+	rs := same.RankB
+	same.RankB = nil
+	if !reflect.DeepEqual(same, base) {
+		t.Fatalf("the network's own order changed the games:\n%+v\n%+v", same, base)
+	}
+	if rs == nil || rs.Eligible == 0 || rs.Changed != 0 || rs.HoldKept == 0 || rs.TopAgree != rs.Eligible || rs.MissingP != 0 {
+		t.Fatalf("policy-order stats %+v", rs)
+	}
+	pr := &policy.AttackProbe{Schema: policy.AttackProbeSchema, Kind: "attack_probe_linear", FeatureNames: policy.AttackFeatureNames,
+		Features: []int{1, 2}, Mean: []float64{0, 0}, SD: []float64{1, 1}, Coef: []float64{1, 0.5}}
+	pr.Seal()
+	rk := &AttackRank{Mode: policy.RankProbe, Probe: pr}
+	if err := rk.Check(); err != nil {
+		t.Fatal(err)
+	}
+	r := Benchmark(context.Background(), l, l, 3, 2, 4, cfg, BenchOptions{AttackRankB: rk})
+	if r.RankB == nil || r.RankB.Changed == 0 || r.RankB.HoldViolations != 0 || r.RankB.MissingP != 0 || r.RankA != nil {
+		t.Fatalf("probe stats %+v", r.RankB)
+	}
+	again := Benchmark(context.Background(), l, l, 3, 2, 4, cfg, BenchOptions{AttackRankB: rk})
+	if !reflect.DeepEqual(r, again) {
+		t.Fatal("re-ranked benchmark not repeatable")
+	}
+	if (&AttackRank{Mode: "best"}).Check() == nil || (&AttackRank{Mode: policy.RankProbe}).Check() == nil {
+		t.Fatal("bad rank spec accepted")
+	}
+	t.Logf("probe re-rank: %+v; side B attacks %.2f vs A %.2f per seat-game", *r.RankB, r.SideB.Attacks, r.SideA.Attacks)
 }
