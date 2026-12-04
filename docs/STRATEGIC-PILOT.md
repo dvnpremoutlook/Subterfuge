@@ -48,6 +48,7 @@ then more by probability or at random. Options not played are counted. Productio
 - counts: states, failed replays, source games, candidates, continuations, invalid ones, refused launches, unique trajectories, fallbacks.
 
 ## Commands
+All in one go: `bash scripts/cv-pilot.sh`. It builds, runs the smoke test, stops if any replay check fails or any continuation is invalid, runs the pilot and analysis, then pushes the outputs to `data/cv-pilot`. Or step by step:
 ```bash
 go build -o /tmp/tidecv ./cmd/tidecv
 ```
