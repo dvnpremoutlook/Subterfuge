@@ -1,0 +1,1348 @@
+{
+  "schema_version": 1,
+  "code_revision": "unknown",
+  "spec": "scenario=0,0.1",
+  "games_per_arm": 500,
+  "seeds": 1,
+  "from": "15105",
+  "start_label": "v15105",
+  "start_networks": "bbb6ba105fea0e8a",
+  "anchors": [
+    "v15105 (experiment start)"
+  ],
+  "bench_pairs": 50,
+  "scenario_pool": {
+    "lineup": "bbb6ba105fea0e8a",
+    "seed": 1,
+    "sources": 50,
+    "scenarios": [
+      {
+        "source": 7700001000003,
+        "hour": 18,
+        "hash": "82adf4588fc305c8cb9db6f3",
+        "third": 0,
+        "frac": 0.1233721727210418
+      },
+      {
+        "source": 7700001000003,
+        "hour": 78,
+        "hash": "cf992df87fc956f7738f7e08",
+        "third": 1,
+        "frac": 0.5346127484578478
+      },
+      {
+        "source": 7700001000003,
+        "hour": 114,
+        "hash": "980ea278883c0dec5261d275",
+        "third": 2,
+        "frac": 0.7813570938999315
+      },
+      {
+        "source": 7700001000004,
+        "hour": 36,
+        "hash": "2dc3e0edfa1d25b5acf72f2c",
+        "third": 0,
+        "frac": 0.2425876010781671
+      },
+      {
+        "source": 7700001000004,
+        "hour": 90,
+        "hash": "3ebba6372c014af8115aeb2a",
+        "third": 1,
+        "frac": 0.6064690026954178
+      },
+      {
+        "source": 7700001000004,
+        "hour": 108,
+        "hash": "119a458d1e05a54a610316bb",
+        "third": 2,
+        "frac": 0.7277628032345013
+      },
+      {
+        "source": 7700001000005,
+        "hour": 36,
+        "hash": "0d20af16aa709fb013521c67",
+        "third": 0,
+        "frac": 0.23091725465041693
+      },
+      {
+        "source": 7700001000005,
+        "hour": 60,
+        "hash": "c0f13cd5d31c17c05bafa71d",
+        "third": 1,
+        "frac": 0.3848620910840282
+      },
+      {
+        "source": 7700001000005,
+        "hour": 126,
+        "hash": "c119428b6c82c05e7a2f1d9a",
+        "third": 2,
+        "frac": 0.8082103912764592
+      },
+      {
+        "source": 7700001000006,
+        "hour": 36,
+        "hash": "cf17e4d0960897444e2037e6",
+        "third": 0,
+        "frac": 0.2284263959390863
+      },
+      {
+        "source": 7700001000006,
+        "hour": 78,
+        "hash": "51b200af49c244cc5abad6ba",
+        "third": 1,
+        "frac": 0.49492385786802034
+      },
+      {
+        "source": 7700001000006,
+        "hour": 108,
+        "hash": "35b807f50055ba58115b8ee0",
+        "third": 2,
+        "frac": 0.6852791878172589
+      },
+      {
+        "source": 7700001000007,
+        "hour": 60,
+        "hash": "0b9180b8de23030744e15945",
+        "third": 0,
+        "frac": 0.35799522673031026
+      },
+      {
+        "source": 7700001000007,
+        "hour": 72,
+        "hash": "e93a711b05e3cc5eea5664f7",
+        "third": 1,
+        "frac": 0.42959427207637235
+      },
+      {
+        "source": 7700001000007,
+        "hour": 150,
+        "hash": "fb66de43bd8cff045d46a689",
+        "third": 2,
+        "frac": 0.8949880668257757
+      },
+      {
+        "source": 7700001000008,
+        "hour": 60,
+        "hash": "d2368f607ad1fd219685ad4b",
+        "third": 0,
+        "frac": 0.28763183125599234
+      },
+      {
+        "source": 7700001000008,
+        "hour": 102,
+        "hash": "6f277b65f8fbbe01a3d4848e",
+        "third": 1,
+        "frac": 0.48897411313518696
+      },
+      {
+        "source": 7700001000008,
+        "hour": 156,
+        "hash": "82ec57e967af4d3ec0b14e0e",
+        "third": 2,
+        "frac": 0.74784276126558
+      },
+      {
+        "source": 7700001000009,
+        "hour": 18,
+        "hash": "d32624fb9d19764a56cf0859",
+        "third": 0,
+        "frac": 0.135236664162284
+      },
+      {
+        "source": 7700001000009,
+        "hour": 54,
+        "hash": "c5b1d4402e2c75ff7bc61374",
+        "third": 1,
+        "frac": 0.405709992486852
+      },
+      {
+        "source": 7700001000009,
+        "hour": 102,
+        "hash": "fdf10d12b40bfbda4b65a4db",
+        "third": 2,
+        "frac": 0.7663410969196094
+      },
+      {
+        "source": 7700001000010,
+        "hour": 42,
+        "hash": "ceb46377c9e03f334a1edcad",
+        "third": 0,
+        "frac": 0.2711426726920594
+      },
+      {
+        "source": 7700001000010,
+        "hour": 66,
+        "hash": "1afcec5b9e59b0397adb09a6",
+        "third": 1,
+        "frac": 0.4260813428018076
+      },
+      {
+        "source": 7700001000010,
+        "hour": 102,
+        "hash": "4dff30e16b489e081434f3ce",
+        "third": 2,
+        "frac": 0.6584893479664299
+      },
+      {
+        "source": 7700001000011,
+        "hour": 36,
+        "hash": "e39022b5888c67dbe4be4316",
+        "third": 0,
+        "frac": 0.2288620470438652
+      },
+      {
+        "source": 7700001000011,
+        "hour": 90,
+        "hash": "e6cb7821a572ba087da004eb",
+        "third": 1,
+        "frac": 0.572155117609663
+      },
+      {
+        "source": 7700001000011,
+        "hour": 114,
+        "hash": "b255f1f2309a4e52f69f80ba",
+        "third": 2,
+        "frac": 0.7247298156389065
+      },
+      {
+        "source": 7700001000012,
+        "hour": 36,
+        "hash": "4a6cd48842b34a77d88b78b7",
+        "third": 0,
+        "frac": 0.25280898876404495
+      },
+      {
+        "source": 7700001000012,
+        "hour": 78,
+        "hash": "0d6a4cdbc9fe1365450f202b",
+        "third": 1,
+        "frac": 0.547752808988764
+      },
+      {
+        "source": 7700001000012,
+        "hour": 120,
+        "hash": "4cf96bcd61dc1fdfbd36855a",
+        "third": 2,
+        "frac": 0.8426966292134831
+      },
+      {
+        "source": 7700001000013,
+        "hour": 18,
+        "hash": "a76b439df9b57758fc4b3fb3",
+        "third": 0,
+        "frac": 0.11501597444089456
+      },
+      {
+        "source": 7700001000013,
+        "hour": 66,
+        "hash": "2f025e540840a0b3d6f76708",
+        "third": 1,
+        "frac": 0.4217252396166134
+      },
+      {
+        "source": 7700001000013,
+        "hour": 132,
+        "hash": "3552599f1fb05b7b2f01dadf",
+        "third": 2,
+        "frac": 0.8434504792332268
+      },
+      {
+        "source": 7700001000014,
+        "hour": 48,
+        "hash": "5d4742c7d5d3c448c54e4c20",
+        "third": 0,
+        "frac": 0.31957390146471376
+      },
+      {
+        "source": 7700001000014,
+        "hour": 90,
+        "hash": "2c25abedc6d3a4959b751da3",
+        "third": 1,
+        "frac": 0.5992010652463383
+      },
+      {
+        "source": 7700001000014,
+        "hour": 132,
+        "hash": "580fee453c13b54ccabaa354",
+        "third": 2,
+        "frac": 0.8788282290279628
+      },
+      {
+        "source": 7700001000015,
+        "hour": 54,
+        "hash": "a44882910e98a0ec218088a3",
+        "third": 0,
+        "frac": 0.34726688102893893
+      },
+      {
+        "source": 7700001000015,
+        "hour": 90,
+        "hash": "83eb89e9e80e2a9c6722d319",
+        "third": 1,
+        "frac": 0.5787781350482315
+      },
+      {
+        "source": 7700001000015,
+        "hour": 132,
+        "hash": "91e7809615435bd016840129",
+        "third": 2,
+        "frac": 0.8488745980707395
+      },
+      {
+        "source": 7700001000016,
+        "hour": 30,
+        "hash": "996e27a87725c1a28aab56cd",
+        "third": 0,
+        "frac": 0.24449877750611246
+      },
+      {
+        "source": 7700001000016,
+        "hour": 60,
+        "hash": "d0cb71f957f91ff3708615ed",
+        "third": 1,
+        "frac": 0.4889975550122249
+      },
+      {
+        "source": 7700001000016,
+        "hour": 78,
+        "hash": "a17e69e00ad05eb7de3bab72",
+        "third": 2,
+        "frac": 0.6356968215158924
+      },
+      {
+        "source": 7700001000017,
+        "hour": 48,
+        "hash": "3e254739470ae22960d651bb",
+        "third": 0,
+        "frac": 0.2727272727272727
+      },
+      {
+        "source": 7700001000017,
+        "hour": 72,
+        "hash": "444f4ac502d5807938179ebe",
+        "third": 1,
+        "frac": 0.4090909090909091
+      },
+      {
+        "source": 7700001000017,
+        "hour": 132,
+        "hash": "5055df0614119a4a78c61ee1",
+        "third": 2,
+        "frac": 0.75
+      },
+      {
+        "source": 7700001000018,
+        "hour": 42,
+        "hash": "dfd37b7390c0863a2e352f34",
+        "third": 0,
+        "frac": 0.2422145328719723
+      },
+      {
+        "source": 7700001000018,
+        "hour": 66,
+        "hash": "71aeb366e5fe7ccefdfc5528",
+        "third": 1,
+        "frac": 0.3806228373702422
+      },
+      {
+        "source": 7700001000018,
+        "hour": 144,
+        "hash": "b7df9eccd2ac178353186330",
+        "third": 2,
+        "frac": 0.8304498269896193
+      },
+      {
+        "source": 7700001000019,
+        "hour": 54,
+        "hash": "487fe32a8900b4fbd1499d8f",
+        "third": 0,
+        "frac": 0.34394904458598724
+      },
+      {
+        "source": 7700001000019,
+        "hour": 66,
+        "hash": "3d3362ba169e8e472042d7c1",
+        "third": 1,
+        "frac": 0.42038216560509556
+      },
+      {
+        "source": 7700001000019,
+        "hour": 132,
+        "hash": "3d6bb6fa2ec9ad092ea9126e",
+        "third": 2,
+        "frac": 0.8407643312101911
+      },
+      {
+        "source": 7700001000020,
+        "hour": 30,
+        "hash": "ec4f456dd9412f5015399579",
+        "third": 0,
+        "frac": 0.14641288433382138
+      },
+      {
+        "source": 7700001000020,
+        "hour": 90,
+        "hash": "f522caa9cda45df6c79f920f",
+        "third": 1,
+        "frac": 0.43923865300146414
+      },
+      {
+        "source": 7700001000020,
+        "hour": 132,
+        "hash": "6e06cfce1adf37afd9cf9ba8",
+        "third": 2,
+        "frac": 0.6442166910688141
+      },
+      {
+        "source": 7700001000021,
+        "hour": 42,
+        "hash": "38ac1c2ae26be25bb02e3e0f",
+        "third": 0,
+        "frac": 0.25240384615384615
+      },
+      {
+        "source": 7700001000021,
+        "hour": 78,
+        "hash": "b915deb17d39a822c92b9e02",
+        "third": 1,
+        "frac": 0.46875
+      },
+      {
+        "source": 7700001000021,
+        "hour": 126,
+        "hash": "9f06895a7508fb73146529d2",
+        "third": 2,
+        "frac": 0.7572115384615384
+      },
+      {
+        "source": 7700001000022,
+        "hour": 48,
+        "hash": "d0bc0663432d723a20633d84",
+        "third": 0,
+        "frac": 0.23928215353938187
+      },
+      {
+        "source": 7700001000022,
+        "hour": 108,
+        "hash": "fb842b99459b7f797a64f2d2",
+        "third": 1,
+        "frac": 0.5383848454636092
+      },
+      {
+        "source": 7700001000022,
+        "hour": 144,
+        "hash": "53eecf23f0b0afd26cd90882",
+        "third": 2,
+        "frac": 0.7178464606181456
+      },
+      {
+        "source": 7700001000023,
+        "hour": 24,
+        "hash": "fcbf2144a757297a7a7dd70c",
+        "third": 0,
+        "frac": 0.13325930038867295
+      },
+      {
+        "source": 7700001000023,
+        "hour": 96,
+        "hash": "a167b26c0048a0a3febaf49e",
+        "third": 1,
+        "frac": 0.5330372015546918
+      },
+      {
+        "source": 7700001000023,
+        "hour": 156,
+        "hash": "8e0d05a3bdcd562930e59bd0",
+        "third": 2,
+        "frac": 0.8661854525263742
+      },
+      {
+        "source": 7700001000024,
+        "hour": 48,
+        "hash": "f77256c213630fb83afbceb9",
+        "third": 0,
+        "frac": 0.31393067364290383
+      },
+      {
+        "source": 7700001000024,
+        "hour": 78,
+        "hash": "4206b0f25ef6eb0c76a2d7bf",
+        "third": 1,
+        "frac": 0.5101373446697187
+      },
+      {
+        "source": 7700001000024,
+        "hour": 102,
+        "hash": "f94d15500feaa07b7f5804b6",
+        "third": 2,
+        "frac": 0.6671026814911707
+      },
+      {
+        "source": 7700001000025,
+        "hour": 30,
+        "hash": "d826cff4a9072d95b3ef4bdb",
+        "third": 0,
+        "frac": 0.16538037486218302
+      },
+      {
+        "source": 7700001000025,
+        "hour": 96,
+        "hash": "6f063fac2d9f0c62f9af0bb5",
+        "third": 1,
+        "frac": 0.5292171995589856
+      },
+      {
+        "source": 7700001000025,
+        "hour": 120,
+        "hash": "10943e92652ab4c83129c64e",
+        "third": 2,
+        "frac": 0.6615214994487321
+      },
+      {
+        "source": 7700001000026,
+        "hour": 18,
+        "hash": "638e1fcb11e6902106ec9661",
+        "third": 0,
+        "frac": 0.12104909213180902
+      },
+      {
+        "source": 7700001000026,
+        "hour": 66,
+        "hash": "5c2c3e9c1d186655d98f020a",
+        "third": 1,
+        "frac": 0.4438466711499664
+      },
+      {
+        "source": 7700001000026,
+        "hour": 96,
+        "hash": "3b2ed9facd8b46a72a217eff",
+        "third": 2,
+        "frac": 0.6455951580363147
+      },
+      {
+        "source": 7700001000027,
+        "hour": 48,
+        "hash": "78d8af6bb19c86df8b070ea5",
+        "third": 0,
+        "frac": 0.27011817670230726
+      },
+      {
+        "source": 7700001000027,
+        "hour": 72,
+        "hash": "9e728935472c286500131863",
+        "third": 1,
+        "frac": 0.4051772650534609
+      },
+      {
+        "source": 7700001000027,
+        "hour": 156,
+        "hash": "ebe173fa1f4e86f6eeba4358",
+        "third": 2,
+        "frac": 0.8778840742824986
+      },
+      {
+        "source": 7700001000028,
+        "hour": 48,
+        "hash": "32e0fc2d02e21a7950f776dd",
+        "third": 0,
+        "frac": 0.2862254025044723
+      },
+      {
+        "source": 7700001000028,
+        "hour": 102,
+        "hash": "f728fe6c2ba82e9735e16570",
+        "third": 1,
+        "frac": 0.6082289803220036
+      },
+      {
+        "source": 7700001000028,
+        "hour": 144,
+        "hash": "fcab9aba30a37bc53c1ab098",
+        "third": 2,
+        "frac": 0.8586762075134169
+      },
+      {
+        "source": 7700001000029,
+        "hour": 24,
+        "hash": "52fa849d6d9685d2e451270e",
+        "third": 0,
+        "frac": 0.175054704595186
+      },
+      {
+        "source": 7700001000029,
+        "hour": 66,
+        "hash": "e4d225868ecec01112735ea5",
+        "third": 1,
+        "frac": 0.4814004376367615
+      },
+      {
+        "source": 7700001000029,
+        "hour": 120,
+        "hash": "0adbc509de2fed84bab633c7",
+        "third": 2,
+        "frac": 0.87527352297593
+      },
+      {
+        "source": 7700001000030,
+        "hour": 48,
+        "hash": "8ee1c168697d0cb592380ae8",
+        "third": 0,
+        "frac": 0.29684601113172543
+      },
+      {
+        "source": 7700001000030,
+        "hour": 90,
+        "hash": "30846f2db5d30dbc9efbf390",
+        "third": 1,
+        "frac": 0.5565862708719852
+      },
+      {
+        "source": 7700001000030,
+        "hour": 114,
+        "hash": "432a246155a796692f2683cc",
+        "third": 2,
+        "frac": 0.7050092764378479
+      },
+      {
+        "source": 7700001000031,
+        "hour": 48,
+        "hash": "61e0a5bb56e359792e67933a",
+        "third": 0,
+        "frac": 0.3106796116504854
+      },
+      {
+        "source": 7700001000031,
+        "hour": 72,
+        "hash": "d24ead1c9c06a7654ee11e1e",
+        "third": 1,
+        "frac": 0.46601941747572817
+      },
+      {
+        "source": 7700001000031,
+        "hour": 114,
+        "hash": "9639e0df6000ebf55bbda92d",
+        "third": 2,
+        "frac": 0.7378640776699029
+      },
+      {
+        "source": 7700001000032,
+        "hour": 48,
+        "hash": "899e13339703d55152513b31",
+        "third": 0,
+        "frac": 0.24279210925644917
+      },
+      {
+        "source": 7700001000032,
+        "hour": 114,
+        "hash": "21383f04a5a7f1372f33ece5",
+        "third": 1,
+        "frac": 0.5766312594840668
+      },
+      {
+        "source": 7700001000032,
+        "hour": 150,
+        "hash": "72cdf5a4c9b589e0bfeea19f",
+        "third": 2,
+        "frac": 0.7587253414264037
+      },
+      {
+        "source": 7700001000033,
+        "hour": 42,
+        "hash": "321bf92d267b6397753b083f",
+        "third": 0,
+        "frac": 0.2737940026075619
+      },
+      {
+        "source": 7700001000033,
+        "hour": 60,
+        "hash": "ac170a23640d0e113c93e154",
+        "third": 1,
+        "frac": 0.39113428943937417
+      },
+      {
+        "source": 7700001000033,
+        "hour": 102,
+        "hash": "9c170724fc2e6b5aa93537ab",
+        "third": 2,
+        "frac": 0.664928292046936
+      },
+      {
+        "source": 7700001000034,
+        "hour": 30,
+        "hash": "ad8b68a7b8840a0c03f1c936",
+        "third": 0,
+        "frac": 0.1651073197578426
+      },
+      {
+        "source": 7700001000034,
+        "hour": 96,
+        "hash": "7d3aa37c6adb46a6bda1847d",
+        "third": 1,
+        "frac": 0.5283434232250963
+      },
+      {
+        "source": 7700001000034,
+        "hour": 156,
+        "hash": "00cead975d453672251db603",
+        "third": 2,
+        "frac": 0.8585580627407816
+      },
+      {
+        "source": 7700001000035,
+        "hour": 30,
+        "hash": "ac7160b6ef4dc4a2346f3ddf",
+        "third": 0,
+        "frac": 0.18050541516245489
+      },
+      {
+        "source": 7700001000035,
+        "hour": 96,
+        "hash": "58458c2e7738b928cafbb82e",
+        "third": 1,
+        "frac": 0.5776173285198556
+      },
+      {
+        "source": 7700001000035,
+        "hour": 108,
+        "hash": "ccb3d1ea2695c89decee039b",
+        "third": 2,
+        "frac": 0.6498194945848376
+      },
+      {
+        "source": 7700001000036,
+        "hour": 60,
+        "hash": "df59e8786e6bd98570cb6b70",
+        "third": 0,
+        "frac": 0.3460207612456747
+      },
+      {
+        "source": 7700001000036,
+        "hour": 108,
+        "hash": "dd82b5c18a8478e023365590",
+        "third": 1,
+        "frac": 0.6228373702422145
+      },
+      {
+        "source": 7700001000036,
+        "hour": 114,
+        "hash": "f92cf02221b9e62aad3f234d",
+        "third": 2,
+        "frac": 0.657439446366782
+      },
+      {
+        "source": 7700001000037,
+        "hour": 18,
+        "hash": "a7781ef4daa8c1b83bb83d28",
+        "third": 0,
+        "frac": 0.10175240248728094
+      },
+      {
+        "source": 7700001000037,
+        "hour": 72,
+        "hash": "6f4826ad80953c8ee24df74e",
+        "third": 1,
+        "frac": 0.4070096099491238
+      },
+      {
+        "source": 7700001000037,
+        "hour": 138,
+        "hash": "b46eca0d7a56b3d45a5a5a10",
+        "third": 2,
+        "frac": 0.7801017524024872
+      },
+      {
+        "source": 7700001000038,
+        "hour": 42,
+        "hash": "3934b740b09f7626769b512c",
+        "third": 0,
+        "frac": 0.2159383033419023
+      },
+      {
+        "source": 7700001000038,
+        "hour": 96,
+        "hash": "d2a9bec92cc482fc919a6252",
+        "third": 1,
+        "frac": 0.493573264781491
+      },
+      {
+        "source": 7700001000038,
+        "hour": 168,
+        "hash": "7e7617fa32e514c5d847b782",
+        "third": 2,
+        "frac": 0.8637532133676092
+      },
+      {
+        "source": 7700001000039,
+        "hour": 48,
+        "hash": "73937ba689aa14b538da106d",
+        "third": 0,
+        "frac": 0.23680315737543167
+      },
+      {
+        "source": 7700001000039,
+        "hour": 114,
+        "hash": "1187bb43182543c1dcf06eaf",
+        "third": 1,
+        "frac": 0.5624074987666503
+      },
+      {
+        "source": 7700001000039,
+        "hour": 132,
+        "hash": "683411ea0ed3cdb985f6d287",
+        "third": 2,
+        "frac": 0.6512086827824372
+      },
+      {
+        "source": 7700001000040,
+        "hour": 36,
+        "hash": "9b424c7c84b12a235e0e3961",
+        "third": 0,
+        "frac": 0.21951219512195122
+      },
+      {
+        "source": 7700001000040,
+        "hour": 84,
+        "hash": "9b3e773c8e1dffa217c1d3d4",
+        "third": 1,
+        "frac": 0.5121951219512195
+      },
+      {
+        "source": 7700001000040,
+        "hour": 126,
+        "hash": "cf3adb67bf63302a045d0dde",
+        "third": 2,
+        "frac": 0.7682926829268293
+      },
+      {
+        "source": 7700001000041,
+        "hour": 48,
+        "hash": "efa25fa78a198d455352ddd4",
+        "third": 0,
+        "frac": 0.3069053708439898
+      },
+      {
+        "source": 7700001000041,
+        "hour": 90,
+        "hash": "fc54a927d704888a0cfc552f",
+        "third": 1,
+        "frac": 0.5754475703324808
+      },
+      {
+        "source": 7700001000041,
+        "hour": 102,
+        "hash": "fabb7710277088e4255987ff",
+        "third": 2,
+        "frac": 0.6521739130434783
+      },
+      {
+        "source": 7700001000042,
+        "hour": 30,
+        "hash": "a0bec53d0b3c291afdc6b1cd",
+        "third": 0,
+        "frac": 0.14423076923076922
+      },
+      {
+        "source": 7700001000042,
+        "hour": 78,
+        "hash": "2a4d052a12c015963c785eb5",
+        "third": 1,
+        "frac": 0.375
+      },
+      {
+        "source": 7700001000042,
+        "hour": 162,
+        "hash": "085a4eb9d6d9b168cf4b4817",
+        "third": 2,
+        "frac": 0.7788461538461539
+      },
+      {
+        "source": 7700001000043,
+        "hour": 54,
+        "hash": "9e056244c507d2b4985e8716",
+        "third": 0,
+        "frac": 0.31542056074766356
+      },
+      {
+        "source": 7700001000043,
+        "hour": 96,
+        "hash": "91511cd858e3b2a5113275db",
+        "third": 1,
+        "frac": 0.5607476635514019
+      },
+      {
+        "source": 7700001000043,
+        "hour": 150,
+        "hash": "30fbeddf8f77ec1fb6694001",
+        "third": 2,
+        "frac": 0.8761682242990655
+      },
+      {
+        "source": 7700001000044,
+        "hour": 18,
+        "hash": "a8b7b24767027407fb55e3b0",
+        "third": 0,
+        "frac": 0.1147227533460803
+      },
+      {
+        "source": 7700001000044,
+        "hour": 72,
+        "hash": "b005e31e8b53923824b63fe9",
+        "third": 1,
+        "frac": 0.4588910133843212
+      },
+      {
+        "source": 7700001000044,
+        "hour": 138,
+        "hash": "69b457c29f082c7f184e0be1",
+        "third": 2,
+        "frac": 0.8795411089866156
+      },
+      {
+        "source": 7700001000045,
+        "hour": 36,
+        "hash": "76feeefa1294db444586690d",
+        "third": 0,
+        "frac": 0.21226415094339623
+      },
+      {
+        "source": 7700001000045,
+        "hour": 90,
+        "hash": "5ccf8faf448fc6e01ddceed3",
+        "third": 1,
+        "frac": 0.5306603773584906
+      },
+      {
+        "source": 7700001000045,
+        "hour": 114,
+        "hash": "928f28ca90b509e329e00fcd",
+        "third": 2,
+        "frac": 0.6721698113207547
+      },
+      {
+        "source": 7700001000046,
+        "hour": 54,
+        "hash": "a0b190056466d4f0463df51d",
+        "third": 0,
+        "frac": 0.3486120077469335
+      },
+      {
+        "source": 7700001000046,
+        "hour": 66,
+        "hash": "0301967eb5b151148e001ffb",
+        "third": 1,
+        "frac": 0.4260813428018076
+      },
+      {
+        "source": 7700001000046,
+        "hour": 126,
+        "hash": "f33a99ad7460d60171201bc1",
+        "third": 2,
+        "frac": 0.8134280180761781
+      },
+      {
+        "source": 7700001000047,
+        "hour": 42,
+        "hash": "3dfee13e94d91fc388c74272",
+        "third": 0,
+        "frac": 0.2029966167230546
+      },
+      {
+        "source": 7700001000047,
+        "hour": 120,
+        "hash": "fbdf8ece8d977d3e53b36eec",
+        "third": 1,
+        "frac": 0.5799903334944417
+      },
+      {
+        "source": 7700001000047,
+        "hour": 168,
+        "hash": "1ad6a9181f53ac3c48d2bb32",
+        "third": 2,
+        "frac": 0.8119864668922184
+      },
+      {
+        "source": 7700001000048,
+        "hour": 48,
+        "hash": "812a72acc65f73e43576c0d2",
+        "third": 0,
+        "frac": 0.33012379642365886
+      },
+      {
+        "source": 7700001000048,
+        "hour": 84,
+        "hash": "b06ccde7db4253f6ba5d67ea",
+        "third": 1,
+        "frac": 0.577716643741403
+      },
+      {
+        "source": 7700001000048,
+        "hour": 96,
+        "hash": "673a388d8b48285525e35e7f",
+        "third": 2,
+        "frac": 0.6602475928473177
+      },
+      {
+        "source": 7700001000049,
+        "hour": 54,
+        "hash": "7567d17b8f461395995bf583",
+        "third": 0,
+        "frac": 0.26838966202783304
+      },
+      {
+        "source": 7700001000049,
+        "hour": 126,
+        "hash": "49eddb27f9e33486a6c10d03",
+        "third": 1,
+        "frac": 0.6262425447316103
+      },
+      {
+        "source": 7700001000049,
+        "hour": 156,
+        "hash": "6120a1e6ed4829c1b65bb118",
+        "third": 2,
+        "frac": 0.7753479125248509
+      },
+      {
+        "source": 7700001000050,
+        "hour": 42,
+        "hash": "cd76f556b47f24ac1abad816",
+        "third": 0,
+        "frac": 0.28206850235057085
+      },
+      {
+        "source": 7700001000050,
+        "hour": 60,
+        "hash": "c236c65343b1773f02853861",
+        "third": 1,
+        "frac": 0.40295500335795836
+      },
+      {
+        "source": 7700001000050,
+        "hour": 108,
+        "hash": "5bff77788247f2b2f0a27ae3",
+        "third": 2,
+        "frac": 0.725319006044325
+      },
+      {
+        "source": 7700001000051,
+        "hour": 42,
+        "hash": "80150503382215e4697313b2",
+        "third": 0,
+        "frac": 0.23385300668151449
+      },
+      {
+        "source": 7700001000051,
+        "hour": 66,
+        "hash": "467e819ed1763a8e085ca7fb",
+        "third": 1,
+        "frac": 0.3674832962138085
+      },
+      {
+        "source": 7700001000051,
+        "hour": 156,
+        "hash": "b9b4a969f8eb505eebc411be",
+        "third": 2,
+        "frac": 0.8685968819599109
+      },
+      {
+        "source": 7700001000052,
+        "hour": 48,
+        "hash": "758d8bb146a004e8752a72af",
+        "third": 0,
+        "frac": 0.3034134007585335
+      },
+      {
+        "source": 7700001000052,
+        "hour": 78,
+        "hash": "a0b7e021ba08a2b4c464e447",
+        "third": 1,
+        "frac": 0.493046776232617
+      },
+      {
+        "source": 7700001000052,
+        "hour": 120,
+        "hash": "56dc5cdc256a744897c8d0b5",
+        "third": 2,
+        "frac": 0.7585335018963338
+      }
+    ],
+    "quota": [
+      50,
+      50,
+      50
+    ],
+    "realised": [
+      50,
+      50,
+      50
+    ],
+    "no_candidate": [
+      0,
+      0,
+      0
+    ],
+    "rejected": 0,
+    "mix": "natural 100%"
+  },
+  "scenario_pool_seconds": 1.9467754149999998,
+  "arms": [
+    {
+      "label": "scenario 0, seed 1",
+      "setting": "scenario 0",
+      "seed": 1,
+      "job": 14,
+      "end_version": 15122,
+      "end_networks": "ce26ff30bdf634e3",
+      "train_hours": 0.0064673540188888885,
+      "stats": {
+        "games": 500,
+        "scenario_games": 0,
+        "scenario_restore_failed": 0,
+        "sim_hours": 81733.0999999998,
+        "prefix_hours": 0,
+        "tactics_steps": 715498,
+        "diplomacy_steps": 2044700,
+        "learning_seats": 4698,
+        "updates": 16,
+        "scenario_by_third": [
+          0,
+          0,
+          0
+        ]
+      },
+      "vs_anchors": {
+        "v15105 (experiment start)": {
+          "games": 100,
+          "wins_a": 54,
+          "wins_b": 46,
+          "no_winner": 0,
+          "share": 0.54,
+          "share_lo": 0.46677049774851676,
+          "share_hi": 0.6132295022514833,
+          "place_a": -0.006799999999999999,
+          "place_b": 0.0068000000000000005,
+          "diff": -0.013599999999999998,
+          "diff_lo": -0.05704156461270703,
+          "diff_hi": 0.029841564612707035,
+          "ore_a": 126.48867999999999,
+          "ore_b": 127.88870000000001,
+          "hours": 157.30599999999993,
+          "betray_a": 2.15,
+          "betray_b": 2.57,
+          "alive_a": 0.976,
+          "alive_b": 0.976,
+          "pacts": 31.33,
+          "side_a": {
+            "attacks": 30.422,
+            "player_attacks": 10.082,
+            "dormant_attacks": 20.34,
+            "reserve_attacks": 1.938,
+            "package_attacks": 0.866,
+            "specs_launched": 10.19
+          },
+          "side_b": {
+            "attacks": 31.688,
+            "player_attacks": 11.39,
+            "dormant_attacks": 20.298,
+            "reserve_attacks": 2.176,
+            "package_attacks": 0.826,
+            "specs_launched": 10.116
+          },
+          "pairs_completed": 50
+        }
+      }
+    },
+    {
+      "label": "scenario 0.1, seed 1",
+      "setting": "scenario 0.1",
+      "seed": 1,
+      "job": 15,
+      "end_version": 15139,
+      "end_networks": "b584bfa298bd9571",
+      "train_hours": 0.0064207371513888886,
+      "stats": {
+        "games": 500,
+        "scenario_games": 44,
+        "scenario_restore_failed": 0,
+        "sim_hours": 78761.59999999977,
+        "prefix_hours": 3738,
+        "tactics_steps": 701134,
+        "diplomacy_steps": 1997227,
+        "learning_seats": 4768,
+        "updates": 16,
+        "scenario_by_third": [
+          13,
+          16,
+          15
+        ]
+      },
+      "vs_anchors": {
+        "v15105 (experiment start)": {
+          "games": 100,
+          "wins_a": 52,
+          "wins_b": 48,
+          "no_winner": 0,
+          "share": 0.52,
+          "share_lo": 0.4461309266336717,
+          "share_hi": 0.5938690733663283,
+          "place_a": -0.007599999999999999,
+          "place_b": 0.007599999999999999,
+          "diff": -0.015199999999999995,
+          "diff_lo": -0.06271176763708124,
+          "diff_hi": 0.03231176763708124,
+          "ore_a": 125.28591999999998,
+          "ore_b": 125.68101999999998,
+          "hours": 156.35999999999999,
+          "betray_a": 2.41,
+          "betray_b": 2.17,
+          "alive_a": 0.988,
+          "alive_b": 0.98,
+          "pacts": 29.36,
+          "side_a": {
+            "attacks": 31.274,
+            "player_attacks": 10.952,
+            "dormant_attacks": 20.322,
+            "reserve_attacks": 2.074,
+            "package_attacks": 0.862,
+            "specs_launched": 10.264
+          },
+          "side_b": {
+            "attacks": 31.276,
+            "player_attacks": 10.948,
+            "dormant_attacks": 20.328,
+            "reserve_attacks": 1.99,
+            "package_attacks": 0.796,
+            "specs_launched": 9.94
+          },
+          "pairs_completed": 50
+        }
+      }
+    }
+  ],
+  "head_to_head": [
+    {
+      "basis": "equal games",
+      "a": "scenario 0, seed 1",
+      "b": "scenario 0.1, seed 1",
+      "a_games": 500,
+      "b_games": 500,
+      "a_hours": 0.0064673540188888885,
+      "b_hours": 0.0064207371513888886,
+      "result": {
+        "games": 100,
+        "wins_a": 46,
+        "wins_b": 54,
+        "no_winner": 0,
+        "share": 0.46,
+        "share_lo": 0.37675001501501637,
+        "share_hi": 0.5432499849849837,
+        "place_a": -0.008200000000000004,
+        "place_b": 0.008199999999999999,
+        "diff": -0.016399999999999998,
+        "diff_lo": -0.07525799806313496,
+        "diff_hi": 0.042457998063134966,
+        "ore_a": 125.34245999999999,
+        "ore_b": 127.48399999999997,
+        "hours": 156.389,
+        "betray_a": 1.89,
+        "betray_b": 2.33,
+        "alive_a": 0.986,
+        "alive_b": 0.986,
+        "pacts": 30.05,
+        "side_a": {
+          "attacks": 30.366,
+          "player_attacks": 10.052,
+          "dormant_attacks": 20.314,
+          "reserve_attacks": 1.912,
+          "package_attacks": 0.816,
+          "specs_launched": 10.156
+        },
+        "side_b": {
+          "attacks": 31.208,
+          "player_attacks": 10.896,
+          "dormant_attacks": 20.312,
+          "reserve_attacks": 1.95,
+          "package_attacks": 0.886,
+          "specs_launched": 10.204
+        },
+        "pairs_completed": 50
+      }
+    },
+    {
+      "basis": "equal wall time",
+      "a": "scenario 0, seed 1",
+      "b": "scenario 0.1, seed 1",
+      "a_games": 480,
+      "b_games": 500,
+      "a_hours": 0.006239452554166667,
+      "b_hours": 0.0064207371513888886,
+      "result": {
+        "games": 100,
+        "wins_a": 45,
+        "wins_b": 55,
+        "no_winner": 0,
+        "share": 0.45,
+        "share_lo": 0.36484132457582497,
+        "share_hi": 0.5351586754241751,
+        "place_a": -0.007199999999999999,
+        "place_b": 0.007200000000000004,
+        "diff": -0.0144,
+        "diff_lo": -0.06389956541223366,
+        "diff_hi": 0.03509956541223366,
+        "ore_a": 128.77024000000003,
+        "ore_b": 129.56306,
+        "hours": 159.03000000000003,
+        "betray_a": 2.12,
+        "betray_b": 2.4,
+        "alive_a": 0.976,
+        "alive_b": 0.978,
+        "pacts": 29.93,
+        "side_a": {
+          "attacks": 31.028,
+          "player_attacks": 10.504,
+          "dormant_attacks": 20.524,
+          "reserve_attacks": 1.952,
+          "package_attacks": 0.688,
+          "specs_launched": 10.574
+        },
+        "side_b": {
+          "attacks": 32.438,
+          "player_attacks": 11.764,
+          "dormant_attacks": 20.674,
+          "reserve_attacks": 2.268,
+          "package_attacks": 0.804,
+          "specs_launched": 10.77
+        },
+        "pairs_completed": 50
+      }
+    }
+  ],
+  "screening": [
+    {
+      "basis": "equal games",
+      "treatment": "scenario 0.1, seed 1",
+      "control": "scenario 0, seed 1",
+      "treatment_share": 0.54,
+      "share_lo": 0.45675001501501633,
+      "share_hi": 0.6232499849849836,
+      "place_diff": 0.016399999999999998,
+      "diff_lo": -0.042457998063134966,
+      "diff_hi": 0.07525799806313496,
+      "verdict": "promote to confirmation (screening threshold met; not proof); interval includes 50%"
+    },
+    {
+      "basis": "equal wall time",
+      "treatment": "scenario 0.1, seed 1",
+      "control": "scenario 0, seed 1",
+      "treatment_share": 0.55,
+      "share_lo": 0.46484132457582494,
+      "share_hi": 0.635158675424175,
+      "place_diff": 0.0144,
+      "diff_lo": -0.03509956541223366,
+      "diff_hi": 0.06389956541223366,
+      "verdict": "supporting (equal wall time); the screen uses equal games; interval includes 50%"
+    }
+  ],
+  "rule": "Screen (equal games): promote the treatment to an independent confirmation only if it wins \u003e= 52% of decided games against the control (+2 points) with a positive place difference. Adopt only after confirmation on independent seats and training seeds with positive intervals and no material regression against anchors. Neutral or worse: stop the treatment. A non-significant result is not equivalence."
+}
