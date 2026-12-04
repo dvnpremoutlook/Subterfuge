@@ -497,3 +497,15 @@ func (s *Sampler) pickHead(h int, opts [][]float64, state []float64) int {
 	}
 	return i
 }
+
+// ScoreParts splits head h's score for one option x into its linear part
+// (Lin·x) and its hidden part (Out·tanh(W·x+B)); their sum is the score the
+// head turns into probabilities (divided by the temperature). Diagnostics.
+func (n *Net) ScoreParts(h int, x []float64) (lin, hidden float64) {
+	hn := n.Heads[h]
+	for j, v := range x {
+		lin += hn.Lin[j] * v
+	}
+	total, _ := hn.forward(x)
+	return lin, total - lin
+}

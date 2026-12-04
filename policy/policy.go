@@ -567,7 +567,7 @@ func (b *Policy) choose(obs *engine.Observation, o *engine.Orders, targets []tar
 		}
 		heurLeft--
 		if b.Trace != nil && b.Trace.Attack != nil {
-			b.Trace.Attack(cands, i)
+			b.Trace.Attack(cands, i, picks)
 		}
 		if i < 0 || i >= len(cands)-1 {
 			return

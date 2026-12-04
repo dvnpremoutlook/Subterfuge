@@ -121,13 +121,13 @@ func TestAttackDiagnosis(t *testing.T) {
 	cfg := engine.DefaultConfig()
 	cfg.MaxHours = 100
 	l := FreshLineup()
-	a := AttackDiagnosis(context.Background(), l, 4, 1, 4, cfg, nil)
-	b := AttackDiagnosis(context.Background(), l, 4, 1, 4, cfg, nil)
+	a, _, _ := AttackDiagnosis(context.Background(), l, 4, 1, 4, cfg, nil)
+	b, _, _ := AttackDiagnosis(context.Background(), l, 4, 1, 4, cfg, nil)
 	if a["att_decisions"] == 0 || a["att_p_hint"] != b["att_p_hint"] {
 		t.Fatalf("%v vs %v", a, b)
 	}
 	zero := 0.0
-	c := AttackDiagnosis(context.Background(), l, 4, 1, 4, cfg, &zero)
+	c, _, _ := AttackDiagnosis(context.Background(), l, 4, 1, 4, cfg, &zero)
 	if c["att_p_hint"] >= a["att_p_hint"] {
 		t.Fatalf("hint hidden: p_hint %v, plain %v", c["att_p_hint"], a["att_p_hint"])
 	}

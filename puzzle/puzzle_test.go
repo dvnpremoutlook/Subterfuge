@@ -1,8 +1,10 @@
 package puzzle
 
 import (
+	"encoding/json"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 
 	"tidebound/arena"
@@ -123,7 +125,8 @@ func TestRecordMineEvaluate(t *testing.T) {
 			}
 		}
 		// factor 1 plays exactly as without it
-		same := Evaluate(p, arena.FreshLineup(), 1, true, EvalOptions{AttackHint: 1, SetAttackHint: true})
+		one := 1.0
+		same := Evaluate(p, arena.FreshLineup(), 1, true, EvalOptions{AttackHint: &one})
 		if !reflect.DeepEqual(same, r) {
 			t.Fatalf("%s: attack hint ×1 changed the result", p.ID)
 		}
@@ -174,4 +177,18 @@ func recordFresh(t *testing.T, n int) []arena.GameRecord {
 		out = append(out, arena.RecordOf(g))
 	}
 	return out
+}
+
+// An explicit attack hint factor of 0 is written and shown; an unset one is
+// absent.
+func TestReportHintZero(t *testing.T) {
+	zero := 0.0
+	b, _ := json.Marshal(Report{AttackHint: &zero})
+	if !strings.Contains(string(b), `"attack_hint":0`) || !strings.Contains(Report{AttackHint: &zero}.Text(), "attack hint ×0") {
+		t.Fatalf("zero factor lost: %s", b)
+	}
+	b, _ = json.Marshal(Report{})
+	if strings.Contains(string(b), "attack_hint") || strings.Contains(Report{}.Text(), "attack hint") {
+		t.Fatalf("unset factor shown: %s", b)
+	}
 }
