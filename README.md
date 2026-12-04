@@ -352,7 +352,12 @@ FILE` records every attack decision with its options, features, network
 score parts and engine-checked labels, and `tidepuzzle analyse -trace FILE`
 tests whether the features can tell winning options from losing ones
 (collisions, contrasts, grouped-fold probes, holding), on the dev split
-only. See `docs/ATTACK-FEATURES.md`.
+only. See `docs/ATTACK-FEATURES.md`. `tidecv run` / `tidecv analyse` is a
+read-only continuation-value pilot: at attack decisions sampled from
+ordinary self-play it forces a few options once (by replaying the game from
+its seed, so every agent's state is exact), plays every branch to the end
+with all agents active, and compares finishing-place rewards to the
+network's own choice on held-out replicates. See `docs/STRATEGIC-PILOT.md`.
 
 Every agent's networks learn with PPO and a value baseline: every 32 games,
 each decision is credited with how its seat finished against the table (in

@@ -134,6 +134,9 @@ type Policy struct {
 	// Rank, when set, re-ranks the learned attack head's attacks without
 	// touching its hold decision (diagnostic benchmarks; nil in play).
 	Rank *AttackRanker
+	// Force, when set, forces one attack decision (continuation pilot; nil
+	// in play).
+	Force *AttackForce
 
 	lastObs  *engine.Observation
 	me       int
@@ -568,6 +571,9 @@ func (b *Policy) choose(obs *engine.Observation, o *engine.Orders, targets []tar
 			if b.Rank != nil {
 				i = b.Rank.Rerank(fs, i, picks)
 			}
+			if b.Force != nil {
+				i = b.Force.decide(fs, i, picks, obs.T)
+			}
 		} else {
 			i = b.Chooser(obs, cands)
 		}
@@ -596,6 +602,9 @@ func (b *Policy) choose(obs *engine.Observation, o *engine.Orders, targets []tar
 			}
 		} else {
 			id = o.Launch(c.Src, c.Port, c.Need, nil, false)
+		}
+		if b.Force != nil {
+			b.Force.launched(id != 0)
 		}
 		if id != 0 {
 			if obs.Ports[c.Port].Owner == engine.None {
