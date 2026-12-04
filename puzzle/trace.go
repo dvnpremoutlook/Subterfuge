@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"runtime/debug"
 
 	"tidebound/arena"
 	"tidebound/engine"
@@ -33,15 +32,7 @@ type TraceHeader struct {
 
 // NewTraceHeader describes a trace made with these settings.
 func NewTraceHeader(checkpoint string, greedy bool, hint *float64) TraceHeader {
-	rev := "unknown"
-	if bi, ok := debug.ReadBuildInfo(); ok {
-		for _, s := range bi.Settings {
-			if s.Key == "vcs.revision" {
-				rev = s.Value
-			}
-		}
-	}
-	return TraceHeader{Kind: "header", Schema: TraceSchema, Revision: rev, Checkpoint: checkpoint,
+	return TraceHeader{Kind: "header", Schema: TraceSchema, Revision: arena.BuildRevision(), Checkpoint: checkpoint,
 		TacticsRev: learner.TacticsSpec().Rev, FeatureNames: policy.AttackFeatureNames, Greedy: greedy, AttackHint: hint,
 		Labels: labelDoc}
 }

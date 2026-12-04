@@ -67,6 +67,7 @@ type SelfPlay struct {
 	hints   map[int]map[int]map[int]int // seat kind → model (0 tactics, 1 diplomacy) → head → heuristic feature
 	noRes   map[int]bool                // seat kind → never offer attacks that commit the reserve
 	atkHint map[int]float64             // seat kind → factor on the attack head's hint input
+	rank    map[int]*AttackRank         // seat kind → re-rank the attack head's attacks (diagnostic)
 	// RecordEvery > 0 records the orders of every RecordEvery-th training
 	// game (it changes nothing in the game) and hands it to OnRecord, so
 	// its positions can be rebuilt exactly later (cmd/tidepuzzle).
@@ -391,6 +392,9 @@ func (sp *SelfPlay) buildSeats(kinds []int, cur, start, first nets, league []net
 		}
 		if f, ok := sp.atkHint[min(k, seatFixed)]; ok {
 			SetAttackHint(a, f)
+		}
+		if rk := sp.rank[min(k, seatFixed)]; rk != nil {
+			attachRanker(a, rk)
 		}
 		if sp.noRes[min(k, seatFixed)] {
 			if p, ok := a.Tactics.(*policy.Policy); ok {

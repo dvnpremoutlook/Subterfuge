@@ -131,6 +131,9 @@ type Policy struct {
 	// NoReserve: never offer attacks that commit the reserve (the attack
 	// options of tactics revisions before 4), for benchmarks.
 	NoReserve bool
+	// Rank, when set, re-ranks the learned attack head's attacks without
+	// touching its hold decision (diagnostic benchmarks; nil in play).
+	Rank *AttackRanker
 
 	lastObs  *engine.Observation
 	me       int
@@ -562,6 +565,9 @@ func (b *Policy) choose(obs *engine.Observation, o *engine.Orders, targets []tar
 				fs[j] = c.Features
 			}
 			i = b.pick(HeadAttack, fs)
+			if b.Rank != nil {
+				i = b.Rank.Rerank(fs, i, picks)
+			}
 		} else {
 			i = b.Chooser(obs, cands)
 		}

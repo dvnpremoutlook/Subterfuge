@@ -6,6 +6,8 @@ import (
 	"math/rand"
 	"strings"
 	"testing"
+
+	"tidebound/policy"
 )
 
 const synF = 26
@@ -216,5 +218,68 @@ func TestAnalyseSplitsAndEdges(t *testing.T) {
 	}
 	if _, err := Analyse(nil, ds, AnalyseOptions{Labels: []string{"nope"}}); err == nil {
 		t.Fatal("unknown label kind accepted")
+	}
+}
+
+// The frozen probe scores exactly as the offline linear ranker it was fit
+// as, ranks the synthetic winners first, and is only fit on dev.
+func TestFitProbe(t *testing.T) {
+	rng := rand.New(rand.NewSource(5))
+	var ds []TraceDecision
+	for i := 0; i < 80; i++ {
+		var fs [][]float64
+		for k := 0; k < 4; k++ {
+			fs = append(fs, []float64{rng.Float64(), rng.Float64()})
+		}
+		labs := []string{"lose", "lose", "lose", "lose"}
+		best := 0
+		for k := range fs {
+			if fs[k][1] < fs[best][1] { // feature 2 (travel): shorter wins
+				best = k
+			}
+		}
+		labs[best] = "win"
+		ds = append(ds, synDecision(fmt.Sprintf("p%d", i), fmt.Sprintf("game-%d", i/4), "dev", fs, labs, []float64{0, 0, 0, 0}))
+	}
+	hs := []TraceHeader{{Kind: "header", Schema: TraceSchema, FeatureNames: policy.AttackFeatureNames, TacticsRev: 4}}
+	opt := AnalyseOptions{Steps: 200}
+	p, err := FitProbe(hs, ds, opt, ProbeSpec{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Collection != "natural" || p.Label != "pipeline" || p.FeatureSet != "mechanics" || p.Decisions != 80 || p.Lineages != 20 || p.Check() != nil {
+		t.Fatalf("%+v", p)
+	}
+	for _, j := range p.Features {
+		if j == 9 || j == 11 {
+			t.Fatal("mechanics probe reads the hint")
+		}
+	}
+	opt.defaults()
+	rk := fitRanker(reduce(ds, "pipeline"), p.Features, "linear", opt, opt.Seed)
+	for _, d := range ds {
+		r := reduce([]TraceDecision{d}, "pipeline")[0]
+		off := rk.scores(r)
+		top := 0
+		for k, o := range d.Options {
+			if s := p.Score(o.Features); math.Abs(s-off[k]) > 1e-12 {
+				t.Fatalf("frozen %v, offline %v", s, off[k])
+			}
+			if k < len(d.Options)-1 && p.Score(o.Features) > p.Score(d.Options[top].Features) {
+				top = k
+			}
+		}
+		if d.Options[top].Pipeline.Status != "win" {
+			t.Fatalf("%s: probe's top option is a %s", d.PuzzleID, d.Options[top].Pipeline.Status)
+		}
+	}
+	q, _ := FitProbe(hs, ds, AnalyseOptions{Steps: 200}, ProbeSpec{})
+	if q.Hash != p.Hash {
+		t.Fatal("probe fit not repeatable")
+	}
+	for _, sp := range []string{"validation", "test"} {
+		if _, err := FitProbe(hs, ds, AnalyseOptions{Split: sp}, ProbeSpec{}); err == nil {
+			t.Fatalf("fit on %s", sp)
+		}
 	}
 }

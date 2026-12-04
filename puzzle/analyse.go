@@ -19,6 +19,8 @@ package puzzle
 
 import (
 	"bufio"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
@@ -28,6 +30,9 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"tidebound/arena"
+	"tidebound/policy"
 )
 
 // AnalysisSchema versions the analysis JSON.
@@ -49,6 +54,9 @@ type AnalyseOptions struct {
 	NearTol float64  // near collision: largest feature difference (L∞, default 0.02)
 	Steps   int      // probe training steps (default 300)
 	Hidden  int      // nonlinear probe hidden units (default 32)
+	// Frozen, when set, is also scored as "frozen-probe" (e.g. a probe fit
+	// on dev, checked on validation).
+	Frozen *policy.AttackProbe
 }
 
 func (o *AnalyseOptions) defaults() {
@@ -751,6 +759,27 @@ func probes(mixed []rdec, sets map[string][]int, opt AnalyseOptions) []ProbeResu
 	for i, r := range mixed {
 		netConc[i], _ = scoreMetrics(r, net(i))
 	}
+	vsNet := func(p *ProbeResult, sc func(i int) []float64) {
+		d := make([]float64, len(mixed))
+		for i, r := range mixed {
+			c, _ := scoreMetrics(r, sc(i))
+			d[i] = c - netConc[i]
+		}
+		m, ci := clustered(d, g, opt.Boot, opt.Seed)
+		p.VsNetwork = &[3]float64{m, ci[0], ci[1]}
+	}
+	if fz := opt.Frozen; fz != nil {
+		sc := func(i int) []float64 {
+			s := make([]float64, len(mixed[i].opts))
+			for k, o := range mixed[i].opts {
+				s[k] = fz.Score(o.f)
+			}
+			return s
+		}
+		p := eval("frozen-probe", sc)
+		vsNet(&p, sc)
+		out = append(out, p)
+	}
 	var keys []string
 	for k := range sets {
 		keys = append(keys, k)
@@ -759,14 +788,9 @@ func probes(mixed []rdec, sets map[string][]int, opt AnalyseOptions) []ProbeResu
 	for _, model := range []string{"linear", "mlp"} {
 		for _, set := range keys {
 			oof := outOfFold(mixed, sets[set], model, opt)
-			p := eval(model+":"+set, func(i int) []float64 { return oof[i] })
-			d := make([]float64, len(mixed))
-			for i, r := range mixed {
-				c, _ := scoreMetrics(r, oof[i])
-				d[i] = c - netConc[i]
-			}
-			m, ci := clustered(d, g, opt.Boot, opt.Seed)
-			p.VsNetwork = &[3]float64{m, ci[0], ci[1]}
+			sc := func(i int) []float64 { return oof[i] }
+			p := eval(model+":"+set, sc)
+			vsNet(&p, sc)
 			out = append(out, p)
 		}
 	}
@@ -912,7 +936,7 @@ func fitRanker(train []rdec, feats []int, model string, opt AnalyseOptions, seed
 		return rk
 	}
 	nd := float64(len(data))
-	const l2 = 1e-3
+	const l2 = probeL2
 	// Adam on the full batch
 	params := [][]float64{rk.a, rk.b, rk.v}
 	params = append(params, rk.w...)
@@ -1123,4 +1147,85 @@ func (a *Analysis) Text() string {
 		}
 	}
 	return b.String()
+}
+
+// ProbeSpec says which probe FitProbe freezes.
+type ProbeSpec struct {
+	Collection string // natural (default)
+	Label      string // pipeline (default)
+	Features   string // mechanics (default) or all
+}
+
+// probeL2 is the ridge penalty every linear probe here is fit with.
+const probeL2 = 1e-3
+
+// FitProbe fits the linear pairwise probe on every mixed decision of one
+// collection of the dev split (the grouped folds only estimate how well it
+// generalises; the frozen probe uses all of them), and freezes it.
+func FitProbe(hs []TraceHeader, ds []TraceDecision, opt AnalyseOptions, spec ProbeSpec) (*policy.AttackProbe, error) {
+	opt.defaults()
+	if spec.Collection == "" {
+		spec.Collection = "natural"
+	}
+	if spec.Label == "" {
+		spec.Label = "pipeline"
+	}
+	if spec.Features == "" {
+		spec.Features = "mechanics"
+	}
+	if opt.Split != "dev" {
+		return nil, fmt.Errorf("a probe is fit on the dev split only (got %q)", opt.Split)
+	}
+	if (TraceOption{}).LabelOf(spec.Label).Why == "no label "+spec.Label {
+		return nil, fmt.Errorf("unknown label %q", spec.Label)
+	}
+	names := policy.AttackFeatureNames
+	if len(hs) == 0 || strings.Join(hs[0].FeatureNames, ",") != strings.Join(names, ",") {
+		return nil, fmt.Errorf("traces aren't of this build's attack features")
+	}
+	var sel []TraceDecision
+	ids := map[string]bool{}
+	for _, d := range ds {
+		if d.Split == opt.Split && d.Collection == spec.Collection {
+			sel = append(sel, d)
+			ids[d.PuzzleID] = true
+		}
+	}
+	var mixed []rdec
+	lin := map[string]bool{}
+	for _, r := range reduce(sel, spec.Label) {
+		if w, l := r.counts(); w > 0 && l > 0 {
+			mixed = append(mixed, r)
+			lin[r.lineage] = true
+		}
+	}
+	if len(mixed) == 0 {
+		return nil, fmt.Errorf("no mixed decisions in %s %s", spec.Collection, opt.Split)
+	}
+	var feats []int
+	switch spec.Features {
+	case "mechanics":
+		feats = featureSet(len(names), MechanicsDrop)
+	case "all":
+		feats = featureSet(len(names), nil)
+	default:
+		return nil, fmt.Errorf("feature set %q: mechanics or all", spec.Features)
+	}
+	rk := fitRanker(mixed, feats, "linear", opt, opt.Seed)
+	var list []string
+	for id := range ids {
+		list = append(list, id)
+	}
+	sort.Strings(list)
+	h := sha256.Sum256([]byte(strings.Join(list, "\n")))
+	p := &policy.AttackProbe{Schema: policy.AttackProbeSchema, Kind: "attack_probe_linear", FeatureNames: names,
+		TacticsRev: hs[0].TacticsRev, Features: feats, Mean: rk.mu, SD: rk.sd, Coef: rk.a,
+		Label: spec.Label, Collection: spec.Collection, Split: opt.Split, FeatureSet: spec.Features, Seed: opt.Seed,
+		Steps: opt.Steps, L2: probeL2, Decisions: len(mixed), Lineages: len(lin), SplitHash: hex.EncodeToString(h[:]),
+		Source: arena.BuildRevision()}
+	for _, t := range hs {
+		p.Traces = append(p.Traces, fmt.Sprintf("checkpoint %s, code %s", t.Checkpoint, t.Revision))
+	}
+	p.Seal()
+	return p, p.Check()
 }
