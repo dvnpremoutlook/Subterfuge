@@ -37,6 +37,7 @@ import (
 	"tidebound/history"
 	"tidebound/learner"
 	"tidebound/pgstore"
+	"tidebound/policy"
 )
 
 func main() {
@@ -75,6 +76,7 @@ func main() {
 	attackDiag := flag.Int("attack-diag", 0, "play this many games with -attack-diag-of's networks at training temperature, learning nothing, print how the attack heads spread their probability (att_* metrics), then exit")
 	attackDiagOf := flag.String("attack-diag-of", "latest", `with -attack-diag: the networks ("latest", "fresh" or a version)`)
 	attackDiagHint := flag.Float64("attack-diag-hint", 1, "with -attack-diag: the attack heads see their hint input multiplied by this (1 = unchanged)")
+	attackDiagOut := flag.String("attack-diag-out", "", `with -attack-diag: write the report (JSON) here (default "attack-diag-<networks>-x<factor>.json")`)
 	experiment := flag.String("experiment", "", `run a controlled training experiment and exit, e.g. "batch=32,96": one training run per value (and seed) from the same networks, benchmarked against anchors and each other`)
 	expFrom := flag.String("exp-from", "latest", "networks every arm of the experiment starts from (latest or a version; pinned)")
 	expGames := flag.Int("exp-games", 48000, "training games per experiment arm")
@@ -102,12 +104,16 @@ func main() {
 			log.Fatal(err)
 		}
 		var hint *float64
-		if *attackDiagHint != 1 {
-			hint = attackDiagHint
-			label += fmt.Sprintf(" [attack hint ×%g]", *attackDiagHint)
+		flag.Visit(func(f *flag.Flag) {
+			if f.Name == "attack-diag-hint" { // given, any value: recorded as given
+				hint = attackDiagHint
+			}
+		})
+		if hint != nil {
+			label += fmt.Sprintf(" [attack hint ×%g]", *hint)
 		}
 		t0 := time.Now()
-		m := arena.AttackDiagnosis(ctx, l, *attackDiag, 1, runtime.NumCPU(), engine.DefaultConfig(), hint)
+		m, tally, seatGames := arena.AttackDiagnosis(ctx, l, *attackDiag, 1, runtime.NumCPU(), engine.DefaultConfig(), hint)
 		log.Printf("attack decisions of %s, %d games at training temperature, in %v:", label, *attackDiag, time.Since(t0).Round(time.Second))
 		keys := make([]string, 0, len(m))
 		for k := range m {
@@ -117,6 +123,26 @@ func main() {
 		for _, k := range keys {
 			fmt.Printf("  %-20s %.4f\n", k, m[k])
 		}
+		path := *attackDiagOut
+		if path == "" {
+			f := 1.0
+			if hint != nil {
+				f = *hint
+			}
+			path = fmt.Sprintf("attack-diag-%s-x%g.json", *attackDiagOf, f)
+		}
+		rep := attackDiagReport{Schema: 1, Networks: label, AttackHint: hint, Games: *attackDiag, Seed: 1,
+			SeatGames: seatGames, Temperature: 1,
+			Mode:    "frozen networks in every seat, sampling at training temperature, no learning (not recorded training decisions)",
+			Metrics: m, Tallies: tally, Seconds: time.Since(t0).Seconds()}
+		b, err := json.MarshalIndent(rep, "", " ")
+		if err == nil {
+			err = os.WriteFile(path, b, 0o644)
+		}
+		if err != nil {
+			log.Fatal(err)
+		}
+		log.Printf("report → %s", path)
 		return
 	}
 	if *bench != "" {
@@ -880,4 +906,19 @@ func netsFile(ctx context.Context, s *pgstore.Store, export, imp string) error {
 	}
 	log.Printf("stored %d networks as their models' next versions", len(models))
 	return nil
+}
+
+// attackDiagReport is what -attack-diag writes (schema 1).
+type attackDiagReport struct {
+	Schema      int                `json:"schema_version"`
+	Networks    string             `json:"networks"`
+	AttackHint  *float64           `json:"attack_hint,omitempty"` // absent: hint input left alone
+	Games       int                `json:"games"`
+	Seed        int64              `json:"seed"`
+	SeatGames   float64            `json:"seat_games"` // the denominator of "decisions" (per seat and game)
+	Temperature float64            `json:"temperature"`
+	Mode        string             `json:"mode"`
+	Metrics     map[string]float64 `json:"metrics"`
+	Tallies     policy.AttackDiag  `json:"tallies"` // raw sums: all decisions, first picks, later picks
+	Seconds     float64            `json:"seconds"`
 }

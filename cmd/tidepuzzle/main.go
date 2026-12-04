@@ -7,7 +7,8 @@
 //	tidepuzzle generate -collection extreme -n 100 -min-specs 6 -max-specs 12 -out extreme.jsonl
 //	tidepuzzle generate -collection regression -out regression.jsonl
 //	tidepuzzle verify   -input natural.jsonl
-//	tidepuzzle evaluate -input natural.jsonl -checkpoint latest -out natural-report.json
+//	tidepuzzle evaluate -input natural.jsonl -checkpoint latest -out natural-report.json [-trace natural-trace.jsonl]
+//	tidepuzzle analyse  -trace natural-trace.jsonl,enhanced-trace.jsonl -out analysis.json
 package main
 
 import (
@@ -21,6 +22,7 @@ import (
 	"os"
 	"runtime"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -54,7 +56,13 @@ func main() {
 	limit := fs.Int("limit", 0, "keep at most this many puzzles (0 = all)")
 	budget := fs.Int("budget", puzzle.DefaultBudget, "predictor calls per fight before the search is marked incomplete")
 	greedy := fs.Bool("greedy", true, "evaluate: the policy plays its most likely choices (false: samples, as in training)")
+	tracePath := fs.String("trace", "", "analyse: trace files to read, comma-separated; evaluate: write every attack decision of each puzzle, with all options, network score parts, probabilities and labels, to this JSONL file (slower: labels play each option forward)")
 	atkHint := fs.Float64("attack-hint", 1, "evaluate: the attack head sees its hint input multiplied by this (1 = unchanged, 0 = unseen), for diagnosis")
+	split := fs.String("split", "dev", "analyse: the one split to read (dev or validation; test is refused)")
+	labels := fs.String("labels", "", "analyse: comma-separated label kinds (default all: "+strings.Join(puzzle.TraceLabels, ",")+")")
+	folds := fs.Int("folds", 5, "analyse: grouped (by lineage) folds for the probes")
+	boot := fs.Int("boot", 1000, "analyse: lineage bootstrap resamples")
+	nearTol := fs.Float64("near", 0.02, "analyse: near collision when no feature differs by more than this")
 	fs.Parse(args)
 	ctx := context.Background()
 	opt := puzzle.Options{Budget: *budget, Seed: *seed}
@@ -133,13 +141,34 @@ func main() {
 			log.Fatalf("%d of %d puzzles failed verification", bad, len(ps))
 		}
 		log.Printf("all %d puzzles verified: positions rebuild identically and certificates recompute the same", len(ps))
+	case "analyse", "analyze":
+		need(*tracePath, "-trace (one or more trace files, comma-separated)")
+		hs, ds, err := puzzle.ReadTraces(strings.Split(*tracePath, ","))
+		check(err)
+		ao := puzzle.AnalyseOptions{Split: *split, Folds: *folds, Boot: *boot, Seed: *seed, NearTol: *nearTol}
+		if *labels != "" {
+			ao.Labels = strings.Split(*labels, ",")
+		}
+		a, err := puzzle.Analyse(hs, ds, ao)
+		check(err)
+		fmt.Print(a.Text())
+		if *out != "" {
+			b, err := json.MarshalIndent(a, "", "  ")
+			check(err)
+			check(os.WriteFile(*out, b, 0o644))
+			log.Printf("analysis → %s", *out)
+		}
 	case "evaluate":
 		need(*in, "-input")
 		ps, err := puzzle.Read(*in)
 		check(err)
 		l := lineup(ctx, *db, *checkpoint)
 		rs := make([]puzzle.Result, len(ps))
-		eo := puzzle.EvalOptions{AttackHint: *atkHint, SetAttackHint: *atkHint != 1}
+		var eo puzzle.EvalOptions
+		if hintGiven(fs) {
+			eo.AttackHint = atkHint
+		}
+		eo.Trace = *tracePath != ""
 		var wg sync.WaitGroup
 		jobs := make(chan int)
 		for w := 0; w < *parallel; w++ {
@@ -158,8 +187,9 @@ func main() {
 		wg.Wait()
 		groups, fails := puzzle.Summarise(rs)
 		rep := puzzle.Report{Checkpoint: *checkpoint, Greedy: *greedy, Groups: groups, Failures: fails, Results: rs}
-		if *atkHint != 1 {
-			rep.AttackHint = *atkHint
+		rep.AttackHint = eo.AttackHint
+		if *tracePath != "" {
+			check(writeTrace(*tracePath, puzzle.NewTraceHeader(*checkpoint, *greedy, eo.AttackHint), rs))
 		}
 		if *out != "" {
 			writeJSON(*out, rep)
@@ -316,6 +346,47 @@ func envOr(k, d string) string {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: tidepuzzle record|generate|verify|evaluate [flags] (tidepuzzle <cmd> -h for flags)")
+	fmt.Fprintln(os.Stderr, "usage: tidepuzzle record|generate|verify|evaluate|analyse [flags] (tidepuzzle <cmd> -h for flags)")
 	os.Exit(2)
+}
+
+// hintGiven says whether -attack-hint was given (any value, 1 and 0 included).
+func hintGiven(fs *flag.FlagSet) bool {
+	given := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "attack-hint" {
+			given = true
+		}
+	})
+	return given
+}
+
+// writeTrace writes the header line and every traced decision (JSONL).
+func writeTrace(path string, h puzzle.TraceHeader, rs []puzzle.Result) error {
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	w := bufio.NewWriter(f)
+	enc := json.NewEncoder(w)
+	n := 0
+	err = enc.Encode(h)
+	for _, r := range rs {
+		for _, d := range r.Trace {
+			if err == nil {
+				err = enc.Encode(d)
+				n++
+			}
+		}
+	}
+	if err == nil {
+		err = w.Flush()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		log.Printf("trace: %d decisions → %s", n, path)
+	}
+	return err
 }

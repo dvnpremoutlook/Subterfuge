@@ -71,7 +71,9 @@ type Result struct {
 	// the first decision offering a target (else the first decision); nil
 	// if it made no attack decision.
 	Probs *DecisionProbs `json:"probs,omitempty"`
-	Error string         `json:"error,omitempty"`
+	// Trace: the decisions with EvalOptions.Trace (written separately).
+	Trace []TraceDecision `json:"-"`
+	Error string          `json:"error,omitempty"`
 }
 
 // DecisionProbs is one attack decision's probability mass by option kind.
@@ -88,10 +90,13 @@ type DecisionProbs struct {
 
 // EvalOptions change how the policy plays a puzzle, for diagnosis.
 type EvalOptions struct {
-	// AttackHint multiplies the attack head's hint input (1 or 0 = unchanged
-	// unless Set; see arena.SetAttackHint).
-	AttackHint    float64
-	SetAttackHint bool
+	// AttackHint, when set, multiplies the attack head's hint input (see
+	// arena.SetAttackHint); nil leaves it alone.
+	AttackHint *float64
+	// Trace records every attack decision of the actor's check-in with all
+	// its options, network score parts and labels (Result.Trace). Labels
+	// come from isolated clones; the traced play itself is unchanged.
+	Trace bool
 }
 
 // Evaluate plays the policy (lineup l, greedy or sampled) on a certified
@@ -121,12 +126,17 @@ func Evaluate(p Puzzle, l arena.Lineup, seed int64, greedy bool, opts ...EvalOpt
 		r.Error = "agent has no tactics policy"
 		return r
 	}
+	var hint *float64
+	tracing := false
 	for _, o := range opts {
-		if o.SetAttackHint {
-			arena.SetAttackHint(a, o.AttackHint)
+		if o.AttackHint != nil {
+			hint = o.AttackHint
+			arena.SetAttackHint(a, *o.AttackHint)
 		}
+		tracing = tracing || o.Trace
 	}
-	var lastP []float64 // the attack head's probabilities at its latest decision
+	var raw []rawDecision // the decisions as played, for the trace
+	var lastP []float64   // the attack head's probabilities at its latest decision
 	if smp, ok := pol.Learner.(*learner.Sampler); ok {
 		smp.Probe = func(h int, _ [][]float64, pr []float64, _ int) {
 			if h == int(policy.HeadAttack) {
@@ -135,7 +145,10 @@ func Evaluate(p Puzzle, l arena.Lineup, seed int64, greedy bool, opts ...EvalOpt
 		}
 	}
 	pol.Trace = &policy.Trace{
-		Attack: func(cands []policy.Candidate, chosen int) {
+		Attack: func(cands []policy.Candidate, chosen, apick int) {
+			if tracing && len(lastP) == len(cands) {
+				raw = append(raw, rawDecision{pick: apick, cands: cands, p: append([]float64(nil), lastP...), chosen: chosen})
+			}
 			var dp *DecisionProbs
 			if len(lastP) == len(cands) {
 				dp = &DecisionProbs{Pick: pick, Options: len(cands)}
@@ -238,6 +251,9 @@ func Evaluate(p Puzzle, l arena.Lineup, seed int64, greedy bool, opts ...EvalOpt
 		}
 		r.Coverage = append(r.Coverage, st)
 	}
+	if tracing {
+		r.Trace = buildTrace(p, g, l, seed, greedy, hint, raw, pol)
+	}
 	if in.Objective.Type == "restraint" {
 		r.Solved = len(at) == 0
 		return r
@@ -311,9 +327,11 @@ func reaches(g *engine.Game, actor int, c policy.Candidate) (bool, []string) {
 
 // Report aggregates results by collection and family.
 type Report struct {
-	Checkpoint string              `json:"checkpoint"`
-	Greedy     bool                `json:"greedy"`
-	AttackHint float64             `json:"attack_hint,omitempty"` // factor on the attack head's hint input, when not 1
+	Checkpoint string `json:"checkpoint"`
+	Greedy     bool   `json:"greedy"`
+	// AttackHint is the factor on the attack head's hint input when one was
+	// given (0 included); absent when the hint input was left alone.
+	AttackHint *float64            `json:"attack_hint,omitempty"`
 	Groups     []Group             `json:"groups"`
 	Failures   map[string][]string `json:"failure_examples"`
 	Results    []Result            `json:"results"`
@@ -484,8 +502,8 @@ func Summarise(rs []Result) ([]Group, map[string][]string) {
 // on restraint puzzles on attacking the hopeless target.
 func (rep Report) Text() string {
 	s := fmt.Sprintf("policy %s (%s)", rep.Checkpoint, map[bool]string{true: "greedy", false: "sampled"}[rep.Greedy])
-	if rep.AttackHint != 0 {
-		s += fmt.Sprintf(", attack hint ×%g", rep.AttackHint)
+	if rep.AttackHint != nil {
+		s += fmt.Sprintf(", attack hint ×%g", *rep.AttackHint)
 	}
 	s += "\n"
 	s += fmt.Sprintf("%-11s %-19s %4s | %5s %5s %5s %5s %6s | %8s %7s | %5s %5s | %6s %6s | %6s %6s %6s %6s %6s\n", "collection", "family", "n",

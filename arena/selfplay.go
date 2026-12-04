@@ -446,11 +446,7 @@ func (sp *SelfPlay) play(kinds []int, cur, start, first nets, league []nets, mem
 			}
 			if p := TacticsOf(ag); p != nil {
 				if smp, ok := p.Learner.(*learner.Sampler); ok {
-					smp.Probe = func(h int, opts [][]float64, pr []float64, chosen int) {
-						if h == int(policy.HeadAttack) {
-							out.diag.Add(opts, pr, chosen)
-						}
-					}
+					watchAttacks(p, smp, &out.diag)
 					out.diagN++
 				}
 			}
@@ -744,4 +740,26 @@ func (sp *SelfPlay) Evaluate(ctx context.Context, cur, start, first nets, league
 	}
 	specMetrics(out, specs, hires)
 	return out
+}
+
+// watchAttacks tallies a learning seat's attack decisions into d: the
+// options as the policy built them (Trace) with the probabilities the
+// network played with (Probe). Changes no choice.
+func watchAttacks(p *policy.Policy, smp *learner.Sampler, d *policy.AttackDiag) {
+	var lastP []float64
+	smp.Probe = func(h int, _ [][]float64, pr []float64, _ int) {
+		if h == int(policy.HeadAttack) {
+			lastP = append(lastP[:0], pr...)
+		}
+	}
+	p.Trace = &policy.Trace{Attack: func(cands []policy.Candidate, chosen, pick int) {
+		if len(lastP) != len(cands) {
+			return
+		}
+		opts := make([][]float64, len(cands))
+		for i, c := range cands {
+			opts[i] = c.Features
+		}
+		d.Add(opts, lastP, chosen, pick)
+	}}
 }

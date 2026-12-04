@@ -346,7 +346,13 @@ for packages, launching nothing, and reserve probability by game phase).
 training; `-attack-diag-hint 0.5`, `-bench-attack-hint-a/-b 0.5` and
 `tidepuzzle evaluate -attack-hint 0.5` show the attack head its hint input
 scaled (1 = unchanged), to see how much the hint holds it back. See
-`docs/ATTACK-DIAGNOSIS.md`.
+`docs/ATTACK-DIAGNOSIS.md`. `-attack-diag` also writes a JSON report (all,
+first and later picks; `-attack-diag-out`). `tidepuzzle evaluate -trace
+FILE` records every attack decision with its options, features, network
+score parts and engine-checked labels, and `tidepuzzle analyse -trace FILE`
+tests whether the features can tell winning options from losing ones
+(collisions, contrasts, grouped-fold probes, holding), on the dev split
+only. See `docs/ATTACK-FEATURES.md`.
 
 Every agent's networks learn with PPO and a value baseline: every 32 games,
 each decision is credited with how its seat finished against the table (in

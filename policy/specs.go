@@ -560,7 +560,7 @@ func (b *Policy) place(o *engine.Orders, t *tactical, ids []int, avail map[int]i
 type Trace struct {
 	// Attack gets each attack decision's candidates (the last is "no
 	// attack") and the index chosen.
-	Attack func(cands []Candidate, chosen int)
+	Attack func(cands []Candidate, chosen, pick int) // pick: which attack decision of the check-in (0 = first)
 	// Escort gets each go-or-stay decision: the launch's source and
 	// destination, the specialist, the launch kind (0 attack on a player
 	// port, 1 on a dormant port, 2 reinforcement, 3 relocation) and whether

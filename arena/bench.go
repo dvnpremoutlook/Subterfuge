@@ -344,9 +344,10 @@ func HintHeads(names []string) (map[int]map[int]int, error) {
 
 // AttackDiagnosis plays games with every seat on lineup l, choosing as in
 // training (temperature 1) but learning nothing, and reports how the attack
-// heads spread their probability ("att_*", see policy.AttackDiag). hint,
-// when set, multiplies every seat's attack-head hint input. Read-only.
-func AttackDiagnosis(ctx context.Context, l Lineup, games int, seed int64, parallel int, cfg *engine.Config, hint *float64) map[string]float64 {
+// heads spread their probability ("att_*", see policy.AttackDiag), with
+// the raw tallies and the number of seat-games. hint, when set, multiplies
+// every seat's attack-head hint input. Read-only.
+func AttackDiagnosis(ctx context.Context, l Lineup, games int, seed int64, parallel int, cfg *engine.Config, hint *float64) (map[string]float64, policy.AttackDiag, float64) {
 	sp := &SelfPlay{Parallel: parallel, Cfg: cfg, atkHint: map[int]float64{}}
 	sp.defaults()
 	if hint != nil {
@@ -387,5 +388,5 @@ func AttackDiagnosis(ctx context.Context, l Lineup, games int, seed int64, paral
 	}
 	out := map[string]float64{"games": float64(games)}
 	d.Metrics(out, "att_", n)
-	return out
+	return out, d, n
 }
