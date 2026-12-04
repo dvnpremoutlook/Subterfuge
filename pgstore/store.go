@@ -273,6 +273,12 @@ type TrainParams struct {
 	LeagueEveryGames int     `json:"league_every_games,omitempty"`
 	LeagueFixed      []int   `json:"league_fixed,omitempty"`       // versions kept in the league for good (opponent diversity)
 	LeagueFixedShare float64 `json:"league_fixed_share,omitempty"` // share of league seats for them (0.5)
+	// ScenarioShare of training games start from a replay-verified
+	// mid-game position (an experiment's scenario pool, built from
+	// ScenarioFrom's networks with ScenarioSources source games); 0 = none
+	ScenarioShare   float64 `json:"scenario_share,omitempty"`
+	ScenarioFrom    int     `json:"scenario_from,omitempty"`
+	ScenarioSources int     `json:"scenario_sources,omitempty"`
 }
 
 // Job is a claimed job.

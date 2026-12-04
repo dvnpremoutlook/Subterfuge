@@ -86,6 +86,8 @@ func main() {
 	expGames := flag.Int("exp-games", 48000, "training games per experiment arm")
 	expSeeds := flag.Int("exp-seeds", 1, "independent training seeds per arm")
 	expAnchors := flag.String("exp-anchors", "", `comma-separated fixed opponents each arm's result is benchmarked against (versions or "fresh"), besides its start`)
+	expSources := flag.Int("exp-scenario-sources", 1000, "with -experiment scenario=…: source games for the scenario pool (up to 3 restart positions each)")
+	expOut := flag.String("exp-out", "", "with -experiment: also write the results, with provenance, to this JSON file")
 	rollbackTo := flag.Int("rollback-to", 0, "store every agent's networks as they were at this version (or the nearest kept one before it) as their latest versions and exit")
 	flag.Parse()
 
@@ -303,7 +305,7 @@ func main() {
 	nets.benchPairs, nets.benchAnchor = *benchPairs, *benchAnchor
 	nets.recordDir, nets.recordEvery = *recordDir, *recordEvery
 	if *experiment != "" {
-		if err := runExperiment(ctx, s, *name, nets, *experiment, *expFrom, *expGames, *expSeeds, *expAnchors); err != nil {
+		if err := runExperiment(ctx, s, *name, nets, *experiment, *expFrom, *expGames, *expSeeds, *expAnchors, *expSources, *expOut); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -400,6 +402,11 @@ type trainers struct {
 	recordDir     string
 	recordEvery   int
 	benchAnchor   int // also benchmark against this version (0 = none)
+	// experiments only: the scenario pool for scenario-start games, the
+	// run's play and learning counts, and a hook after every update
+	scenarios *arena.ScenarioPool
+	stats     *arena.TrainStats
+	progress  func(elapsed time.Duration)
 }
 
 // train runs a training job: fast self-play games, no LLM, nothing recorded
@@ -476,6 +483,24 @@ func train(ctx context.Context, s *pgstore.Store, j *pgstore.Job, nets trainers)
 		log.Printf("job %d: %s stays in the league", j.ID, label)
 	}
 	sp.FixedShare = t.LeagueFixedShare
+	if t.ScenarioShare > 0 {
+		if nets.scenarios == nil {
+			return fmt.Errorf("job %d: scenario starts need an experiment's scenario pool (tideworker -experiment scenario=…)", j.ID)
+		}
+		sp.Scenarios, sp.ScenarioShare = nets.scenarios, t.ScenarioShare
+		log.Printf("job %d: %.0f%% of games start from %d scenarios", j.ID, 100*t.ScenarioShare, len(nets.scenarios.Scenarios))
+	}
+	sp.Stats = nets.stats
+	if nets.progress != nil {
+		onUpdate := sp.OnUpdate
+		sp.OnUpdate = func(us []arena.Update, eval map[string]float64) error {
+			if err := onUpdate(us, eval); err != nil {
+				return err
+			}
+			nets.progress(time.Since(start))
+			return nil
+		}
+	}
 	if nets.recordDir != "" && nets.recordEvery > 0 { // sampled games for tidepuzzle
 		if err := os.MkdirAll(nets.recordDir, 0o755); err != nil {
 			return err
