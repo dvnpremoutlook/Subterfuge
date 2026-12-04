@@ -104,3 +104,89 @@ A second arm (also moving hold mass toward attacks when the probe sees a win) wo
 ## Notes
 - **`code_revision` reads "unknown".** `go run` doesn't stamp version-control info, so build with `go build` to get it.
 - **The test split stays untouched.** The validation split is reserved for checking any probe or model chosen here.
+
+## Probe-ranked attack benchmark (approved, diagnostic)
+The question: does a better ranking of attacks place higher in ordinary games? The puzzles show a gap in ranking on sampled positions. They don't show that the gap limits full-game strength.
+
+### Mode
+`arena.Benchmark` plays **greedy** (`setGreedy`), with no reputations, in paired games that swap seats on one map. That is unchanged. The intervention (`policy.AttackRanker`) is greedy-gated:
+1. The network picks as usual, with production candidates, scores and tie-breaking.
+2. If it holds, the hold stands. Hold is never replaced.
+3. If it attacks, the attack launched is the frozen probe's top attack. Ties keep the network's order.
+4. Escort, sizing and launch then run as in production.
+
+The same code is a rank permutation when sampling: the attack at the baseline's rank in the network's order becomes the attack at that rank in the probe's order. That keeps every probability's mass and uses the same random draw. It is tested, but not used by the benchmark.
+
+Different attacks change later states, so hold rates and attack counts over whole games are outcomes, not invariants.
+
+### The frozen probe
+`probes/attack-probe-v15105-natural-dev.json`, hash `072c1a78fe6a…`:
+- **Fit:** pairwise linear, on mechanics features (no hint or rank), on 184 mixed decisions from 29 lineages of the natural dev split, pipeline label.
+- **Settings:** seed 1, 300 Adam steps, L2 1e-3.
+- **Recorded:** standardisation, a split fingerprint, the source revision `84cf312`, the feature names and the tactics revision.
+- **Fail-closed checks:** it is refused if edited (hash), built on other features, or malformed. At runtime it reads only the candidate features the policy built: no hidden state, no oracle.
+- **Validation** (fit once on dev, scored once, not refit or tuned):
+
+| Validation collection | Frozen probe | Network | Difference |
+|---|---|---|---|
+| Natural | 0.788 | 0.528 | +0.260 [+0.127, +0.354] |
+| Enhanced | 0.723 | 0.554 | +0.169 [+0.060, +0.268] |
+| Extreme | 0.790 | 0.536 | +0.254 [+0.116, +0.355] |
+
+**Read before running:**
+- The largest weights are `trust` (+1.36), `travel_h/24` (−1.31), `pkg` (+1.30), `need/50` (+1.10) and `fear` (+0.95). The relationship features predict capture against idle opponents. In real games, attacking a player the agent trusts has diplomatic costs no puzzle label sees, so check side B's betrayals and pacts as well as its strength.
+- The travel-only arm (C) is the clean control for the deadline concern: puzzle horizons are tied to travel time.
+- Puzzles with different horizons from one position are grouped by lineage. The traces don't record the horizon, so there is no horizon-conditioned breakdown yet.
+
+### Protocol and commands
+- **Arms:**
+  - A: v15105 unchanged;
+  - B: the same networks with probe-ranked attacks;
+  - C (optional, after B): ranked by travel only;
+  - D (the hold gate): deferred.
+- **Primary outcome:** B's win share of decided games. **Key secondary:** B's place reward minus A's. Both have intervals clustered by map pair.
+- **Run size:** 5,000 pairs (10,000 games), seed 1, all reported.
+
+```bash
+go build -o /tmp/tideworker ./cmd/tideworker
+```
+```bash
+/tmp/tideworker -bench 15105:15105 -bench-pairs 20 -bench-attack-rank-b policy -bench-out bench-noop-check.json
+```
+```bash
+/tmp/tideworker -bench 15105:15105 -bench-pairs 20 -bench-attack-rank-b probe -bench-attack-probe probes/attack-probe-v15105-natural-dev.json -bench-out bench-probe-smoke.json
+```
+```bash
+/tmp/tideworker -bench 15105:15105 -bench-pairs 5000 -bench-attack-rank-b probe -bench-attack-probe probes/attack-probe-v15105-natural-dev.json -bench-out bench-probe-5000.json
+```
+```bash
+/tmp/tideworker -bench 15105:15105 -bench-pairs 5000 -bench-attack-rank-b travel -bench-out bench-travel-5000.json
+```
+
+What each run is for:
+- **The no-op check** must show exactly 50%, a zero place difference, `changed 0` and `top agree` equal to `eligible`.
+- **The smoke run** checks the instrumentation only: hold violations 0, missing probabilities 0, changes above 0. It isn't for judging strength.
+- **The two 5,000-pair runs** are the B and C arms.
+
+Each `-bench-out` file records:
+- the code revision (with `+dirty` if the tree changed) and both sides' network hashes;
+- the probe in full, the flags, the seed and the mode;
+- the time and games per second;
+- B's share and place difference with intervals;
+- side attack stats (attacks, reserve, package, specialists launched per seat-game);
+- betrayals, survival and ore;
+- the re-ranking counts: decisions, first picks, hold kept, eligible, changed (first and later), top agreement, rank displacement, conditional entropy and top probability, hold violations, invalid scores, and 40 same-state samples.
+
+### Decision rules (agreed before running)
+A +2 point win share is the practical reference.
+
+| Result | Next step |
+|---|---|
+| B up in wins and place, intervals positive | Propose (not start) a training change, after review |
+| Small positive, interval includes 50% | Report; a cost-benefit decision |
+| Tight interval near 50% | Deprioritise capture-ranking supervision; look at restraint or the critic |
+| Wide interval | Inconclusive |
+| B worse | Reject this ranking; inspect travel, defence, betrayals and timing |
+| Wins and place disagree | Report both; inspect before any change |
+
+No training, migration or reward change follows from any row.
