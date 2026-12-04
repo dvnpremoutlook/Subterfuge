@@ -82,3 +82,8 @@ func (g *Game) Clone(seed int64, bots []Bot) *Game {
 	}
 	return c
 }
+
+// Reseed replaces the game's own random stream (hire offers and anything
+// else the engine draws), so continuations of one position can differ.
+// Diagnostics only: ordinary games never call it.
+func (g *Game) Reseed(seed int64) { g.rng = rand.New(rand.NewSource(seed)) }
