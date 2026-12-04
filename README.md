@@ -420,6 +420,13 @@ networks are pinned, and the last arm's are left as the latest.
 `[1500, 4295]`) keep frozen lineups in the league for good; they get
 `league_fixed_share` (default half) of the past-opponent seats, recent
 snapshots the rest. `-experiment fixed=none,4295+1500` compares settings.
+**Scenario starts:** `-experiment scenario=0,0.1` makes about 10% of the
+treatment arm's training games start from replay-verified mid-game positions
+of the start networks' own self-play (every seat handed to its training
+networks at the restart; only decisions after it are learned from), and
+benchmarks the arms at equal games and equal wall time (`-exp-out` writes a
+JSON report). `bash scripts/scenario-exp.sh` runs the whole experiment; see
+`docs/SCENARIO-START.md`.
 **Cross-play:** `tideworker -crossplay 1500,4295,9000,latest` benchmarks every
 pair and prints a win-share table with each lineup's betrayals, survival and
 ore. **Diagnosis:** `-bench A:B -bench-persona-a loyal` gives side A a fixed

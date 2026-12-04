@@ -77,6 +77,15 @@ type SelfPlay struct {
 	// checks, the guard and benchmarks measure against it. Default: the
 	// networks as Run begins.
 	Start *Lineup
+	// Scenarios, with ScenarioShare > 0, makes about that share of training
+	// games scenario-start games (see scenario.go). Whether game i is one is
+	// a seeded draw of its own, so the seat kinds (the opponent schedule)
+	// of game i are the same with or without scenarios. A scenario whose
+	// restore fails is played as an ordinary game and counted.
+	Scenarios     *ScenarioPool
+	ScenarioShare float64
+	// Stats, when set, is filled in as the run goes (between updates).
+	Stats *TrainStats
 	Seed  int64
 	Cfg   *engine.Config // nil = default rules
 
@@ -427,6 +436,28 @@ type played struct {
 	// how many such seats played
 	diag  policy.AttackDiag
 	diagN float64
+	// scenario is a scenario-start game's restart hour (0: an ordinary
+	// game); restoreErr a scenario that couldn't be restored (the game was
+	// then played ordinarily)
+	scenario   float64
+	third      int
+	restoreErr error
+}
+
+// TrainStats is what a training run played and learned from, so runs with
+// different game mixes can be compared by experience as well as by games.
+type TrainStats struct {
+	Games          int     `json:"games"`
+	ScenarioGames  int     `json:"scenario_games"`
+	ScenarioFailed int     `json:"scenario_restore_failed"`
+	SimHours       float64 `json:"sim_hours"`         // game hours played by the training networks (after restarts)
+	PrefixHours    float64 `json:"prefix_hours"`      // game hours replayed before restarts (source networks, not learned from)
+	TacticsSteps   int     `json:"tactics_steps"`     // on-policy decisions recorded for PPO
+	DiplomacySteps int     `json:"diplomacy_steps"`   // the same, diplomacy networks
+	LearningSeats  int     `json:"learning_seats"`    // seat-games with recorded decisions
+	Updates        int     `json:"updates"`           // PPO updates (every agent learns at each)
+	ScenarioThird  [3]int  `json:"scenario_by_third"` // scenario games by third of their source game
+	FirstFailure   string  `json:"first_restore_failure,omitempty"`
 }
 
 func (sp *SelfPlay) play(kinds []int, cur, start, first nets, league []nets, mem diplomat.ProfileSource, seed int64,
@@ -519,6 +550,21 @@ func (sp *SelfPlay) Run(ctx context.Context, brains map[string]*Brains) error {
 								}
 							}
 						}
+						if sp.Scenarios != nil && sp.ScenarioShare > 0 {
+							srng := rand.New(rand.NewSource(seed ^ 0x5ce4a71))
+							if srng.Float64() < sp.ScenarioShare {
+								sc := sp.Scenarios.Scenarios[srng.Intn(len(sp.Scenarios.Scenarios))]
+								p, err := sp.playScenario(kinds, cur, lg, snap, seed, sc)
+								if err == nil {
+									p.third = sc.Third
+									results[i] = p
+									continue
+								}
+								results[i] = sp.play(kinds, cur, start, first, lg, snap, seed, false)
+								results[i].restoreErr = err
+								continue
+							}
+						}
 						rec := sp.RecordEvery > 0 && (scheduled+i)%sp.RecordEvery == 0
 						results[i] = sp.play(kinds, cur, start, first, lg, snap, seed, false, rec)
 					}
@@ -547,8 +593,36 @@ func (sp *SelfPlay) Run(ctx context.Context, brains map[string]*Brains) error {
 		for _, p := range results {
 			for agent, ag := range LearnGames(p.g, p.seats) {
 				games[agent] = append(games[agent], ag)
+				if st := sp.Stats; st != nil {
+					for _, s := range ag.Tactics.Seats {
+						st.TacticsSteps += len(s.Steps)
+					}
+					for _, s := range ag.Diplomacy.Seats {
+						st.DiplomacySteps += len(s.Steps)
+					}
+					st.LearningSeats++
+				}
 			}
-			mem.add(history.FromGame(p.g, Seats(p.g)))
+			if st := sp.Stats; st != nil {
+				st.Games++
+				st.SimHours += p.g.Result.Hours - p.scenario
+				st.PrefixHours += p.scenario
+				if p.scenario > 0 {
+					st.ScenarioGames++
+					st.ScenarioThird[p.third]++
+				}
+				if p.restoreErr != nil {
+					st.ScenarioFailed++
+					if st.FirstFailure == "" {
+						st.FirstFailure = p.restoreErr.Error()
+					}
+				}
+			}
+			// reputations come from ordinary games only: a scenario game's
+			// record includes its replayed prefix, played by the source networks
+			if p.scenario == 0 {
+				mem.add(history.FromGame(p.g, Seats(p.g)))
+			}
 			diag.Merge(p.diag)
 			diagN += p.diagN
 			if p.g.RecordOrders && sp.OnRecord != nil {
@@ -566,6 +640,9 @@ func (sp *SelfPlay) Run(ctx context.Context, brains map[string]*Brains) error {
 		mem.refresh()
 		ups := LearnAll(brains, games)
 		updates++
+		if sp.Stats != nil {
+			sp.Stats.Updates++
+		}
 		if updates%sp.LeagueEvery == 0 {
 			leagueMu.Lock()
 			league = append(league, snapshotAll(brains))
