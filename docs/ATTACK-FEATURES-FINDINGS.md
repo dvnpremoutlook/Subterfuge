@@ -190,3 +190,58 @@ A +2 point win share is the practical reference.
 | Wins and place disagree | Report both; inspect before any change |
 
 No training, migration or reward change follows from any row.
+
+## Benchmark results (v15105, 5,000 pairs each, seed 1)
+**The setup:**
+- built at `163b8da`, a clean tree;
+- both sides played networks hash `bbb6ba105fea0e8a`;
+- the probe hash is `072c1a78fe6a…`;
+- greedy, pairs swap seats, intervals are clustered by pair;
+- 5,000 of 5,000 pairs completed in each run.
+
+**Checks:**
+- **The no-op check** (policy order, 20 pairs) reproduced the baseline exactly: 50.0%, place difference 0, identical side stats, 0 of 6,448 changed, top agreement 100%.
+- **The smoke run** had no hold violations and no missing probabilities.
+
+| Arm (side B) | B win share | B − A place reward | Changed attacks (of eligible) | Hold violations |
+|---|---|---|---|---|
+| **B: probe ranking** | **30.7% [29.9, 31.6]** | **−0.252 [−0.258, −0.245]** | 72% | 0 |
+| C: travel only | 40.4% [39.5, 41.2] | −0.133 [−0.138, −0.127] | 57% | 0 |
+
+Behaviour per seat-game, side B against side A:
+
+| | Player attacks | Dormant attacks | Reserve attacks | Ore at end | Betrayals |
+|---|---|---|---|---|---|
+| Probe | 19.2 vs 12.7 | 19.3 vs 20.1 | 7.3 vs 2.6 | 105.9 vs 128.7 | 3.33 vs 3.04 |
+| Travel | 16.7 vs 12.2 | 19.0 vs 19.9 | 3.9 vs 2.3 | 117.1 vs 128.6 | 3.76 vs 2.84 |
+
+### Decision: "B is worse"
+Both rankings are clearly harmful. Both intervals sit far below 50%, and wins and place reward agree.
+
+What changes when attacks are re-ranked:
+- The network still decided when to attack, and held as often as before.
+- It launches against other players about 50% more often: +6.5 player attacks per seat-game for the probe.
+- Dormant attacks fall slightly.
+- Reserve attacks nearly triple.
+- It ends with less ore.
+- It breaks more pacts.
+
+The capture proxy favours short, winnable hits on other players. In full games those cost the reserve and invite retaliation, and they are worth less than the targets the network picks.
+
+### What this changes
+The earlier reading, that this was learning and not information, was correct only about *predicting a capture*. It doesn't follow that the attack head should rank by capture:
+- Its weak capture concordance (0.62) looks like it reflects other values: economy, defence, diplomacy and timing. No puzzle label sees them.
+- Overriding it with a capture ranker loses about 19 points of win share; travel alone loses about 10.
+
+**Next steps:**
+- **Reject** this intervention and any capture-ranking supervision: no auxiliary capture head, no distillation toward the probe.
+- **Don't train toward puzzle capture labels.** Puzzle scores shouldn't guide the attack head's ranking.
+- **Leave alone:**
+  - the hold diagnostic (arm D);
+  - restraint questions: the head's holding may also be value-driven, and the rank result is a warning against forcing more attacks;
+  - the critic and credit assignment.
+
+  These are separate questions, and nothing here supports changing them.
+- **A natural follow-up (no approval assumed):** the puzzle labels ignore what an attack costs. A value-aware label — the place outcome of forcing each option at a check-in, played out over whole games against active opponents — would show whether the head's ranking is near what value dictates. It is expensive, and should be considered only if the attack head remains the suspect.
+
+These results come from one checkpoint (v15105) against itself, greedy play, and a frozen probe that wasn't tuned on the benchmark.
