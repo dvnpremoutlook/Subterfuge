@@ -2,6 +2,7 @@ package puzzle
 
 import (
 	"fmt"
+	"reflect"
 	"testing"
 
 	"tidebound/arena"
@@ -114,6 +115,17 @@ func TestRecordMineEvaluate(t *testing.T) {
 		r := Evaluate(p, arena.FreshLineup(), 1, true)
 		if r.Error != "" || len(r.Coverage) != len(p.Input.Objective.Targets) {
 			t.Fatalf("%s: %+v", p.ID, r)
+		}
+		if d := r.Probs; d != nil {
+			sum := d.Target + d.Noop
+			if d.Good > d.Target+1e-12 || d.Hint > 1+1e-12 || d.Reserve+d.Noop > 1+1e-9 || sum > 1+1e-9 || d.Options < 2 {
+				t.Fatalf("%s: probabilities %+v", p.ID, d)
+			}
+		}
+		// factor 1 plays exactly as without it
+		same := Evaluate(p, arena.FreshLineup(), 1, true, EvalOptions{AttackHint: 1, SetAttackHint: true})
+		if !reflect.DeepEqual(same, r) {
+			t.Fatalf("%s: attack hint ×1 changed the result", p.ID)
 		}
 	}
 }

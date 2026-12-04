@@ -8,6 +8,7 @@ import (
 	"tidebound/arena"
 	"tidebound/diplomat"
 	"tidebound/engine"
+	"tidebound/learner"
 	"tidebound/policy"
 )
 
@@ -37,6 +38,7 @@ type Offered struct {
 	Crew    int      `json:"crew"`
 	Kinds   []string `json:"kinds,omitempty"` // a planned package
 	Chosen  bool     `json:"chosen"`
+	P       float64  `json:"p"`       // the network's probability for it (temperature 1, whatever was played)
 	Reaches bool     `json:"reaches"` // some legal completion of it (its package, or crew with specialists the escort may add) captures in the static fight
 	Via     []string `json:"via,omitempty"`
 }
@@ -65,12 +67,36 @@ type Result struct {
 	ExtraCrew  int      `json:"extra_crew"`          // solved captures: crew sent beyond the least crew with no more specialists
 	ExtraSpecs int      `json:"extra_specs"`         // specialists sent beyond the fewest needed
 	Escort     []string `json:"escort,omitempty"`    // go-or-stay decisions at the sources ("kind: went/stayed")
-	Error      string   `json:"error,omitempty"`
+	// Probs: how the attack head spread its probability (temperature 1) at
+	// the first decision offering a target (else the first decision); nil
+	// if it made no attack decision.
+	Probs *DecisionProbs `json:"probs,omitempty"`
+	Error string         `json:"error,omitempty"`
+}
+
+// DecisionProbs is one attack decision's probability mass by option kind.
+type DecisionProbs struct {
+	Pick    int     `json:"pick"`
+	Options int     `json:"options"`  // "launch nothing" included
+	Target  float64 `json:"p_target"` // options at the objective's targets
+	Good    float64 `json:"p_good"`   // of which reach a capture (static fight)
+	Hint    float64 `json:"p_hint"`   // the hint's option
+	Reserve float64 `json:"p_reserve"`
+	Package float64 `json:"p_package"`
+	Noop    float64 `json:"p_noop"`
+}
+
+// EvalOptions change how the policy plays a puzzle, for diagnosis.
+type EvalOptions struct {
+	// AttackHint multiplies the attack head's hint input (1 or 0 = unchanged
+	// unless Set; see arena.SetAttackHint).
+	AttackHint    float64
+	SetAttackHint bool
 }
 
 // Evaluate plays the policy (lineup l, greedy or sampled) on a certified
 // puzzle at its decision boundary and classifies the outcome.
-func Evaluate(p Puzzle, l arena.Lineup, seed int64, greedy bool) Result {
+func Evaluate(p Puzzle, l arena.Lineup, seed int64, greedy bool, opts ...EvalOptions) Result {
 	r := Result{ID: p.ID, Collection: p.Collection, Family: p.Family, Type: p.Input.Objective.Type, Split: p.Split}
 	if p.Answer == nil {
 		r.Error = "not certified"
@@ -89,23 +115,72 @@ func Evaluate(p Puzzle, l arena.Lineup, seed int64, greedy bool) Result {
 		targets[t] = i
 	}
 	pick := 0
+	probsAtTarget := false
 	pol := arena.TacticsOf(a)
 	if pol == nil {
 		r.Error = "agent has no tactics policy"
 		return r
 	}
+	for _, o := range opts {
+		if o.SetAttackHint {
+			arena.SetAttackHint(a, o.AttackHint)
+		}
+	}
+	var lastP []float64 // the attack head's probabilities at its latest decision
+	if smp, ok := pol.Learner.(*learner.Sampler); ok {
+		smp.Probe = func(h int, _ [][]float64, pr []float64, _ int) {
+			if h == int(policy.HeadAttack) {
+				lastP = append(lastP[:0], pr...)
+			}
+		}
+	}
 	pol.Trace = &policy.Trace{
 		Attack: func(cands []policy.Candidate, chosen int) {
+			var dp *DecisionProbs
+			if len(lastP) == len(cands) {
+				dp = &DecisionProbs{Pick: pick, Options: len(cands)}
+				for i, c := range cands {
+					f := c.Features
+					switch {
+					case c.Port < 0:
+						dp.Noop += lastP[i]
+					case len(f) > policy.FeatReserve && f[policy.FeatReserve] > 0:
+						dp.Reserve += lastP[i]
+					}
+					if len(f) > policy.FeatPackage && f[policy.FeatPackage] > 0 && c.Port >= 0 {
+						dp.Package += lastP[i]
+					}
+					if f[policy.FeatHint] > 0 && c.Port >= 0 {
+						dp.Hint += lastP[i]
+					}
+				}
+			}
+			atTarget := false
 			for i, c := range cands {
 				if _, ok := targets[c.Port]; !ok {
 					continue
 				}
+				atTarget = true
 				o := Offered{Pick: pick, Target: c.Port, Src: c.Src, Crew: c.Need, Chosen: i == chosen}
+				if dp != nil {
+					o.P = lastP[i]
+				}
 				for _, id := range c.Specs {
 					o.Kinds = append(o.Kinds, kindOf(g, id))
 				}
 				o.Reaches, o.Via = reaches(g, in.Actor, c)
 				r.Offered = append(r.Offered, o)
+				if dp != nil {
+					dp.Target += o.P
+					if o.Reaches {
+						dp.Good += o.P
+					}
+				}
+			}
+			// keep the first decision, replaced once by the first offering a target
+			if dp != nil && (r.Probs == nil || atTarget && !probsAtTarget) {
+				r.Probs = dp
+				probsAtTarget = atTarget
 			}
 			pick++
 		},
@@ -238,6 +313,7 @@ func reaches(g *engine.Game, actor int, c policy.Candidate) (bool, []string) {
 type Report struct {
 	Checkpoint string              `json:"checkpoint"`
 	Greedy     bool                `json:"greedy"`
+	AttackHint float64             `json:"attack_hint,omitempty"` // factor on the attack head's hint input, when not 1
 	Groups     []Group             `json:"groups"`
 	Failures   map[string][]string `json:"failure_examples"`
 	Results    []Result            `json:"results"`
@@ -245,20 +321,31 @@ type Report struct {
 
 // Group is one collection × family (or a total).
 type Group struct {
-	Collection  string  `json:"collection"`
-	Family      string  `json:"family"`
-	N           int     `json:"n"`
-	Capture     int     `json:"capture_puzzles"`
-	Feasible    int     `json:"oracle_feasible"`
-	Reachable   int     `json:"coverage_reachable"`
-	OfferedNo   int     `json:"coverage_offered_no_capture"`
-	NotOffered  int     `json:"coverage_not_offered"`
-	Solved      int     `json:"solved"`           // feasible capture puzzles solved
-	SolvedReach int     `json:"solved_reachable"` // of the reachable ones
-	Restraint   int     `json:"restraint_puzzles"`
-	RestraintOK int     `json:"restraint_correct"`
-	Launched    int     `json:"launched_at_targets"`
-	ExecutedOK  int     `json:"launches_that_captured"`
+	Collection  string `json:"collection"`
+	Family      string `json:"family"`
+	N           int    `json:"n"`
+	Capture     int    `json:"capture_puzzles"`
+	Feasible    int    `json:"oracle_feasible"`
+	Reachable   int    `json:"coverage_reachable"`
+	OfferedNo   int    `json:"coverage_offered_no_capture"`
+	NotOffered  int    `json:"coverage_not_offered"`
+	Solved      int    `json:"solved"`           // feasible capture puzzles solved
+	SolvedReach int    `json:"solved_reachable"` // of the reachable ones
+	Restraint   int    `json:"restraint_puzzles"`
+	RestraintOK int    `json:"restraint_correct"`
+	Launched    int    `json:"launched_at_targets"`
+	ExecutedOK  int    `json:"launches_that_captured"`
+	// Mean probabilities at the decision in Result.Probs: on feasible
+	// capture puzzles, on options that capture (static fight), on options
+	// at the targets, on the hint's option and on reserve attacks; on
+	// restraint puzzles, on attacking the hopeless target.
+	Decided     int     `json:"decided"` // feasible capture puzzles with an attack decision
+	PGood       float64 `json:"mean_p_good"`
+	PTarget     float64 `json:"mean_p_target"`
+	PHint       float64 `json:"mean_p_hint"`
+	PReserve    float64 `json:"mean_p_reserve"`
+	RestDecided int     `json:"restraint_decided"`
+	PBad        float64 `json:"mean_p_hopeless"`
 	ExtraCrew   float64 `json:"mean_extra_crew"`
 	ExtraSpecs  float64 `json:"mean_extra_specs"`
 	Errors      int     `json:"errors"`
@@ -293,6 +380,10 @@ func Summarise(rs []Result) ([]Group, map[string][]string) {
 				if r.Solved {
 					g.RestraintOK++
 				}
+				if r.Probs != nil {
+					g.RestDecided++
+					g.PBad += r.Probs.Target
+				}
 				continue
 			}
 			g.Capture++
@@ -306,6 +397,13 @@ func Summarise(rs []Result) ([]Group, map[string][]string) {
 				continue
 			}
 			g.Feasible++
+			if r.Probs != nil {
+				g.Decided++
+				g.PGood += r.Probs.Good
+				g.PTarget += r.Probs.Target
+				g.PHint += r.Probs.Hint
+				g.PReserve += r.Probs.Reserve
+			}
 			cov := "reachable"
 			for _, c := range r.Coverage {
 				if c != "reachable" {
@@ -355,6 +453,15 @@ func Summarise(rs []Result) ([]Group, map[string][]string) {
 		g.ExtraSpecs /= float64(n)
 	}
 	for _, g := range byKey {
+		if g.Decided > 0 {
+			d := float64(g.Decided)
+			g.PGood, g.PTarget, g.PHint, g.PReserve = g.PGood/d, g.PTarget/d, g.PHint/d, g.PReserve/d
+		}
+		if g.RestDecided > 0 {
+			g.PBad /= float64(g.RestDecided)
+		}
+	}
+	for _, g := range byKey {
 		out = append(out, *g)
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -366,17 +473,40 @@ func Summarise(rs []Result) ([]Group, map[string][]string) {
 	return out, fails
 }
 
-// Text renders a report's groups as a table.
+// Text renders a report's groups as a table. Denominators: "feas" are the
+// capture puzzles some plan wins in the engine; "solved" counts those the
+// policy captured, however (including targets it was never offered, taken
+// by ships already under way or a later pick); "solv|rch" counts solves
+// among puzzles where a winning option was offered ("reach", judged by the
+// static fight). The p_* columns are mean probabilities (temperature 1) at
+// the first attack decision offering a target: on options that win, on
+// any option at the target, on the hint's option, on reserve attacks, and
+// on restraint puzzles on attacking the hopeless target.
 func (rep Report) Text() string {
-	s := fmt.Sprintf("policy %s (%s)\n", rep.Checkpoint, map[bool]string{true: "greedy", false: "sampled"}[rep.Greedy])
-	s += fmt.Sprintf("%-11s %-19s %4s | %5s %5s %5s %5s %5s | %6s %7s | %5s %5s | %6s %6s\n", "collection", "family", "n",
-		"feas", "reach", "offNo", "notOf", "solvd", "s|rch", "restr", "launch", "captd", "+crew", "+spec")
-	for _, g := range rep.Groups {
-		s += fmt.Sprintf("%-11s %-19s %4d | %5d %5d %5d %5d %5d | %6s %7s | %5d %5d | %6.1f %6.1f\n", g.Collection, g.Family, g.N,
-			g.Feasible, g.Reachable, g.OfferedNo, g.NotOffered, g.Solved, frac(g.SolvedReach, g.Reachable),
-			frac(g.RestraintOK, g.Restraint), g.Launched, g.ExecutedOK, g.ExtraCrew, g.ExtraSpecs)
+	s := fmt.Sprintf("policy %s (%s)", rep.Checkpoint, map[bool]string{true: "greedy", false: "sampled"}[rep.Greedy])
+	if rep.AttackHint != 0 {
+		s += fmt.Sprintf(", attack hint ×%g", rep.AttackHint)
 	}
+	s += "\n"
+	s += fmt.Sprintf("%-11s %-19s %4s | %5s %5s %5s %5s %6s | %8s %7s | %5s %5s | %6s %6s | %6s %6s %6s %6s %6s\n", "collection", "family", "n",
+		"feas", "reach", "offNo", "notOf", "solved", "solv|rch", "restr", "launch", "captd", "+crew", "+spec",
+		"p_good", "p_targ", "p_hint", "p_res", "p_hope")
+	for _, g := range rep.Groups {
+		s += fmt.Sprintf("%-11s %-19s %4d | %5d %5d %5d %5d %6d | %8s %7s | %5d %5d | %6.1f %6.1f | %6s %6s %6s %6s %6s\n", g.Collection, g.Family, g.N,
+			g.Feasible, g.Reachable, g.OfferedNo, g.NotOffered, g.Solved, frac(g.SolvedReach, g.Reachable),
+			frac(g.RestraintOK, g.Restraint), g.Launched, g.ExecutedOK, g.ExtraCrew, g.ExtraSpecs,
+			pct(g.PGood, g.Decided), pct(g.PTarget, g.Decided), pct(g.PHint, g.Decided), pct(g.PReserve, g.Decided), pct(g.PBad, g.RestDecided))
+	}
+	s += "feas: capture puzzles some plan wins in the engine; solved: of feas, captured by any means; " +
+		"solv|rch: solved where a winning option was offered; p_*: mean probability at the first decision offering a target\n"
 	return s
+}
+
+func pct(p float64, n int) string {
+	if n == 0 {
+		return "–"
+	}
+	return fmt.Sprintf("%.3f", p)
 }
 
 func frac(a, b int) string {

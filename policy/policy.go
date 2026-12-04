@@ -95,6 +95,15 @@ const (
 	fDefHidden
 )
 
+// Attack feature indices other packages read (diagnostics, evaluation).
+const (
+	FeatHint    = 11       // "heuristic": the hand-written choice
+	FeatHour    = 18       // "hour/max_h"
+	FeatNoop    = 19       // "noop": launch nothing
+	FeatPackage = fPkg     // "pkg"
+	FeatReserve = fReserve // "reserve/8"
+)
+
 // FeatureNames documents Candidate.Features, in order. Relation features
 // (partner..betray) describe the target port's owner (0 for dormant ports).
 var FeatureNames = []string{"bias", "need/50", "travel_h/24", "dormant", "rig", "reactor", "owner_is_leader",

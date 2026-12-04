@@ -23,6 +23,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/pprof"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -69,6 +70,11 @@ func main() {
 	hintsB := flag.String("bench-hints-b", "", "with -bench: the same for side B")
 	noResA := flag.Bool("bench-no-reserve-a", false, "with -bench: side A never offers attacks that commit the reserve (as before tactics revision 4)")
 	noResB := flag.Bool("bench-no-reserve-b", false, "with -bench: the same for side B")
+	atkHintA := flag.Float64("bench-attack-hint-a", 1, "with -bench: side A's attack head sees its hint input multiplied by this (1 = unchanged, 0 = unseen), for diagnosis")
+	atkHintB := flag.Float64("bench-attack-hint-b", 1, "with -bench: the same for side B")
+	attackDiag := flag.Int("attack-diag", 0, "play this many games with -attack-diag-of's networks at training temperature, learning nothing, print how the attack heads spread their probability (att_* metrics), then exit")
+	attackDiagOf := flag.String("attack-diag-of", "latest", `with -attack-diag: the networks ("latest", "fresh" or a version)`)
+	attackDiagHint := flag.Float64("attack-diag-hint", 1, "with -attack-diag: the attack heads see their hint input multiplied by this (1 = unchanged)")
 	experiment := flag.String("experiment", "", `run a controlled training experiment and exit, e.g. "batch=32,96": one training run per value (and seed) from the same networks, benchmarked against anchors and each other`)
 	expFrom := flag.String("exp-from", "latest", "networks every arm of the experiment starts from (latest or a version; pinned)")
 	expGames := flag.Int("exp-games", 48000, "training games per experiment arm")
@@ -90,10 +96,39 @@ func main() {
 		}
 		return
 	}
+	if *attackDiag > 0 {
+		l, label, err := loadLineup(ctx, s, *attackDiagOf)
+		if err != nil {
+			log.Fatal(err)
+		}
+		var hint *float64
+		if *attackDiagHint != 1 {
+			hint = attackDiagHint
+			label += fmt.Sprintf(" [attack hint ×%g]", *attackDiagHint)
+		}
+		t0 := time.Now()
+		m := arena.AttackDiagnosis(ctx, l, *attackDiag, 1, runtime.NumCPU(), engine.DefaultConfig(), hint)
+		log.Printf("attack decisions of %s, %d games at training temperature, in %v:", label, *attackDiag, time.Since(t0).Round(time.Second))
+		keys := make([]string, 0, len(m))
+		for k := range m {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			fmt.Printf("  %-20s %.4f\n", k, m[k])
+		}
+		return
+	}
 	if *bench != "" {
 		var opt arena.BenchOptions
 		opt.PersonaA, opt.PersonaB = *personaA, *personaB
 		opt.NoReserveA, opt.NoReserveB = *noResA, *noResB
+		if *atkHintA != 1 {
+			opt.AttackHintA = atkHintA
+		}
+		if *atkHintB != 1 {
+			opt.AttackHintB = atkHintB
+		}
 		for _, h := range []struct {
 			list string
 			dst  *map[int]map[int]int
@@ -671,6 +706,12 @@ func benchCmd(ctx context.Context, s *pgstore.Store, spec string, pairs int, opt
 	}
 	if opt.NoReserveA {
 		la += " [no reserve attacks]"
+	}
+	if opt.AttackHintA != nil {
+		la += fmt.Sprintf(" [attack hint ×%g]", *opt.AttackHintA)
+	}
+	if opt.AttackHintB != nil {
+		lb += fmt.Sprintf(" [attack hint ×%g]", *opt.AttackHintB)
 	}
 	if opt.NoReserveB {
 		lb += " [no reserve attacks]"

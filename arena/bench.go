@@ -82,6 +82,27 @@ type BenchOptions struct {
 	// (as before tactics revision 4), to measure what reserve attacks are
 	// worth with the same networks.
 	NoReserveA, NoReserveB bool
+	// AttackHintA/B, when set, multiply that side's attack-head hint input
+	// (the "heuristic" feature) by this factor before its networks score
+	// the options (1 = unchanged, 0 = the hint unseen), for diagnosis.
+	AttackHintA, AttackHintB *float64
+}
+
+// SetAttackHint makes an agent seat's attack head see its hint input
+// multiplied by f (1 leaves it exactly as it was).
+func SetAttackHint(a *diplomat.Agent, f float64) {
+	if p, ok := a.Tactics.(*policy.Policy); ok {
+		if s, ok := p.Learner.(*learner.Sampler); ok {
+			if f == 1 {
+				delete(s.Scale, int(policy.HeadAttack))
+				return
+			}
+			if s.Scale == nil {
+				s.Scale = map[int]learner.FeatureScale{}
+			}
+			s.Scale[int(policy.HeadAttack)] = learner.FeatureScale{Feature: policy.FeatHint, By: f}
+		}
+	}
 }
 
 // Benchmark plays pairs of games between lineups a and b: in each pair both
@@ -89,7 +110,7 @@ type BenchOptions struct {
 // the map and seat cancels out. Both play their best choices (greedy), with
 // no reputations, so the comparison stays fixed however training goes.
 func Benchmark(ctx context.Context, a, b Lineup, pairs int, seed int64, parallel int, cfg *engine.Config, opts ...BenchOptions) BenchResult {
-	sp := &SelfPlay{Parallel: parallel, Cfg: cfg, persona: map[int]string{}, hints: map[int]map[int]map[int]int{}, noRes: map[int]bool{}}
+	sp := &SelfPlay{Parallel: parallel, Cfg: cfg, persona: map[int]string{}, hints: map[int]map[int]map[int]int{}, noRes: map[int]bool{}, atkHint: map[int]float64{}}
 	sp.defaults()
 	for _, o := range opts {
 		if o.PersonaA != "" {
@@ -103,6 +124,12 @@ func Benchmark(ctx context.Context, a, b Lineup, pairs int, seed int64, parallel
 		}
 		if o.HintsB != nil {
 			sp.hints[seatStart] = o.HintsB
+		}
+		if o.AttackHintA != nil {
+			sp.atkHint[seatCurrent] = *o.AttackHintA
+		}
+		if o.AttackHintB != nil {
+			sp.atkHint[seatStart] = *o.AttackHintB
 		}
 		sp.noRes[seatCurrent] = sp.noRes[seatCurrent] || o.NoReserveA
 		sp.noRes[seatStart] = sp.noRes[seatStart] || o.NoReserveB
@@ -313,4 +340,52 @@ func HintHeads(names []string) (map[int]map[int]int, error) {
 		}
 	}
 	return out, nil
+}
+
+// AttackDiagnosis plays games with every seat on lineup l, choosing as in
+// training (temperature 1) but learning nothing, and reports how the attack
+// heads spread their probability ("att_*", see policy.AttackDiag). hint,
+// when set, multiplies every seat's attack-head hint input. Read-only.
+func AttackDiagnosis(ctx context.Context, l Lineup, games int, seed int64, parallel int, cfg *engine.Config, hint *float64) map[string]float64 {
+	sp := &SelfPlay{Parallel: parallel, Cfg: cfg, atkHint: map[int]float64{}}
+	sp.defaults()
+	if hint != nil {
+		sp.atkHint[seatCurrent] = *hint
+	}
+	kinds := make([]int, Agents) // every seat current
+	res := make([]played, games)
+	var wg sync.WaitGroup
+	jobs := make(chan int)
+	for w := 0; w < max(1, parallel); w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range jobs {
+				res[i] = sp.play(kinds, l.n, l.n, l.n, nil, profiles{}, seed*1_000_003+int64(i), false)
+				for _, s := range res[i].seats { // keep memory flat: steps aren't needed
+					if a, ok := s.(*diplomat.Agent); ok {
+						if p := TacticsOf(a); p != nil {
+							if smp, ok := p.Learner.(*learner.Sampler); ok {
+								smp.Steps = nil
+							}
+						}
+					}
+				}
+			}
+		}()
+	}
+	for i := 0; i < games && ctx.Err() == nil; i++ {
+		jobs <- i
+	}
+	close(jobs)
+	wg.Wait()
+	var d policy.AttackDiag
+	n := 0.0
+	for _, p := range res {
+		d.Merge(p.diag)
+		n += p.diagN
+	}
+	out := map[string]float64{"games": float64(games)}
+	d.Metrics(out, "att_", n)
+	return out
 }
