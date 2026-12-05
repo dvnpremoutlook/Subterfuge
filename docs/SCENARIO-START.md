@@ -97,3 +97,5 @@ The script:
 **Restore fidelity.** If scenario starts can't be restored faithfully, the next experiment is the controlled critic-training one. The critics already read an observation-only state summary (tactics revision 3; see README), so that experiment would need a materially different baseline to be distinct.
 
 **Neutral or worse.** Stop the treatment. Don't open a new chain of tactical diagnostics.
+
+Results for v15105: `docs/SCENARIO-START-FINDINGS.md` (stopped: below the screen).

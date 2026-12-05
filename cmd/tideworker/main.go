@@ -483,6 +483,7 @@ func train(ctx context.Context, s *pgstore.Store, j *pgstore.Job, nets trainers)
 		log.Printf("job %d: %s stays in the league", j.ID, label)
 	}
 	sp.FixedShare = t.LeagueFixedShare
+	sp.PairedFixed = t.PairedFixed
 	if t.ScenarioShare > 0 {
 		if nets.scenarios == nil {
 			return fmt.Errorf("job %d: scenario starts need an experiment's scenario pool (tideworker -experiment scenario=…)", j.ID)

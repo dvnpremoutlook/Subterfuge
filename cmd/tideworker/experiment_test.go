@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -41,5 +42,15 @@ func TestArmAt(t *testing.T) {
 	}
 	if s, _ := a.at(3 * time.Hour); s.games != 200 {
 		t.Fatal(s.games)
+	}
+}
+
+// Equal-weight means combine the benchmarks' intervals as independent.
+func TestMeanCI(t *testing.T) {
+	m, lo, hi := meanCI([]float64{0.5, 0.6}, []float64{0.45, 0.55}, []float64{0.55, 0.65})
+	// each SE = 0.05/1.96; mean SE = sqrt(2)·SE/2
+	want := 1.96 * (math.Sqrt(2) * 0.05 / 1.96) / 2
+	if math.Abs(m-0.55) > 1e-12 || math.Abs(hi-m-want) > 1e-12 || math.Abs(m-lo-want) > 1e-12 {
+		t.Fatal(m, lo, hi)
 	}
 }

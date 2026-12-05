@@ -279,6 +279,9 @@ type TrainParams struct {
 	ScenarioShare   float64 `json:"scenario_share,omitempty"`
 	ScenarioFrom    int     `json:"scenario_from,omitempty"`
 	ScenarioSources int     `json:"scenario_sources,omitempty"`
+	// PairedFixed (experiments): fixed lineups replace only recent
+	// snapshots, drawn apart from the current/past draw
+	PairedFixed bool `json:"paired_fixed,omitempty"`
 }
 
 // Job is a claimed job.
