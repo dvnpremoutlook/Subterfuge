@@ -15,6 +15,7 @@ import (
 
 	"tidebound/arena"
 	"tidebound/engine"
+	"tidebound/learner"
 	"tidebound/pgstore"
 )
 
@@ -25,6 +26,8 @@ type arm struct {
 	batch    int
 	fixed    []int   // frozen league opponents
 	scenario float64 // share of scenario-start games
+	lrMult   float64 // learning-rate multiplier (0: unchanged)
+	cfg      map[string]learner.Config
 	seed     int
 	end      arena.Lineup
 	endV     int
@@ -126,6 +129,8 @@ type expArm struct {
 	HeldOut   *expAgg                      `json:"held_out_aggregate,omitempty"`
 	Start     string                       `json:"start_weights"` // checked equal to the experiment start's
 	Fixed     []int                        `json:"fixed_versions,omitempty"`
+	LRMult    float64                      `json:"lr_multiplier,omitempty"`
+	Learner   map[string]learner.Config    `json:"learner"` // effective settings per model family
 }
 
 type expH2H struct {
@@ -200,14 +205,15 @@ func screen(basis, t, c string, r arena.BenchResult, tIsA bool) expScreen {
 func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets trainers, spec, from string, games, seeds int,
 	anchorList string, sources int, outPath string) error {
 	key, vals, ok := strings.Cut(spec, "=")
-	if !ok || (key != "batch" && key != "fixed" && key != "scenario") {
-		return fmt.Errorf("-experiment %q: want batch=32,96, fixed=none,4295+1500 or scenario=0,0.1", spec)
+	if !ok || (key != "batch" && key != "fixed" && key != "scenario" && key != "lr_multiplier") {
+		return fmt.Errorf("-experiment %q: want batch=32,96, fixed=none,4295+1500, scenario=0,0.1 or lr_multiplier=1,2", spec)
 	}
 	type setting struct {
 		name     string
 		batch    int
 		fixed    []int
 		scenario float64
+		lrMult   float64
 	}
 	var settings []setting
 	for _, v := range strings.Split(vals, ",") {
@@ -219,6 +225,13 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 				return fmt.Errorf("-experiment: bad batch %q", v)
 			}
 			settings = append(settings, setting{name: "batch " + v, batch: b})
+			continue
+		case "lr_multiplier":
+			f, err := strconv.ParseFloat(v, 64)
+			if err != nil || !(f > 0) || math.IsInf(f, 0) || f > 100 {
+				return fmt.Errorf("-experiment: bad learning-rate multiplier %q (want a finite value > 0)", v)
+			}
+			settings = append(settings, setting{name: "lr ×" + v, lrMult: f})
 			continue
 		case "scenario":
 			f, err := strconv.ParseFloat(v, 64)
@@ -305,17 +318,29 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 			len(pool.Scenarios), pool.Sources, startLabel, time.Since(t0).Round(time.Second), pool.Realised, pool.Quota,
 			pool.NoCandidate, pool.Rejected, pool.Mix)
 	}
+	baseLR := map[*learner.Trainer]float64{}
+	for _, b := range nets.agents {
+		baseLR[b.Tactics], baseLR[b.Diplomacy] = b.Tactics.Cfg.LR, b.Diplomacy.Cfg.LR
+	}
 	var arms []*arm
 	for k := 1; k <= seeds; k++ {
 		for _, st := range settings {
 			a := &arm{label: fmt.Sprintf("%s, seed %d", st.name, k), setting: st.name, batch: st.batch, fixed: st.fixed,
-				scenario: st.scenario, seed: k, games: games, vs: map[string]arena.BenchResult{}, stats: &arena.TrainStats{}}
+				scenario: st.scenario, lrMult: st.lrMult, seed: k, games: games, vs: map[string]arena.BenchResult{}, stats: &arena.TrainStats{}}
 			arms = append(arms, a)
 			start.Into(nets.agents)
 			if got, want := arena.LineupFrom(nets.agents).WeightsHash(), start.WeightsHash(); got != want {
 				return fmt.Errorf("arm %s: starts from networks %s, not the experiment start %s", a.label, got, want)
 			}
 			a.startW = start.WeightsHash()
+			// learning rate: every trainer (each agent's tactics and diplomacy:
+			// one Adam step size for its policy and value heads) at base × the
+			// arm's multiplier, back to base after the arm
+			a.cfg, err = scaleLR(nets.agents, baseLR, a.lrMult)
+			if err != nil {
+				return err
+			}
+			log.Printf("experiment arm %s: learner settings %+v", a.label, a.cfg)
 			// fixed lineups replace only recent snapshots, drawn apart, so both
 			// arms put current networks in the same seats (arena.SelfPlay.PairedFixed)
 			tp := &pgstore.TrainParams{Batch: a.batch, LeagueFixed: a.fixed, PairedFixed: key == "fixed"}
@@ -344,6 +369,9 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 				}
 			}
 			err = train(ctx, s, &pgstore.Job{ID: id, Label: "experiment: " + a.label, Params: p}, run)
+			if _, rerr := scaleLR(nets.agents, baseLR, 1); rerr != nil {
+				return rerr
+			}
 			_ = s.FinishJob(context.Background(), id, err)
 			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 				return ctx.Err()
@@ -425,8 +453,8 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 		}
 		return out
 	}
-	isControl := func(a *arm) bool { return a.scenario == 0 && len(a.fixed) == 0 }
-	if key == "scenario" || key == "fixed" {
+	isControl := func(a *arm) bool { return a.scenario == 0 && len(a.fixed) == 0 && (a.lrMult == 0 || a.lrMult == 1) }
+	if key == "scenario" || key == "fixed" || key == "lr_multiplier" {
 		armOf := map[string]*arm{}
 		for _, a := range arms {
 			armOf[a.label] = a
@@ -454,7 +482,7 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 	fmt.Fprintf(&sb, "\nexperiment results (%d games per arm; shares are of games won, with 95%% intervals over pairs of games)\n", games)
 	for _, a := range arms {
 		ea := expArm{Label: a.label, Setting: a.setting, Seed: a.seed, Job: a.jobID, EndV: a.endV, Hours: a.hours, Stats: a.stats,
-			VsAnchors: a.vs, Start: a.startW, Fixed: a.fixed}
+			VsAnchors: a.vs, Start: a.startW, Fixed: a.fixed, LRMult: a.lrMult, Learner: a.cfg}
 		if a.failed != nil {
 			ea.Failed = a.failed.Error()
 			rep.Arms = append(rep.Arms, ea)
@@ -520,4 +548,28 @@ func sortedKeys(m map[string]int) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// scaleLR sets every trainer's learning rate to its base times mult (0 or
+// 1: the base) and returns the effective settings per model family, which
+// must be the same for every agent.
+func scaleLR(agents map[string]*arena.Brains, base map[*learner.Trainer]float64, mult float64) (map[string]learner.Config, error) {
+	if mult == 0 {
+		mult = 1
+	}
+	out := map[string]learner.Config{}
+	for _, b := range agents {
+		for fam, t := range map[string]*learner.Trainer{"tactics": b.Tactics, "diplomacy": b.Diplomacy} {
+			lr, ok := base[t]
+			if !ok {
+				return nil, fmt.Errorf("learning rate: no base for a %s trainer", fam)
+			}
+			t.Cfg.LR = lr * mult
+			if c, seen := out[fam]; seen && c != t.Cfg {
+				return nil, fmt.Errorf("learning rate: %s trainers differ (%+v vs %+v)", fam, c, t.Cfg)
+			}
+			out[fam] = t.Cfg
+		}
+	}
+	return out, nil
 }

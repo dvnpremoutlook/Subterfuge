@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"tidebound/arena"
+	"tidebound/learner"
 )
 
 // The screen reads the treatment's side whichever side it played.
@@ -52,5 +53,38 @@ func TestMeanCI(t *testing.T) {
 	want := 1.96 * (math.Sqrt(2) * 0.05 / 1.96) / 2
 	if math.Abs(m-0.55) > 1e-12 || math.Abs(hi-m-want) > 1e-12 || math.Abs(m-lo-want) > 1e-12 {
 		t.Fatal(m, lo, hi)
+	}
+}
+
+// The multiplier scales every trainer's step size, nothing else, and goes
+// back to the base.
+func TestScaleLR(t *testing.T) {
+	agents := arena.NewAgentBrains(learner.Config{})
+	base := map[*learner.Trainer]float64{}
+	for _, b := range agents {
+		base[b.Tactics], base[b.Diplomacy] = b.Tactics.Cfg.LR, b.Diplomacy.Cfg.LR
+	}
+	one, err := scaleLR(agents, base, 1)
+	if err != nil || one["tactics"].LR != 3e-3 || one["diplomacy"].LR != 3e-3 {
+		t.Fatalf("%v %+v", err, one)
+	}
+	two, err := scaleLR(agents, base, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for fam, c := range two {
+		want := one[fam]
+		want.LR *= 2
+		if c != want {
+			t.Fatalf("%s: %+v, want %+v", fam, c, want)
+		}
+	}
+	for _, b := range agents {
+		if b.Tactics.Cfg.LR != 6e-3 || b.Diplomacy.Cfg.LR != 6e-3 {
+			t.Fatal("a trainer wasn't scaled")
+		}
+	}
+	if back, _ := scaleLR(agents, base, 0); back["tactics"] != one["tactics"] {
+		t.Fatal("not restored")
 	}
 }
