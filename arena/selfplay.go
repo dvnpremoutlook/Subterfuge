@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"math/rand"
 	"runtime"
+	"strings"
 	"sync"
 
 	"tidebound/diplomat"
@@ -60,7 +62,10 @@ type SelfPlay struct {
 	// the rest to recent snapshots. Default share 0.5.
 	Fixed      []Lineup
 	FixedShare float64
-	fixed      []nets
+	// PairedFixed (experiments) makes fixed lineups replace only recent
+	// snapshots, drawn apart from the current/past draw (see seatKinds).
+	PairedFixed bool
+	fixed       []nets
 	// evaluation only (Benchmark options): a fixed persona hint, and heads
 	// that play their hint, by seat kind
 	persona map[int]string
@@ -94,6 +99,47 @@ type SelfPlay struct {
 	// the loop.
 	OnUpdate func(u []Update, eval map[string]float64) error
 	OnGame   func(done int) error
+}
+
+// seatKinds is which seats of training game seed play current networks
+// and which past ones (about 20%, once there are any): one of the frozen
+// lineups kept for good (FixedShare of those seats) or a recent snapshot.
+// With PairedFixed, the current/past draw is the same as without fixed
+// lineups (they only replace recent snapshots, once the league has one), and
+// the fixed-or-recent choice has a random stream of its own, so runs with
+// and without fixed lineups put current networks in the same seats.
+func (sp *SelfPlay) seatKinds(seed int64, league int) []int {
+	krng := rand.New(rand.NewSource(seed))
+	var frng *rand.Rand
+	kinds := make([]int, Agents)
+	past := league > 0 || len(sp.fixed) > 0
+	if sp.PairedFixed {
+		past = league > 0
+	}
+	for s := range kinds {
+		if !past || krng.Float64() >= 0.2 {
+			continue
+		}
+		if sp.PairedFixed {
+			if len(sp.fixed) > 0 {
+				if frng == nil {
+					frng = rand.New(rand.NewSource(seed ^ 0xf1fed))
+				}
+				if frng.Float64() < sp.FixedShare {
+					kinds[s] = seatFixed + frng.Intn(len(sp.fixed))
+					continue
+				}
+			}
+			kinds[s] = seatLeague
+			continue
+		}
+		if len(sp.fixed) > 0 && (league == 0 || krng.Float64() < sp.FixedShare) {
+			kinds[s] = seatFixed + krng.Intn(len(sp.fixed))
+		} else {
+			kinds[s] = seatLeague
+		}
+	}
+	return kinds
 }
 
 // ErrRegressed is returned (wrapped) when the guard stopped a run.
@@ -458,6 +504,67 @@ type TrainStats struct {
 	Updates        int     `json:"updates"`           // PPO updates (every agent learns at each)
 	ScenarioThird  [3]int  `json:"scenario_by_third"` // scenario games by third of their source game
 	FirstFailure   string  `json:"first_restore_failure,omitempty"`
+	// Seats counts seat-games by kind ("current", "recent", "fixed 0", …);
+	// CurrentByAgent the current-network seat-games of each agent.
+	Seats          map[string]int `json:"seats"`
+	CurrentByAgent map[string]int `json:"current_by_agent"`
+	// Health is the mean of the updates' training signals per model family
+	// ("tactics/explained_var", …) over the whole run, Late over its last
+	// 100 updates.
+	Health map[string]float64 `json:"health"`
+	Late   map[string]float64 `json:"health_last_100"`
+	health []map[string]float64
+}
+
+// addHealth records one update's training signals.
+func (st *TrainStats) addHealth(ups []Update) {
+	sum, n := map[string]float64{}, map[string]float64{}
+	for _, u := range ups {
+		m := u.Metrics
+		fam := "tactics"
+		if strings.Contains(m.Model, "dipl") {
+			fam = "diplomacy"
+		}
+		for k, v := range map[string]float64{"explained_var": m.ExplainedVar, "adv_std": m.AdvStd, "kl": m.KL,
+			"clip_frac": m.ClipFrac, "grad_norm": m.GradNorm, "value_loss": m.ValueLoss} {
+			if !math.IsNaN(v) && !math.IsInf(v, 0) {
+				sum[fam+"/"+k] += v
+				n[fam+"/"+k]++
+			}
+		}
+	}
+	one := map[string]float64{}
+	for k, v := range sum {
+		one[k] = v / n[k]
+	}
+	st.health = append(st.health, one)
+	mean := func(list []map[string]float64) map[string]float64 {
+		s, c := map[string]float64{}, map[string]float64{}
+		for _, m := range list {
+			for k, v := range m {
+				s[k] += v
+				c[k]++
+			}
+		}
+		for k := range s {
+			s[k] /= c[k]
+		}
+		return s
+	}
+	st.Health = mean(st.health)
+	st.Late = mean(st.health[max(0, len(st.health)-100):])
+}
+
+func seatKindName(k int) string {
+	switch {
+	case k == seatCurrent:
+		return "current"
+	case k == seatLeague:
+		return "recent"
+	case k >= seatFixed:
+		return fmt.Sprintf("fixed %d", k-seatFixed)
+	}
+	return fmt.Sprintf("kind %d", k)
 }
 
 func (sp *SelfPlay) play(kinds []int, cur, start, first nets, league []nets, mem diplomat.ProfileSource, seed int64,
@@ -537,19 +644,7 @@ func (sp *SelfPlay) Run(ctx context.Context, brains map[string]*Brains) error {
 					defer wg.Done()
 					for i := range jobs {
 						seed := sp.Seed*1_000_003 + int64(scheduled+i)
-						krng := rand.New(rand.NewSource(seed))
-						kinds := make([]int, Agents)
-						for s := range kinds {
-							if (len(lg) > 0 || len(sp.fixed) > 0) && krng.Float64() < 0.2 {
-								// a past opponent: one of the frozen lineups kept for good
-								// (FixedShare of these seats) or a recent snapshot
-								if len(sp.fixed) > 0 && (len(lg) == 0 || krng.Float64() < sp.FixedShare) {
-									kinds[s] = seatFixed + krng.Intn(len(sp.fixed))
-								} else {
-									kinds[s] = seatLeague
-								}
-							}
-						}
+						kinds := sp.seatKinds(seed, len(lg))
 						if sp.Scenarios != nil && sp.ScenarioShare > 0 {
 							srng := rand.New(rand.NewSource(seed ^ 0x5ce4a71))
 							if srng.Float64() < sp.ScenarioShare {
@@ -604,6 +699,15 @@ func (sp *SelfPlay) Run(ctx context.Context, brains map[string]*Brains) error {
 				}
 			}
 			if st := sp.Stats; st != nil {
+				if st.Seats == nil {
+					st.Seats, st.CurrentByAgent = map[string]int{}, map[string]int{}
+				}
+				for s, k := range p.kinds {
+					st.Seats[seatKindName(k)]++
+					if k == seatCurrent {
+						st.CurrentByAgent[p.g.Players[s].Name]++
+					}
+				}
 				st.Games++
 				st.SimHours += p.g.Result.Hours - p.scenario
 				st.PrefixHours += p.scenario
@@ -642,6 +746,7 @@ func (sp *SelfPlay) Run(ctx context.Context, brains map[string]*Brains) error {
 		updates++
 		if sp.Stats != nil {
 			sp.Stats.Updates++
+			sp.Stats.addHealth(ups)
 		}
 		if updates%sp.LeagueEvery == 0 {
 			leagueMu.Lock()

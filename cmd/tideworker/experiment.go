@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -30,6 +32,7 @@ type arm struct {
 	hours    float64 // wall time of the arm's job (training only, from its updates)
 	games    int
 	stats    *arena.TrainStats
+	startW   string
 	snaps    []armSnap // networks every ~2% of the run, for equal-time comparisons
 	vs       map[string]arena.BenchResult
 	failed   error
@@ -66,6 +69,7 @@ type expReport struct {
 	StartLabel string              `json:"start_label"`
 	StartHash  string              `json:"start_networks"`
 	Anchors    []string            `json:"anchors"`
+	AnchorInfo []expAnchor         `json:"anchor_roles"`
 	Pairs      int                 `json:"bench_pairs"`
 	Pool       *arena.ScenarioPool `json:"scenario_pool,omitempty"`
 	PoolSecs   float64             `json:"scenario_pool_seconds,omitempty"`
@@ -73,6 +77,39 @@ type expReport struct {
 	HeadToHead []expH2H            `json:"head_to_head"`
 	Screening  []expScreen         `json:"screening,omitempty"`
 	Rule       string              `json:"rule"`
+}
+
+// expAnchor is one benchmark opponent and its role: the common start, a
+// held-out anchor (not a fixed training opponent of any arm), or part of
+// the fixed archive (secondary: specialisation, not transfer).
+type expAnchor struct {
+	Label    string `json:"label"`
+	Role     string `json:"role"`
+	Networks string `json:"networks"`
+}
+
+// expAgg is an equal-weight mean over the held-out anchors, with an
+// approximate 95% interval (each benchmark's interval read as ±1.96 SE,
+// benchmarks treated as independent).
+type expAgg struct {
+	Anchors int     `json:"anchors"`
+	Share   float64 `json:"share"`
+	ShareLo float64 `json:"share_lo"`
+	ShareHi float64 `json:"share_hi"`
+	Diff    float64 `json:"place_diff"`
+	DiffLo  float64 `json:"diff_lo"`
+	DiffHi  float64 `json:"diff_hi"`
+}
+
+func meanCI(vals, los, his []float64) (m, lo, hi float64) {
+	v := 0.0
+	for i := range vals {
+		m += vals[i] / float64(len(vals))
+		se := (his[i] - los[i]) / (2 * 1.96)
+		v += se * se
+	}
+	se := math.Sqrt(v) / float64(len(vals))
+	return m, m - 1.96*se, m + 1.96*se
 }
 
 type expArm struct {
@@ -86,6 +123,9 @@ type expArm struct {
 	Hours     float64                      `json:"train_hours"`
 	Stats     *arena.TrainStats            `json:"stats"`
 	VsAnchors map[string]arena.BenchResult `json:"vs_anchors"`
+	HeldOut   *expAgg                      `json:"held_out_aggregate,omitempty"`
+	Start     string                       `json:"start_weights"` // checked equal to the experiment start's
+	Fixed     []int                        `json:"fixed_versions,omitempty"`
 }
 
 type expH2H struct {
@@ -114,10 +154,15 @@ type expScreen struct {
 	DiffLo    float64 `json:"diff_lo"`
 	DiffHi    float64 `json:"diff_hi"`
 	Verdict   string  `json:"verdict"`
+	// Degraded lists held-out anchors against which the treatment did
+	// clearly worse than the control (win-share difference with its whole
+	// approximate 95% interval below 0); any blocks promotion.
+	Degraded []string `json:"degraded_vs_held_out,omitempty"`
 }
 
 const screenRule = "Screen (equal games): promote the treatment to an independent confirmation only if it wins >= 52% of decided games " +
-	"against the control (+2 points) with a positive place difference. Adopt only after confirmation on independent seats and " +
+	"against the control (+2 points) with a positive place difference, and (with held-out anchors) does clearly worse than the control " +
+	"against none of them. Adopt only after confirmation on independent seats and " +
 	"training seeds with positive intervals and no material regression against anchors. Neutral or worse: stop the treatment. " +
 	"A non-significant result is not equivalence."
 
@@ -209,10 +254,16 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 		return err
 	}
 	type anchor struct {
-		label string
-		l     arena.Lineup
+		label, role string
+		l           arena.Lineup
 	}
-	anchors := []anchor{{startLabel + " (experiment start)", start}}
+	inArchive := map[string]bool{}
+	for _, st := range settings {
+		for _, v := range st.fixed {
+			inArchive[strconv.Itoa(v)] = true
+		}
+	}
+	anchors := []anchor{{startLabel + " (experiment start)", "common start", start}}
 	for _, a := range strings.Split(anchorList, ",") {
 		if a = strings.TrimSpace(a); a == "" {
 			continue
@@ -221,7 +272,11 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 		if err != nil {
 			return fmt.Errorf("anchor %s: %w", a, err)
 		}
-		anchors = append(anchors, anchor{label, l})
+		role := "held out"
+		if inArchive[a] {
+			role = "fixed archive (not held out)"
+		}
+		anchors = append(anchors, anchor{label, role, l})
 	}
 	pairs := max(1, nets.benchPairs)
 	cfg := engine.DefaultConfig()
@@ -229,6 +284,8 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 		StartLabel: startLabel, StartHash: start.Hash(), Pairs: pairs, Rule: screenRule}
 	for _, an := range anchors {
 		rep.Anchors = append(rep.Anchors, an.label)
+		rep.AnchorInfo = append(rep.AnchorInfo, expAnchor{an.label, an.role, an.l.Hash()})
+		log.Printf("experiment anchor %s: %s, networks %s", an.label, an.role, an.l.Hash())
 	}
 	inner := nets
 	inner.benchPairs = 0 // the experiment benchmarks each arm itself
@@ -255,7 +312,13 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 				scenario: st.scenario, seed: k, games: games, vs: map[string]arena.BenchResult{}, stats: &arena.TrainStats{}}
 			arms = append(arms, a)
 			start.Into(nets.agents)
-			tp := &pgstore.TrainParams{Batch: a.batch, LeagueFixed: a.fixed}
+			if got, want := arena.LineupFrom(nets.agents).WeightsHash(), start.WeightsHash(); got != want {
+				return fmt.Errorf("arm %s: starts from networks %s, not the experiment start %s", a.label, got, want)
+			}
+			a.startW = start.WeightsHash()
+			// fixed lineups replace only recent snapshots, drawn apart, so both
+			// arms put current networks in the same seats (arena.SelfPlay.PairedFixed)
+			tp := &pgstore.TrainParams{Batch: a.batch, LeagueFixed: a.fixed, PairedFixed: key == "fixed"}
 			if a.scenario > 0 {
 				tp.ScenarioShare, tp.ScenarioSources = a.scenario, sources
 				tp.ScenarioFrom, _ = strconv.Atoi(from)
@@ -328,19 +391,62 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 		}
 	}
 	rep.HeadToHead = heads
-	if key == "scenario" {
+	// held-out panel: each arm's equal-weight mean over held-out anchors
+	heldOut := func(a *arm) *expAgg {
+		var sh, sl, shh, d, dl, dh []float64
+		for _, an := range anchors {
+			if an.role != "held out" {
+				continue
+			}
+			r := a.vs[an.label]
+			sh, sl, shh = append(sh, r.Share), append(sl, r.ShareLo), append(shh, r.ShareHi)
+			d, dl, dh = append(d, r.Diff), append(dl, r.DiffLo), append(dh, r.DiffHi)
+		}
+		if len(sh) == 0 {
+			return nil
+		}
+		g := &expAgg{Anchors: len(sh)}
+		g.Share, g.ShareLo, g.ShareHi = meanCI(sh, sl, shh)
+		g.Diff, g.DiffLo, g.DiffHi = meanCI(d, dl, dh)
+		return g
+	}
+	// clear degradation of treatment t against a held-out anchor, relative to control c
+	degraded := func(t, c *arm) []string {
+		var out []string
+		for _, an := range anchors {
+			if an.role != "held out" {
+				continue
+			}
+			rt, rc := t.vs[an.label], c.vs[an.label]
+			_, _, hi := meanCI([]float64{rt.Share, -rc.Share}, []float64{rt.ShareLo, -rc.ShareHi}, []float64{rt.ShareHi, -rc.ShareLo})
+			if 2*hi < 0 { // meanCI halves a sum of two: the difference's upper bound is 2·hi
+				out = append(out, an.label)
+			}
+		}
+		return out
+	}
+	isControl := func(a *arm) bool { return a.scenario == 0 && len(a.fixed) == 0 }
+	if key == "scenario" || key == "fixed" {
 		armOf := map[string]*arm{}
 		for _, a := range arms {
 			armOf[a.label] = a
 		}
 		for _, h := range heads {
 			a, b := armOf[h.A], armOf[h.B]
+			var sc expScreen
+			var t, c *arm
 			switch {
-			case a.scenario == 0 && b.scenario > 0:
-				rep.Screening = append(rep.Screening, screen(h.Basis, h.B, h.A, h.Result, false))
-			case b.scenario == 0 && a.scenario > 0:
-				rep.Screening = append(rep.Screening, screen(h.Basis, h.A, h.B, h.Result, true))
+			case isControl(a) && !isControl(b):
+				sc, t, c = screen(h.Basis, h.B, h.A, h.Result, false), b, a
+			case isControl(b) && !isControl(a):
+				sc, t, c = screen(h.Basis, h.A, h.B, h.Result, true), a, b
+			default:
+				continue
 			}
+			if sc.Degraded = degraded(t, c); len(sc.Degraded) > 0 && strings.HasPrefix(sc.Verdict, "promote") {
+				sc.Verdict = "stop the treatment (clear degradation against held-out anchors: " + strings.Join(sc.Degraded, ", ") + ")"
+			}
+			rep.Screening = append(rep.Screening, sc)
 		}
 	}
 	// summary
@@ -348,7 +454,7 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 	fmt.Fprintf(&sb, "\nexperiment results (%d games per arm; shares are of games won, with 95%% intervals over pairs of games)\n", games)
 	for _, a := range arms {
 		ea := expArm{Label: a.label, Setting: a.setting, Seed: a.seed, Job: a.jobID, EndV: a.endV, Hours: a.hours, Stats: a.stats,
-			VsAnchors: a.vs}
+			VsAnchors: a.vs, Start: a.startW, Fixed: a.fixed}
 		if a.failed != nil {
 			ea.Failed = a.failed.Error()
 			rep.Arms = append(rep.Arms, ea)
@@ -356,6 +462,7 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 			continue
 		}
 		ea.EndHash = a.end.Hash()
+		ea.HeldOut = heldOut(a)
 		rep.Arms = append(rep.Arms, ea)
 		fmt.Fprintf(&sb, "  %-22s → v%d  %.2f h (%.0f games/h), %d updates, %d tactics decisions, %.0f game hours learned from",
 			a.label, a.endV, a.hours, float64(a.stats.Games)/max(a.hours, 1e-9), a.stats.Updates, a.stats.TacticsSteps, a.stats.SimHours)
@@ -363,10 +470,23 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 			fmt.Fprintf(&sb, ", %d scenario starts (%d restore failures)", a.stats.ScenarioGames, a.stats.ScenarioFailed)
 		}
 		sb.WriteString("\n")
+		fmt.Fprintf(&sb, "      seats:")
+		for _, k := range sortedKeys(a.stats.Seats) {
+			name := k
+			if i, err := strconv.Atoi(strings.TrimPrefix(k, "fixed ")); err == nil && strings.HasPrefix(k, "fixed ") && i < len(a.fixed) {
+				name = fmt.Sprintf("v%d", a.fixed[i])
+			}
+			fmt.Fprintf(&sb, " %s %.1f%%", name, 100*float64(a.stats.Seats[k])/float64(max(1, 10*a.stats.Games)))
+		}
+		sb.WriteString("\n")
 		for _, an := range anchors {
 			r := a.vs[an.label]
-			fmt.Fprintf(&sb, "      vs %-28s %3.0f%% (%2.0f–%2.0f%%)  place %+.2f (%+.2f..%+.2f)\n", an.label, 100*r.Share, 100*r.ShareLo,
-				100*r.ShareHi, r.Diff, r.DiffLo, r.DiffHi)
+			fmt.Fprintf(&sb, "      vs %-28s %3.0f%% (%2.0f–%2.0f%%)  place %+.2f (%+.2f..%+.2f)  [%s]\n", an.label, 100*r.Share, 100*r.ShareLo,
+				100*r.ShareHi, r.Diff, r.DiffLo, r.DiffHi, an.role)
+		}
+		if g := ea.HeldOut; g != nil {
+			fmt.Fprintf(&sb, "      held-out mean (%d)               %3.1f%% (%.1f–%.1f%%)  place %+.3f (%+.3f..%+.3f)\n", g.Anchors,
+				100*g.Share, 100*g.ShareLo, 100*g.ShareHi, g.Diff, g.DiffLo, g.DiffHi)
 		}
 	}
 	for _, h := range heads {
@@ -391,4 +511,13 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 		log.Printf("experiment report: %s", outPath)
 	}
 	return nil
+}
+
+func sortedKeys(m map[string]int) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
