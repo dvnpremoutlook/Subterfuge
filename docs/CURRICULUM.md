@@ -81,3 +81,5 @@ The script:
 **Options:** `FROM`, `FIXED`, `HELD_OUT`, `GAMES` and `PAIRS` override the defaults.
 
 **After the run.** The last arm's networks (B's) are left as the latest. Both ends are pinned, and `tideworker -rollback-to` returns to A's.
+
+Results for v16703: `docs/CURRICULUM-FINDINGS.md` (stopped: below the screen).

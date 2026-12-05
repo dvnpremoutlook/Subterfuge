@@ -433,6 +433,11 @@ put current networks in the same seats), check every arm starts from
 `-exp-from`'s weights, report seat exposure and training health, and mark
 anchors as held out or fixed archive. `bash scripts/curriculum-exp.sh` runs
 the whole experiment; see `docs/CURRICULUM.md`.
+**Learning rate:** `-experiment lr_multiplier=1,2` scales every trainer's
+Adam step size (tactics and diplomacy, policy and value heads) by each
+value, from the worker's base rate, and records the effective settings per
+arm. `bash scripts/lr-exp.sh` runs the whole experiment; see
+`docs/LEARNING-RATE.md`.
 **Cross-play:** `tideworker -crossplay 1500,4295,9000,latest` benchmarks every
 pair and prints a win-share table with each lineup's betrayals, survival and
 ore. **Diagnosis:** `-bench A:B -bench-persona-a loyal` gives side A a fixed
