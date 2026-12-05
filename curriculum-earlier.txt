@@ -1,0 +1,12 @@
+18|done|experiment: fixed none, seed 1|500|fixed none, seed 1 → v18284 vs v16703 (experiment start)|0.450|-0.021
+18|done|experiment: fixed none, seed 1|500|fixed none, seed 1 → v18284 vs v15105|0.550|0.004
+18|done|experiment: fixed none, seed 1|500|fixed none, seed 1 → v18284 vs v13229|0.550|-0.010
+18|done|experiment: fixed none, seed 1|500|fixed none, seed 1 → v18284 vs v9000|0.450|-0.025
+18|done|experiment: fixed none, seed 1|500|fixed none, seed 1 → v18284 vs v11073|0.475|-0.001
+19|done|experiment: fixed 9000+11073, seed 1|500|fixed 9000+11073, seed 1 → v18301 vs v16703 (experiment start)|0.475|0.011
+19|done|experiment: fixed 9000+11073, seed 1|500|fixed 9000+11073, seed 1 → v18301 vs v15105|0.600|-0.017
+19|done|experiment: fixed 9000+11073, seed 1|500|fixed 9000+11073, seed 1 → v18301 vs v13229|0.475|-0.051
+19|done|experiment: fixed 9000+11073, seed 1|500|fixed 9000+11073, seed 1 → v18301 vs v9000|0.450|-0.052
+19|done|experiment: fixed 9000+11073, seed 1|500|fixed 9000+11073, seed 1 → v18301 vs v11073|0.475|-0.054
+20|paused|experiment: fixed none, seed 1|20000|fixed none, seed 1 → v18927 vs v16703 (experiment start)|0.500|0.018
+20|paused|experiment: fixed none, seed 1|20000|fixed none, seed 1 → v18927 vs v15105|0.582|0.048

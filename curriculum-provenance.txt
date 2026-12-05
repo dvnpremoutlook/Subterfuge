@@ -1,0 +1,7 @@
+head: 95389ceb3787e2d63668687b70d183df150fd7fd
+go: go version go1.25.5 linux/amd64
+date: 2026-12-05T07:17:43Z
+settings: FROM=16703 FIXED=9000+11073 HELD_OUT=15105,13229 GAMES=50000 PAIRS=500
+command: tideworker -experiment fixed=none,9000+11073 -exp-from 16703 -exp-games 50000 -bench-pairs 500 -exp-anchors 15105,13229,9000,11073 -exp-out curriculum-exp.json
+tracked changes (git status --porcelain --untracked-files=no): none (checked)
+untracked files: 92
