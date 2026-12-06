@@ -68,6 +68,7 @@ type expReport struct {
 	Spec       string              `json:"spec"`
 	Games      int                 `json:"games_per_arm"`
 	Seeds      int                 `json:"seeds"`
+	FirstSeed  int                 `json:"first_seed"`
 	From       string              `json:"from"`
 	StartLabel string              `json:"start_label"`
 	StartHash  string              `json:"start_networks"`
@@ -202,8 +203,11 @@ func screen(basis, t, c string, r arena.BenchResult, tIsA bool) expScreen {
 // "batch=32,96" (games per update), "fixed=none,4295+1500" (frozen
 // opponents kept in the league) or "scenario=0,0.1" (share of games that
 // start from a replay-verified mid-game position; see arena/scenario.go).
-func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets trainers, spec, from string, games, seeds int,
+func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets trainers, spec, from string, games, seeds, firstSeed int,
 	anchorList string, sources int, outPath string) error {
+	if firstSeed < 1 {
+		return fmt.Errorf("-exp-first-seed %d: want 1 or more", firstSeed)
+	}
 	key, vals, ok := strings.Cut(spec, "=")
 	if !ok || (key != "batch" && key != "fixed" && key != "scenario" && key != "lr_multiplier") {
 		return fmt.Errorf("-experiment %q: want batch=32,96, fixed=none,4295+1500, scenario=0,0.1 or lr_multiplier=1,2", spec)
@@ -293,7 +297,7 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 	}
 	pairs := max(1, nets.benchPairs)
 	cfg := engine.DefaultConfig()
-	rep := expReport{Schema: 1, Revision: arena.BuildRevision(), Spec: spec, Games: games, Seeds: seeds, From: from,
+	rep := expReport{Schema: 1, Revision: arena.BuildRevision(), Spec: spec, Games: games, Seeds: seeds, FirstSeed: firstSeed, From: from,
 		StartLabel: startLabel, StartHash: start.Hash(), Pairs: pairs, Rule: screenRule}
 	for _, an := range anchors {
 		rep.Anchors = append(rep.Anchors, an.label)
@@ -323,7 +327,10 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 		baseLR[b.Tactics], baseLR[b.Diplomacy] = b.Tactics.Cfg.LR, b.Diplomacy.Cfg.LR
 	}
 	var arms []*arm
-	for k := 1; k <= seeds; k++ {
+	// training seed k sets the arm's game schedule (job seed 1,000,003·k) and
+	// its benchmark seeds (k), so a confirmation with -exp-first-seed 2 is
+	// independent of seed 1 in both
+	for k := firstSeed; k < firstSeed+seeds; k++ {
 		for _, st := range settings {
 			a := &arm{label: fmt.Sprintf("%s, seed %d", st.name, k), setting: st.name, batch: st.batch, fixed: st.fixed,
 				scenario: st.scenario, lrMult: st.lrMult, seed: k, games: games, vs: map[string]arena.BenchResult{}, stats: &arena.TrainStats{}}
