@@ -92,6 +92,13 @@ func (b *Policy) maxH() float64 {
 	return 300
 }
 
+func (b *Policy) payoutH() float64 {
+	if b.cfg != nil {
+		return b.cfg.RigPayoutH
+	}
+	return 0
+}
+
 func (b *Policy) victory() float64 {
 	if b.cfg != nil && b.cfg.VictoryOre > 0 {
 		return b.cfg.VictoryOre

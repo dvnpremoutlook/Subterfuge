@@ -104,9 +104,11 @@ type StateLearner interface {
 func (b *Policy) pick(h Head, opts [][]float64) int {
 	if sl, ok := b.Learner.(StateLearner); ok {
 		if b.stateObs != b.lastObs || b.state == nil { // once per observation
-			b.state, b.stateObs = StateOf(b.lastObs, b.maxH(), b.victory()), b.lastObs
+			b.state, b.stateObs, b.picks = CriticStateOf(b.lastObs, b.maxH(), b.victory(), b.payoutH()), b.lastObs, 0
 		}
-		return sl.PickState(h, opts, b.state)
+		st := WithPick(b.state, b.picks)
+		b.picks++
+		return sl.PickState(h, opts, st)
 	}
 	return b.Learner.Pick(h, opts)
 }

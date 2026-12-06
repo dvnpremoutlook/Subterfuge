@@ -52,6 +52,10 @@ type Trainer struct {
 	net  *Net
 	m, v []float64 // Adam moments over the flattened parameters
 	t    int
+	// the residual critic's own Adam moments (it is clipped and stepped
+	// apart from the other parameters; residual.go)
+	rm, rv []float64
+	rt     int
 }
 
 // NewTrainer wraps a network (nil or incompatible = a fresh one for spec).
@@ -80,6 +84,7 @@ func (t *Trainer) Restore(n *Net) {
 	c := n.Clone()
 	c.Model, c.Version = t.Spec.Model, t.net.Version+1 // a new version, so the restored weights are the latest
 	t.net, t.m, t.v, t.t = c, nil, nil, 0
+	t.rm, t.rv, t.rt = nil, nil, 0
 }
 
 // Snapshot returns a copy of the current network for one game.
@@ -121,10 +126,20 @@ type Metrics struct {
 	// AdvStd is the spread of the advantages this update learned from;
 	// ExplainedVar is the share of the outcomes' variance the value heads
 	// predicted before the update (1 = perfect, 0 = no better than the mean).
-	AdvStd       float64            `json:"adv_std"`
-	ExplainedVar float64            `json:"explained_var"`
-	Rewards      []float64          `json:"rewards,omitempty"`
-	Eval         map[string]float64 `json:"eval,omitempty"` // set by the self-play loop
+	AdvStd       float64 `json:"adv_std"`
+	ExplainedVar float64 `json:"explained_var"`
+	// Critic telemetry, on the batch before the update (the critic hasn't
+	// learned from it yet): explained variance of the existing value heads
+	// alone (equal to ExplainedVar without a residual critic), by head of the
+	// combined estimate, the mean error z − V, the spread of the residual's
+	// own estimates and its gradient norm (0 without one).
+	ExplainedVarBase   float64            `json:"explained_var_base"`
+	ExplainedVarByHead map[string]float64 `json:"explained_var_by_head,omitempty"`
+	ValueBias          float64            `json:"value_bias"`
+	ResidualStd        float64            `json:"residual_std,omitempty"`
+	ResGradNorm        float64            `json:"res_grad_norm,omitempty"`
+	Rewards            []float64          `json:"rewards,omitempty"`
+	Eval               map[string]float64 `json:"eval,omitempty"` // set by the self-play loop
 }
 
 type sample struct {
@@ -205,24 +220,48 @@ func (t *Trainer) Learn(games []Game) (Metrics, *Net) {
 		met.Heuristic[name] /= float64(k)
 	}
 	H := len(n.Heads)
-	var advs, zs, errs []float64
+	res := n.Res
+	var advs, zs, errs, baseErrs, resVals []float64
+	headZ, headE := map[string][]float64{}, map[string][]float64{}
 	for i := range samples {
 		s := &samples[i]
-		v, _ := n.Values[s.st.Head].forward(valueInput(s.st.Options, s.st.State, len(t.Spec.State)))
+		vb, _ := n.Values[s.st.Head].forward(valueInput(s.st.Options, s.st.State, len(t.Spec.State)))
+		v := vb
+		if res != nil {
+			r, _ := res.forward(s.st.Head, residualInput(s.st, t.Spec))
+			v += r
+			resVals = append(resVals, r)
+		}
 		s.adv = math.Max(-3, math.Min(3, s.z-v))
-		advs, zs, errs = append(advs, s.adv), append(zs, s.z), append(errs, s.z-v)
+		advs, zs, errs, baseErrs = append(advs, s.adv), append(zs, s.z), append(errs, s.z-v), append(baseErrs, s.z-vb)
+		name := t.Spec.Heads[s.st.Head].Name
+		headZ[name], headE[name] = append(headZ[name], s.z), append(headE[name], s.z-v)
+	}
+	explained := func(z, e []float64) float64 {
+		_, zsd := meanStd(z)
+		_, esd := meanStd(e)
+		if zsd > 0 {
+			return 1 - esd*esd/(zsd*zsd)
+		}
+		return 0
 	}
 	if len(samples) > 1 {
 		_, met.AdvStd = meanStd(advs)
-		_, zsd := meanStd(zs)
-		_, esd := meanStd(errs)
-		if zsd > 0 {
-			met.ExplainedVar = 1 - esd*esd/(zsd*zsd)
+		met.ExplainedVar = explained(zs, errs)
+		met.ExplainedVarBase = explained(zs, baseErrs)
+		met.ValueBias, _ = meanStd(errs)
+		_, met.ResidualStd = meanStd(resVals)
+		met.ExplainedVarByHead = map[string]float64{}
+		for name, z := range headZ {
+			if len(z) > 1 {
+				met.ExplainedVarByHead[name] = explained(z, headE[name])
+			}
 		}
 	}
 	for epoch := 0; epoch < t.Cfg.Epochs; epoch++ {
 		type part struct {
 			g       []*grad
+			rg      *resGrad
 			clipped int
 			ent     map[string]float64
 			vloss   float64
@@ -235,6 +274,9 @@ func (t *Trainer) Learn(games []Game) (Metrics, *Net) {
 			go func(w int) {
 				defer wg.Done()
 				pt := part{g: zeroLike(n), ent: map[string]float64{}}
+				if res != nil {
+					pt.rg = zeroRes(res)
+				}
 				for i := w; i < len(samples); i += workers {
 					s := samples[i]
 					h := s.st.Head
@@ -252,9 +294,21 @@ func (t *Trainer) Learn(games []Game) (Metrics, *Net) {
 					vn := n.Values[h]
 					mo := valueInput(s.st.Options, s.st.State, len(t.Spec.State))
 					v, vh := vn.forward(mo)
+					// with a residual critic: one value loss on the combined
+					// estimate, its gradient shared by both parts
+					var rx, rh []float64
+					if res != nil {
+						var r float64
+						rx = residualInput(s.st, t.Spec)
+						r, rh = res.forward(h, rx)
+						v += r
+					}
 					adv := s.adv
 					pt.vloss += (s.z - v) * (s.z - v) * s.w
 					pt.g[H+h].add(vn, mo, vh, 0.5*(s.z-v)*s.w) // ascent on -½(z−v)²
+					if res != nil {
+						pt.rg.add(res, h, rx, rh, 0.5*(s.z-v)*s.w)
+					}
 					ratio := p[s.st.Chosen] / math.Max(1e-8, s.st.P)
 					active := !((adv > 0 && ratio > 1+t.Cfg.Clip) || (adv < 0 && ratio < 1-t.Cfg.Clip))
 					if !active {
@@ -285,10 +339,14 @@ func (t *Trainer) Learn(games []Game) (Metrics, *Net) {
 		grads := parts[0].g
 		clipped, vloss := 0, 0.0
 		entSum := map[string]float64{}
+		rgrad := parts[0].rg
 		for i, pt := range parts {
 			if i > 0 {
 				for h := range grads {
 					grads[h].addAll(pt.g[h])
+				}
+				if rgrad != nil {
+					rgrad.addAll(pt.rg)
 				}
 			}
 			clipped += pt.clipped
@@ -320,6 +378,32 @@ func (t *Trainer) Learn(games []Game) (Metrics, *Net) {
 		}
 		if norm > 0 {
 			t.adam(flat)
+		}
+		// the residual critic: its own norm clip and Adam step, so its
+		// gradients never rescale the policy's (or the existing critic's)
+		if rgrad != nil {
+			rf := rgrad.flat()
+			rn := 0.0
+			for _, v := range rf {
+				rn += v * v
+			}
+			rn = math.Sqrt(rn)
+			if epoch == 0 {
+				met.ResGradNorm = rn
+			}
+			if rn > t.Cfg.ClipNorm {
+				for i := range rf {
+					rf[i] *= t.Cfg.ClipNorm / rn
+				}
+			}
+			if rn > 0 {
+				ps := resParams(res)
+				if len(t.rm) != len(ps) {
+					t.rm, t.rv, t.rt = make([]float64, len(ps)), make([]float64, len(ps)), 0
+				}
+				t.rt++
+				adamStep(ps, rf, t.rm, t.rv, t.rt, t.Cfg.LR)
+			}
 		}
 	}
 	// how far the update moved the policy on this batch
@@ -355,12 +439,18 @@ func (t *Trainer) adam(g []float64) {
 		t.m, t.v, t.t = make([]float64, len(params)), make([]float64, len(params)), 0
 	}
 	t.t++
+	adamStep(params, g, t.m, t.v, t.t, t.Cfg.LR)
+}
+
+// adamStep is one Adam ascent step of params by g, with moments m and v at
+// step count t.
+func adamStep(params []*float64, g, m, v []float64, t int, lr float64) {
 	const b1, b2, eps = 0.9, 0.999, 1e-8
-	c1, c2 := 1-math.Pow(b1, float64(t.t)), 1-math.Pow(b2, float64(t.t))
+	c1, c2 := 1-math.Pow(b1, float64(t)), 1-math.Pow(b2, float64(t))
 	for i, p := range params {
-		t.m[i] = b1*t.m[i] + (1-b1)*g[i]
-		t.v[i] = b2*t.v[i] + (1-b2)*g[i]*g[i]
-		*p += t.Cfg.LR * (t.m[i] / c1) / (math.Sqrt(t.v[i]/c2) + eps)
+		m[i] = b1*m[i] + (1-b1)*g[i]
+		v[i] = b2*v[i] + (1-b2)*g[i]*g[i]
+		*p += lr * (m[i] / c1) / (math.Sqrt(v[i]/c2) + eps)
 	}
 }
 

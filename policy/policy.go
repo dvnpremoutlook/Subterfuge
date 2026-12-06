@@ -145,8 +145,9 @@ type Policy struct {
 	rigSite  int
 	tac      *tactical       // this check-in's specialist view (learned tactics only)
 	placed   map[int]float64 // when the place head last considered each specialist
-	state    []float64       // the situation summary for value estimates (StateOf), for stateObs
+	state    []float64       // the situation summary for value estimates (CriticStateOf), for stateObs
 	stateObs *engine.Observation
+	picks    int // decisions recorded for stateObs so far
 }
 
 // New returns a policy playing genome g.
