@@ -1,6 +1,15 @@
-# Learning-rate experiment: findings (v20525, training seed 1)
+# Learning-rate experiment: findings (v20525, training seeds 1 and 2)
 
-**Verdict: the screen passed; confirm before promoting.** At equal games, 2× the production learning rate (0.006 against 0.003) won 53.0% [51.0, 54.9] of decided games against the control. Its place difference was +0.007 [−0.006, +0.019]: positive, but with an interval that includes 0. At equal wall time it won 53.4% [51.5, 55.3], place +0.017 [+0.004, +0.030]. No held-out anchor shows clear harm.
+## Final decision (after the confirmation)
+**Not confirmed: keep 0.003.** On the independent training seed 2, 2× was clearly worse than 1×:
+- **equal games:** 46.3% [45.5, 47.1], place −0.043 [−0.049, −0.038];
+- **equal wall time:** 45.6%, place −0.085.
+
+Every held-out anchor flagged clear harm against the control. Under the rule frozen before seed 2 (`docs/LEARNING-RATE.md`), rule 1 fails, so 0.003 stays the production rate. The next training experiment is the critic, with no further rate search on this data. Production stays at v20525: no candidate from either seed beat it. Seed 2 is in its own section below; the seed-1 report follows it unchanged.
+
+## Seed 1 (screen)
+
+**Verdict at the time: the screen passed; confirm before promoting.** At equal games, 2× the production learning rate (0.006 against 0.003) won 53.0% [51.0, 54.9] of decided games against the control. Its place difference was +0.007 [−0.006, +0.019]: positive, but with an interval that includes 0. At equal wall time it won 53.4% [51.5, 55.3], place +0.017 [+0.004, +0.030]. No held-out anchor shows clear harm.
 
 Per the predeclared table, the next step is a confirmation: an independent training seed from v20525 and 5,000 pairs on fresh seeds. Nothing is promoted yet: the production rate stays 0.003 and the production checkpoint stays v20525.
 
@@ -84,3 +93,84 @@ SEED=2 PAIRS=5000 bash scripts/lr-exp.sh
 | Not reproduced | Keep 0.003; move on to a materially different critic |
 
 Since neither arm beat v20525 here, adopting the rate is a statement about training efficiency, not a new production checkpoint. A new checkpoint should beat v20525 in its own benchmark before it replaces it. No reward, rule, feature, hint or opponent-mix change follows from this run.
+
+
+## Seed 2 (confirmation)
+**Provenance.**
+| | |
+|---|---|
+| Data | branch `data/lr-exp-seed2`: `lr-exp.json`, `lr-smoke.json`, logs, `lr-provenance.txt` |
+| Code | `e9433e4` (main after #32), embedded at build; no tracked changes; 24 CPUs |
+| Command | `tideworker -experiment lr_multiplier=1,2 -exp-from 20525 -exp-anchors 15105,13229,9000,11073 -exp-first-seed 2 -exp-games 50000 -bench-pairs 5000` |
+| Start | v20525 (`60e0e4656cbfdcbd`); both arms checked to start from its weights (`84b5e09984ed7fb1`) |
+| Jobs | 38 (×1, ended v31001) and 39 (×2, ended v32565), one after the other |
+| Settings | as seed 1: rates 0.003 and 0.006; epochs, clips and entropy unchanged |
+| Benchmarks | 5,000 pairs (10,000 games) per matchup, on seeds disjoint from seed 1's |
+
+**Validity.**
+- **Pairing:** both arms had 400,591 current seat-games with identical per-agent counts (40,038–40,076). The schedule differs from seed 1's, as intended.
+- **Completion:** both arms completed 50,000 games and 1,563 updates.
+- **Guard:** in the ×2 arm, the checks twice looked worse than the start. The guard's benchmarks (43%, up to 51%; then 50%, up to 57%) found no clear decline, so the arm wasn't stopped.
+
+**Training health.**
+| | ×1 | ×2 |
+|---|---|---|
+| Wall time | 0.81 h | 0.83 h |
+| KL per update, tactics / diplomacy | 0.0009 / 0.0004 | 0.0019 / 0.0010 |
+| Clip fraction, tactics / diplomacy | 0.24% / 0.03% | 0.75% / 0.15% |
+| Explained variance, tactics / diplomacy | 0.430 / 0.437 | 0.424 / 0.434 |
+| Same, last 100 updates | 0.442 / 0.453 | 0.428 / 0.439 |
+
+These are the same step-size signature as seed 1, with no rise late in the run. Training was stable; it simply didn't produce a better policy this time.
+
+**Benchmarks (5,000 pairs).**
+| Opponent | ×1 (v31001) | ×2 (v32565) |
+|---|---|---|
+| v20525 (common start) | 49.9% [49.0, 50.7], place −0.001 [−0.007, +0.004] | **45.8% [45.0, 46.7], place −0.044 [−0.050, −0.039]** |
+| v15105 | 53.9% [53.1, 54.7], place +0.030 [+0.024, +0.035] | 50.1% [49.3, 50.9], place −0.018 [−0.023, −0.012] |
+| v13229 | 49.0% [48.2, 49.9], place −0.006 [−0.012, −0.000] | 45.1% [44.3, 46.0], place −0.049 [−0.055, −0.043] |
+| v9000 | 51.2% [50.4, 52.1], place +0.032 [+0.027, +0.038] | 47.5% [46.6, 48.3], place −0.015 [−0.020, −0.009] |
+| v11073 | 51.1% [50.3, 52.0], place +0.042 [+0.036, +0.047] | 47.5% [46.7, 48.4], place −0.001 [−0.007, +0.005] |
+| Held-out mean (4) | 51.3% [50.9, 51.7], place +0.024 [+0.022, +0.027] | 47.6% [47.1, 48.0], place −0.021 [−0.023, −0.018] |
+
+**Head to head, treatment's side.**
+- **Equal games:** 46.3% [45.5, 47.1], place −0.043 [−0.049, −0.038].
+- **Equal wall time:** the ×2 arm's snapshot at 48,160 games against the ×1 end. 45.6% [44.7, 46.4], place −0.085 [−0.091, −0.079].
+
+**The frozen rule, item by item.**
+1. ≥ 52% with place > 0 at equal games: **fails** (46.3%, −0.043).
+2. No clear held-out harm: **fails**, clearly worse against all four anchors.
+3. Stable training: holds.
+4. Equal time in the same direction: **fails**.
+
+The decision is "Rule 1 fails, or the treatment is clearly worse": keep 0.003, and move to the critic.
+
+## Across seeds
+| | Seed 1 | Seed 2 | Mean of the two |
+|---|---|---|---|
+| ×2 vs ×1, equal games, win share | 53.0% [51.0, 54.9] | 46.3% [45.5, 47.1] | 49.7% |
+| ×2 vs ×1, equal games, place | +0.007 [−0.006, +0.019] | −0.043 [−0.049, −0.038] | −0.018 |
+| ×1 end vs v20525, place | −0.020 | −0.001 | −0.010 |
+| ×2 end vs v20525, place | −0.010 | −0.044 | −0.027 |
+| ×1 held-out mean, place | +0.013 | +0.024 | +0.019 |
+| ×2 held-out mean, place | +0.024 | −0.021 | +0.002 |
+
+These are two independent training runs; their games aren't pooled. The across-seed mean favours ×1, and only ×1 stays positive on the held-out panel in both seeds.
+
+## What this says about the experiments so far
+- **Training-run variance is large, and benchmark intervals don't include it.** The same configuration, from the same start, gave the ×2 arm +0.024 held-out place on seed 1 and −0.021 on seed 2. Each was measured with tight intervals. A benchmark interval covers evaluation noise for *one* trained network. It says nothing about how a second training run of the same setting would come out. The seed-1 screen passed on what this shows was largely run-to-run luck.
+- **Checkpoints move a lot within a run.** The ×2 arm at 48,160 games scored −0.085 place against the ×1 end. Its own end, 1,840 games later, scored −0.043.
+- **The same caveat applies to the earlier single-seed verdicts.** The scenario-start and curriculum treatments were each stopped on one training seed, and so was this screen. Their point estimates (49.1% and 47.5%) are within the spread seen here between two seeds of one setting. Those stops stand under the predeclared rules, but they are weaker evidence than their intervals suggest.
+- **Ordinary training at 0.003 looks consistent on the held-out panel:** held-out place +0.013 and +0.024 on the two seeds, and +0.022 in the curriculum experiment's control. But against its own start it is noise around zero: −0.020, then −0.001.
+
+## Next
+**The critic experiment (per the plan), with one change of method:** screen on **at least three training seeds per arm**. Each 50,000-game arm takes about 0.8 h here, so three seeds per arm is about 5 h of training.
+- **Decide on the across-seed mean** of the equal-games comparison.
+- **Count training seeds, not benchmark games,** as the unit of replication: report the seed-to-seed spread, and judge the effect against it.
+
+The experiment runner already runs several seeds (`-exp-seeds 3`). What's missing is an across-seed summary and screen in the report. That would be a small addition to the critic PR, not a separate diagnostic step.
+
+**Checkpoint:** production stays at **v20525**. No candidate beat it: the best was ×1 seed 2 at 49.9% [49.0, 50.7], place −0.001. The last arm's networks (×2 seed 2, v32565) are now the latest, so return to v20525 before any ordinary training:
+```bash
+go run ./cmd/tideworker -rollback-to 20525
+```
