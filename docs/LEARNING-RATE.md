@@ -64,7 +64,7 @@ The script:
 
 **After the run.** The last arm's networks (B's) are left as the latest, and both ends are pinned. Production stays at the stronger verified ordinary checkpoint (`tideworker -rollback-to 20525`, or to A's end) until an improvement is confirmed.
 
-Results (training seed 1): `docs/LEARNING-RATE-FINDINGS.md` (screen passed; confirmation pending).
+Results: `docs/LEARNING-RATE-FINDINGS.md`. Seed 1 passed the screen; the seed-2 confirmation failed (46.3%, place −0.043), so 0.003 stays.
 
 ## Confirmation rule (frozen before training seed 2)
 This is recorded before the seed-2 run and is not to be changed after seeing its results.

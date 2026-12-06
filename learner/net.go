@@ -48,6 +48,10 @@ type Spec struct {
 	// read besides a decision's mean option (policy.StateNames); the policy
 	// heads don't see it.
 	State []string
+	// Critic names the critic features a decision records
+	// (policy.CriticNames: State, then extras only the residual critic
+	// reads). The value heads read the first len(State) of them.
+	Critic []string
 }
 
 // valueFeatures are the inputs of head h's value estimate.
@@ -77,7 +81,7 @@ func valueInput(opts [][]float64, state []float64, nState int) []float64 {
 // hidden-defenders feature to the attack head. Networks of revisions 0 to 3
 // migrate (new features start at zero weight).
 func TacticsSpec() Spec {
-	s := Spec{Model: "tactics", Rev: 4, Init: map[string]float64{"heuristic": 3, "hostility": 1}, State: policy.StateNames}
+	s := Spec{Model: "tactics", Rev: 4, Init: map[string]float64{"heuristic": 3, "hostility": 1}, State: policy.StateNames, Critic: policy.CriticNames}
 	for h := policy.Head(0); h < policy.NumHeads; h++ {
 		s.Heads = append(s.Heads, HeadDef{Name: policy.HeadNames[h], Features: policy.FeatureNamesOf(h)})
 	}
@@ -149,6 +153,9 @@ type Net struct {
 	// that estimate, so a choice made from an already-won position counts
 	// for less than one that turned a game around.
 	Values []*HeadNet `json:"values"`
+	// Res is the residual state critic (critic experiment treatment;
+	// residual.go), nil otherwise. Value estimates only: play never reads it.
+	Res *Residual `json:"res,omitempty"`
 }
 
 // New returns a fresh network for spec that imitates its reference.
@@ -231,7 +238,7 @@ func (n *Net) Compatible(spec Spec) bool {
 			return false
 		}
 	}
-	return true
+	return n.Res == nil || n.Res.In == spec.residualIn() && len(n.Res.Out) == len(spec.Heads)
 }
 
 // Validate checks that n fits spec completely (every policy and value head,
@@ -266,6 +273,9 @@ func (n *Net) Validate(spec Spec) error {
 				}
 			}
 		}
+	}
+	if n.Res != nil {
+		return n.Res.fits(spec)
 	}
 	return nil
 }

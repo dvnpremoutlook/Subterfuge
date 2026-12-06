@@ -438,6 +438,14 @@ Adam step size (tactics and diplomacy, policy and value heads) by each
 value, from the worker's base rate, and records the effective settings per
 arm. `bash scripts/lr-exp.sh` runs the whole experiment; see
 `docs/LEARNING-RATE.md`.
+**Critic:** `-experiment critic=base,residual` gives the treatment arm's
+trainers a residual state critic: one 64-unit value module per agent and
+family, shared across heads and added to the existing value heads, which
+starts at exactly 0. `-exp-h2h-pairs` sets the head-to-head budget apart
+from the anchors'. With several seeds, the report adds an across-seed
+summary and screen that weights each training seed equally. `bash
+scripts/critic-exp.sh` runs the whole three-seed experiment; see
+`docs/CRITIC.md`.
 **Cross-play:** `tideworker -crossplay 1500,4295,9000,latest` benchmarks every
 pair and prints a win-share table with each lineup's betrayals, survival and
 ore. **Diagnosis:** `-bench A:B -bench-persona-a loyal` gives side A a fixed

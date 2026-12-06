@@ -27,6 +27,7 @@ type arm struct {
 	fixed    []int   // frozen league opponents
 	scenario float64 // share of scenario-start games
 	lrMult   float64 // learning-rate multiplier (0: unchanged)
+	residual bool    // residual state critic (critic=residual)
 	cfg      map[string]learner.Config
 	seed     int
 	end      arena.Lineup
@@ -75,11 +76,15 @@ type expReport struct {
 	Anchors    []string            `json:"anchors"`
 	AnchorInfo []expAnchor         `json:"anchor_roles"`
 	Pairs      int                 `json:"bench_pairs"`
+	H2HPairs   int                 `json:"head_to_head_pairs"`
+	Order      []string            `json:"arm_order"` // the order the arms trained in
 	Pool       *arena.ScenarioPool `json:"scenario_pool,omitempty"`
 	PoolSecs   float64             `json:"scenario_pool_seconds,omitempty"`
 	Arms       []expArm            `json:"arms"`
 	HeadToHead []expH2H            `json:"head_to_head"`
 	Screening  []expScreen         `json:"screening,omitempty"`
+	Across     []expAcross         `json:"across_seeds,omitempty"`
+	AcrossRule string              `json:"across_seed_rule,omitempty"`
 	Rule       string              `json:"rule"`
 }
 
@@ -131,6 +136,7 @@ type expArm struct {
 	Start     string                       `json:"start_weights"` // checked equal to the experiment start's
 	Fixed     []int                        `json:"fixed_versions,omitempty"`
 	LRMult    float64                      `json:"lr_multiplier,omitempty"`
+	Residual  bool                         `json:"residual_critic,omitempty"`
 	Learner   map[string]learner.Config    `json:"learner"` // effective settings per model family
 }
 
@@ -204,13 +210,13 @@ func screen(basis, t, c string, r arena.BenchResult, tIsA bool) expScreen {
 // opponents kept in the league) or "scenario=0,0.1" (share of games that
 // start from a replay-verified mid-game position; see arena/scenario.go).
 func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets trainers, spec, from string, games, seeds, firstSeed int,
-	anchorList string, sources int, outPath string) error {
+	anchorList string, sources, h2hPairs int, outPath string) error {
 	if firstSeed < 1 {
 		return fmt.Errorf("-exp-first-seed %d: want 1 or more", firstSeed)
 	}
 	key, vals, ok := strings.Cut(spec, "=")
-	if !ok || (key != "batch" && key != "fixed" && key != "scenario" && key != "lr_multiplier") {
-		return fmt.Errorf("-experiment %q: want batch=32,96, fixed=none,4295+1500, scenario=0,0.1 or lr_multiplier=1,2", spec)
+	if !ok || (key != "batch" && key != "fixed" && key != "scenario" && key != "lr_multiplier" && key != "critic") {
+		return fmt.Errorf("-experiment %q: want batch=32,96, fixed=none,4295+1500, scenario=0,0.1, lr_multiplier=1,2 or critic=base,residual", spec)
 	}
 	type setting struct {
 		name     string
@@ -218,6 +224,7 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 		fixed    []int
 		scenario float64
 		lrMult   float64
+		residual bool
 	}
 	var settings []setting
 	for _, v := range strings.Split(vals, ",") {
@@ -236,6 +243,12 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 				return fmt.Errorf("-experiment: bad learning-rate multiplier %q (want a finite value > 0)", v)
 			}
 			settings = append(settings, setting{name: "lr ×" + v, lrMult: f})
+			continue
+		case "critic":
+			if v != "base" && v != "residual" {
+				return fmt.Errorf("-experiment: bad critic %q (want base or residual)", v)
+			}
+			settings = append(settings, setting{name: "critic " + v, residual: v == "residual"})
 			continue
 		case "scenario":
 			f, err := strconv.ParseFloat(v, 64)
@@ -296,9 +309,12 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 		anchors = append(anchors, anchor{label, role, l})
 	}
 	pairs := max(1, nets.benchPairs)
+	if h2hPairs <= 0 {
+		h2hPairs = pairs
+	}
 	cfg := engine.DefaultConfig()
 	rep := expReport{Schema: 1, Revision: arena.BuildRevision(), Spec: spec, Games: games, Seeds: seeds, FirstSeed: firstSeed, From: from,
-		StartLabel: startLabel, StartHash: start.Hash(), Pairs: pairs, Rule: screenRule}
+		StartLabel: startLabel, StartHash: start.Hash(), Pairs: pairs, H2HPairs: h2hPairs, Rule: screenRule}
 	for _, an := range anchors {
 		rep.Anchors = append(rep.Anchors, an.label)
 		rep.AnchorInfo = append(rep.AnchorInfo, expAnchor{an.label, an.role, an.l.Hash()})
@@ -331,15 +347,33 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 	// its benchmark seeds (k), so a confirmation with -exp-first-seed 2 is
 	// independent of seed 1 in both
 	for k := firstSeed; k < firstSeed+seeds; k++ {
-		for _, st := range settings {
+		order := settings
+		if key == "critic" && (k-firstSeed)%2 == 1 {
+			// alternate which arm trains first, seed by seed, against drift
+			// in machine speed over a long run
+			order = nil
+			for i := len(settings) - 1; i >= 0; i-- {
+				order = append(order, settings[i])
+			}
+		}
+		for _, st := range order {
 			a := &arm{label: fmt.Sprintf("%s, seed %d", st.name, k), setting: st.name, batch: st.batch, fixed: st.fixed,
-				scenario: st.scenario, lrMult: st.lrMult, seed: k, games: games, vs: map[string]arena.BenchResult{}, stats: &arena.TrainStats{}}
+				scenario: st.scenario, lrMult: st.lrMult, residual: st.residual, seed: k, games: games, vs: map[string]arena.BenchResult{},
+				stats: &arena.TrainStats{}}
+			rep.Order = append(rep.Order, a.label)
 			arms = append(arms, a)
 			start.Into(nets.agents)
 			if got, want := arena.LineupFrom(nets.agents).WeightsHash(), start.WeightsHash(); got != want {
 				return fmt.Errorf("arm %s: starts from networks %s, not the experiment start %s", a.label, got, want)
 			}
 			a.startW = start.WeightsHash()
+			// the critic: every trainer gets a fresh residual (identical
+			// deterministic hidden weights, zero readouts: it adds 0 at the
+			// start) or none
+			for _, b := range nets.agents {
+				b.Tactics.SetResidual(a.residual)
+				b.Diplomacy.SetResidual(a.residual)
+			}
 			// learning rate: every trainer (each agent's tactics and diplomacy:
 			// one Adam step size for its policy and value heads) at base × the
 			// arm's multiplier, back to base after the arm
@@ -412,7 +446,7 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 				continue
 			}
 			la, lb := fmt.Sprintf("%s → v%d", a.label, a.endV), fmt.Sprintf("%s → v%d", b.label, b.endV)
-			r := runBench(ctx, s, 0, a.end, b.end, la, lb, pairs, int64(a.seed), nets.trainParallel, cfg)
+			r := runBench(ctx, s, 0, a.end, b.end, la, lb, h2hPairs, int64(a.seed), nets.trainParallel, cfg)
 			heads = append(heads, expH2H{"equal games", a.label, b.label, a.stats.Games, b.stats.Games, a.hours, b.hours, r})
 			t := time.Duration(min(a.hours, b.hours) * float64(time.Hour))
 			sa, okA := a.at(t)
@@ -421,7 +455,7 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 				continue // no earlier snapshot, or both ended by then: the same as equal games
 			}
 			r = runBench(ctx, s, 0, sa.l, sb.l, fmt.Sprintf("%s @%.1fh (%d games)", a.label, sa.elapsed.Hours(), sa.games),
-				fmt.Sprintf("%s @%.1fh (%d games)", b.label, sb.elapsed.Hours(), sb.games), pairs, int64(a.seed)+7919, nets.trainParallel, cfg)
+				fmt.Sprintf("%s @%.1fh (%d games)", b.label, sb.elapsed.Hours(), sb.games), h2hPairs, int64(a.seed)+7919, nets.trainParallel, cfg)
 			heads = append(heads, expH2H{"equal wall time", a.label, b.label, sa.games, sb.games, sa.elapsed.Hours(), sb.elapsed.Hours(), r})
 		}
 	}
@@ -460,8 +494,10 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 		}
 		return out
 	}
-	isControl := func(a *arm) bool { return a.scenario == 0 && len(a.fixed) == 0 && (a.lrMult == 0 || a.lrMult == 1) }
-	if key == "scenario" || key == "fixed" || key == "lr_multiplier" {
+	isControl := func(a *arm) bool {
+		return a.scenario == 0 && len(a.fixed) == 0 && (a.lrMult == 0 || a.lrMult == 1) && !a.residual
+	}
+	if key == "scenario" || key == "fixed" || key == "lr_multiplier" || key == "critic" {
 		armOf := map[string]*arm{}
 		for _, a := range arms {
 			armOf[a.label] = a
@@ -484,12 +520,79 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 			rep.Screening = append(rep.Screening, sc)
 		}
 	}
+	// across seeds: each training seed one paired sample (critic experiment)
+	if len(rep.Screening) > 0 && (seeds > 1 || key == "critic") {
+		var control string
+		var treatments []string
+		seen := map[string]bool{}
+		for _, a := range arms {
+			if isControl(a) {
+				control = a.setting
+			} else if !seen[a.setting] {
+				seen[a.setting] = true
+				treatments = append(treatments, a.setting)
+			}
+		}
+		find := func(setting string, k int) *arm {
+			for _, a := range arms {
+				if a.setting == setting && a.seed == k {
+					return a
+				}
+			}
+			return nil
+		}
+		for _, tn := range treatments {
+			var per []expSeedResult
+			var failedT, failedC []string
+			for k := firstSeed; k < firstSeed+seeds; k++ {
+				t, c := find(tn, k), find(control, k)
+				if t != nil && t.failed != nil {
+					failedT = append(failedT, t.label)
+				}
+				if c != nil && c.failed != nil {
+					failedC = append(failedC, c.label)
+				}
+				if t == nil || c == nil || t.failed != nil || c.failed != nil {
+					continue
+				}
+				r := expSeedResult{Seed: k, Anchors: map[string]expContrast{}, TreatVsStart: t.vs[anchors[0].label],
+					ControlVsStart: c.vs[anchors[0].label], TreatHours: t.hours, ControlHours: c.hours}
+				gotTime := false
+				for _, sc := range rep.Screening {
+					if sc.Treatment != t.label || sc.Control != c.label {
+						continue
+					}
+					if sc.Basis == "equal games" {
+						r.Share, r.ShareLo, r.ShareHi, r.Diff, r.DiffLo, r.DiffHi = sc.Share, sc.ShareLo, sc.ShareHi, sc.Diff, sc.DiffLo, sc.DiffHi
+					} else {
+						r.TimeBasis, r.TimeShare, r.TimeDiff, gotTime = sc.Basis, sc.Share, sc.Diff, true
+					}
+				}
+				if !gotTime { // no earlier snapshot differed: equal wall time is equal games
+					r.TimeBasis, r.TimeShare, r.TimeDiff = "equal games (no earlier snapshot)", r.Share, r.Diff
+				}
+				var ps, pp []float64
+				for _, an := range anchors {
+					if an.role != "held out" {
+						continue
+					}
+					x := contrast(t.vs[an.label], c.vs[an.label])
+					r.Anchors[an.label] = x
+					ps, pp = append(ps, x.ShareDiff), append(pp, x.PlaceDiff)
+				}
+				r.PanelShare, r.PanelPlace = describe(ps).Mean, describe(pp).Mean
+				per = append(per, r)
+			}
+			rep.Across = append(rep.Across, summariseAcross(tn, control, per, failedT, failedC))
+		}
+		rep.AcrossRule = acrossRule
+	}
 	// summary
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "\nexperiment results (%d games per arm; shares are of games won, with 95%% intervals over pairs of games)\n", games)
 	for _, a := range arms {
 		ea := expArm{Label: a.label, Setting: a.setting, Seed: a.seed, Job: a.jobID, EndV: a.endV, Hours: a.hours, Stats: a.stats,
-			VsAnchors: a.vs, Start: a.startW, Fixed: a.fixed, LRMult: a.lrMult, Learner: a.cfg}
+			VsAnchors: a.vs, Start: a.startW, Fixed: a.fixed, LRMult: a.lrMult, Residual: a.residual, Learner: a.cfg}
 		if a.failed != nil {
 			ea.Failed = a.failed.Error()
 			rep.Arms = append(rep.Arms, ea)
@@ -531,6 +634,17 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 	for _, sc := range rep.Screening {
 		fmt.Fprintf(&sb, "  screen [%s] %s vs %s: %.1f%% (%.1f–%.1f%%), place %+.3f: %s\n", sc.Basis, sc.Treatment, sc.Control,
 			100*sc.Share, 100*sc.ShareLo, 100*sc.ShareHi, sc.Diff, sc.Verdict)
+	}
+	for _, x := range rep.Across {
+		fmt.Fprintf(&sb, "  across seeds: %s vs %s (each seed weighted equally)\n", x.Treatment, x.Control)
+		for _, r := range x.Seeds {
+			fmt.Fprintf(&sb, "      seed %d: equal games %.1f%% (%.1f–%.1f%%) place %+.3f; %s %.1f%% place %+.3f; panel share %+.1f pts place %+.3f\n",
+				r.Seed, 100*r.Share, 100*r.ShareLo, 100*r.ShareHi, r.Diff, r.TimeBasis, 100*r.TimeShare, r.TimeDiff, 100*r.PanelShare, r.PanelPlace)
+		}
+		fmt.Fprintf(&sb, "      mean: equal games %.1f%% (SD %.1f, range %.1f–%.1f) place %+.3f (SD %.3f); equal time %.1f%% place %+.3f; panel %+.1f pts place %+.3f; %d of %d seeds favour\n",
+			100*x.Share.Mean, 100*x.Share.SD, 100*x.Share.Min, 100*x.Share.Max, x.Diff.Mean, x.Diff.SD, 100*x.TimeShare.Mean, x.TimeDiff.Mean,
+			100*x.PanelShare.Mean, x.PanelPlace.Mean, x.Favouring, len(x.Seeds))
+		fmt.Fprintf(&sb, "      verdict: %s\n", x.Verdict)
 	}
 	fmt.Fprintf(&sb, "  An interval that includes 50%% (place 0) is inconclusive, not a tie. The last arm's networks are now the latest;\n")
 	fmt.Fprintf(&sb, "  to continue from another arm, tideworker -rollback-to its version (all are pinned).\n")

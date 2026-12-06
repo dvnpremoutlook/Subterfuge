@@ -513,7 +513,10 @@ type TrainStats struct {
 	// 100 updates.
 	Health map[string]float64 `json:"health"`
 	Late   map[string]float64 `json:"health_last_100"`
-	health []map[string]float64
+	// NonFinite counts update signals that were NaN or infinite (invalid
+	// updates); 0 in a healthy run.
+	NonFinite int `json:"non_finite_signals"`
+	health    []map[string]float64
 }
 
 // addHealth records one update's training signals.
@@ -525,12 +528,29 @@ func (st *TrainStats) addHealth(ups []Update) {
 		if strings.Contains(m.Model, "dipl") {
 			fam = "diplomacy"
 		}
-		for k, v := range map[string]float64{"explained_var": m.ExplainedVar, "adv_std": m.AdvStd, "kl": m.KL,
-			"clip_frac": m.ClipFrac, "grad_norm": m.GradNorm, "value_loss": m.ValueLoss} {
-			if !math.IsNaN(v) && !math.IsInf(v, 0) {
-				sum[fam+"/"+k] += v
-				n[fam+"/"+k]++
+		sig := map[string]float64{"explained_var": m.ExplainedVar, "adv_std": m.AdvStd, "kl": m.KL,
+			"clip_frac": m.ClipFrac, "grad_norm": m.GradNorm, "value_loss": m.ValueLoss,
+			"explained_var_base": m.ExplainedVarBase, "value_bias": m.ValueBias}
+		if m.ResGradNorm != 0 || m.ResidualStd != 0 { // residual critic (critic experiment)
+			sig["residual_std"], sig["res_grad_norm"] = m.ResidualStd, m.ResGradNorm
+		}
+		ent, ne := 0.0, 0.0
+		for _, e := range m.Entropy {
+			ent, ne = ent+e, ne+1
+		}
+		if ne > 0 {
+			sig["entropy"] = ent / ne
+		}
+		for h, v := range m.ExplainedVarByHead {
+			sig["explained_var/"+h] = v
+		}
+		for k, v := range sig {
+			if math.IsNaN(v) || math.IsInf(v, 0) {
+				st.NonFinite++
+				continue
 			}
+			sum[fam+"/"+k] += v
+			n[fam+"/"+k]++
 		}
 	}
 	one := map[string]float64{}

@@ -88,6 +88,7 @@ func main() {
 	expFirstSeed := flag.Int("exp-first-seed", 1, "with -experiment: the first training seed (e.g. 2 for a confirmation independent of an earlier seed-1 run; also sets fresh benchmark seeds)")
 	expAnchors := flag.String("exp-anchors", "", `comma-separated fixed opponents each arm's result is benchmarked against (versions or "fresh"), besides its start`)
 	expSources := flag.Int("exp-scenario-sources", 1000, "with -experiment scenario=…: source games for the scenario pool (up to 3 restart positions each)")
+	expH2HPairs := flag.Int("exp-h2h-pairs", 0, "with -experiment: map pairs for each head-to-head between arms (0 = -bench-pairs, which still sets the anchor benchmarks)")
 	expOut := flag.String("exp-out", "", "with -experiment: also write the results, with provenance, to this JSON file")
 	rollbackTo := flag.Int("rollback-to", 0, "store every agent's networks as they were at this version (or the nearest kept one before it) as their latest versions and exit")
 	flag.Parse()
@@ -306,7 +307,7 @@ func main() {
 	nets.benchPairs, nets.benchAnchor = *benchPairs, *benchAnchor
 	nets.recordDir, nets.recordEvery = *recordDir, *recordEvery
 	if *experiment != "" {
-		if err := runExperiment(ctx, s, *name, nets, *experiment, *expFrom, *expGames, *expSeeds, *expFirstSeed, *expAnchors, *expSources, *expOut); err != nil {
+		if err := runExperiment(ctx, s, *name, nets, *experiment, *expFrom, *expGames, *expSeeds, *expFirstSeed, *expAnchors, *expSources, *expH2HPairs, *expOut); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -935,6 +936,15 @@ func crossplayCmd(ctx context.Context, s *pgstore.Store, list string, pairs int)
 // one before it: weights are kept every 250 versions) as their next
 // versions. Every model is checked before anything is written.
 func rollback(ctx context.Context, s *pgstore.Store, v int) error {
+	// a training worker would overwrite the rollback with its own next update
+	release, ok, err := s.TrainingLock(ctx)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New("another worker is training on this database; stop it before rolling back")
+	}
+	defer release()
 	type item struct {
 		spec learner.Spec
 		n    *learner.Net

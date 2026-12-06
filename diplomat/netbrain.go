@@ -72,7 +72,7 @@ func DiplomacySpec() learner.Spec {
 	}
 	v1 := learner.Spec{Model: "diplomacy", Rev: 1, Init: map[string]float64{"heuristic": 3}, Heads: heads}
 	return learner.Spec{Model: "diplomacy", Rev: 2, Init: map[string]float64{"heuristic": 3}, Heads: heads,
-		State: policy.StateNames, From: []learner.Spec{v1}}
+		State: policy.StateNames, Critic: policy.CriticNames, From: []learner.Spec{v1}}
 }
 
 // Picker chooses among options with one head (a *learner.Sampler).
@@ -90,9 +90,15 @@ type statePicker interface {
 func (b *NetBrain) pick(s *Situation, h int, opts [][]float64) int {
 	if sp, ok := b.Net.(statePicker); ok && s.obs != nil {
 		if b.stateObs != s.obs || b.state == nil {
-			b.state, b.stateObs = policy.StateOf(s.obs, s.MaxH, s.VictoryOre), s.obs
+			payoutH := 0.0
+			if s.cfg != nil {
+				payoutH = s.cfg.RigPayoutH
+			}
+			b.state, b.stateObs, b.picks = policy.CriticStateOf(s.obs, s.MaxH, s.VictoryOre, payoutH), s.obs, 0
 		}
-		return sp.PickHeadState(h, opts, b.state)
+		st := policy.WithPick(b.state, b.picks)
+		b.picks++
+		return sp.PickHeadState(h, opts, st)
 	}
 	return b.Net.PickHead(h, opts)
 }
@@ -106,8 +112,9 @@ type NetBrain struct {
 	Persona  string
 	Net      Picker
 	ref      *Scripted
-	state    []float64 // the situation summary for value estimates, for stateObs
+	state    []float64 // the situation summary for value estimates (policy.CriticStateOf), for stateObs
 	stateObs *engine.Observation
+	picks    int // decisions recorded for stateObs so far
 }
 
 // NewNetBrain plays through the network with persona's choices as the hint.
