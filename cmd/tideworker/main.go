@@ -85,6 +85,7 @@ func main() {
 	expFrom := flag.String("exp-from", "latest", "networks every arm of the experiment starts from (latest or a version; pinned)")
 	expGames := flag.Int("exp-games", 48000, "training games per experiment arm")
 	expSeeds := flag.Int("exp-seeds", 1, "independent training seeds per arm")
+	expFirstSeed := flag.Int("exp-first-seed", 1, "with -experiment: the first training seed (e.g. 2 for a confirmation independent of an earlier seed-1 run; also sets fresh benchmark seeds)")
 	expAnchors := flag.String("exp-anchors", "", `comma-separated fixed opponents each arm's result is benchmarked against (versions or "fresh"), besides its start`)
 	expSources := flag.Int("exp-scenario-sources", 1000, "with -experiment scenario=…: source games for the scenario pool (up to 3 restart positions each)")
 	expOut := flag.String("exp-out", "", "with -experiment: also write the results, with provenance, to this JSON file")
@@ -305,7 +306,7 @@ func main() {
 	nets.benchPairs, nets.benchAnchor = *benchPairs, *benchAnchor
 	nets.recordDir, nets.recordEvery = *recordDir, *recordEvery
 	if *experiment != "" {
-		if err := runExperiment(ctx, s, *name, nets, *experiment, *expFrom, *expGames, *expSeeds, *expAnchors, *expSources, *expOut); err != nil {
+		if err := runExperiment(ctx, s, *name, nets, *experiment, *expFrom, *expGames, *expSeeds, *expFirstSeed, *expAnchors, *expSources, *expOut); err != nil {
 			log.Fatal(err)
 		}
 		return

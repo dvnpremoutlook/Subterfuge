@@ -60,6 +60,8 @@ The script:
 
 **Prerequisites:** Postgres, and no other training worker or heavy load.
 
-**Options:** `FROM`, `MULT`, `ANCHORS`, `GAMES` and `PAIRS` override the defaults. Don't pass `-lr` to the worker: the multiplier applies to the worker's base rate, and the smoke run checks it is 0.003.
+**Options:** `FROM`, `MULT`, `ANCHORS`, `GAMES`, `PAIRS` and `SEED` override the defaults. `SEED=2 PAIRS=5000` is the confirmation: an independent training seed and fresh benchmark seeds, with outputs on `data/lr-exp-seed2`. Don't pass `-lr` to the worker: the multiplier applies to the worker's base rate, and the smoke run checks it is 0.003.
 
 **After the run.** The last arm's networks (B's) are left as the latest, and both ends are pinned. Production stays at the stronger verified ordinary checkpoint (`tideworker -rollback-to 20525`, or to A's end) until an improvement is confirmed.
+
+Results (training seed 1): `docs/LEARNING-RATE-FINDINGS.md` (screen passed; confirmation pending).
