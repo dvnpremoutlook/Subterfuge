@@ -65,3 +65,33 @@ The script:
 **After the run.** The last arm's networks (B's) are left as the latest, and both ends are pinned. Production stays at the stronger verified ordinary checkpoint (`tideworker -rollback-to 20525`, or to A's end) until an improvement is confirmed.
 
 Results (training seed 1): `docs/LEARNING-RATE-FINDINGS.md` (screen passed; confirmation pending).
+
+## Confirmation rule (frozen before training seed 2)
+This is recorded before the seed-2 run and is not to be changed after seeing its results.
+
+**The run.** `SEED=2 PAIRS=5000 bash scripts/lr-exp.sh`: the same start (v20525), rates (0.003, 0.006), budget, settings and anchors as seed 1.
+
+**Seeds, as the code derives them:**
+- **Training:** the job seed is 1,000,003·2, so both arms of the confirmation share one game schedule, which differs from seed 1's.
+- **Benchmarks:** game seeds are 2·7,919 + pair index (15,838–20,837 for 5,000 pairs). Seed 1 used 7,919–8,918, so there is no overlap.
+- **Equal-time benchmark:** it uses (2 + 7,919)·7,919 + pair index, also disjoint from seed 1's.
+
+**×2 is confirmed only if all of these hold in the seed-2 run:**
+1. **Equal games:** treatment win share ≥ 52% and place difference > 0, i.e. the same screen as seed 1. The report's screen verdict says "promote".
+2. **No clear held-out harm:** the report's `degraded_vs_held_out` list is empty.
+3. **Stable training:** both arms complete 50,000 games, with no guard stop or restore and no failed arm. The health signals stay finite, with no sustained rise in KL or clipping over the last 100 updates relative to the run mean.
+4. **Equal wall time points the same way:** treatment win share > 50% and place difference > 0.
+
+**Reporting.**
+- Intervals are reported for every comparison; passing a point-estimate screen isn't the same as the lower bound clearing it.
+- Seeds 1 and 2 are reported separately, with a simple across-seed summary: the mean of the two equal-games results.
+- Games are not pooled as if they were more training runs.
+
+**Decisions:**
+| Seed-2 result | Decision |
+|---|---|
+| All four hold | Adopt 0.006 as the default for future training. Its checkpoints are **not** promoted by this. |
+| Rule 1 fails, or the treatment is clearly worse | Keep 0.003. Move to the critic experiment, with no further rate search on this data. |
+| Marginal or inconsistent (e.g. 1 holds but 4 doesn't) | Report it as such and keep 0.003. Another seed would be a separate, declared decision. |
+
+**Checkpoint promotion is a separate gate.** Production stays at v20525 until a pinned candidate beats it on fresh paired maps, with place difference > 0 and no clear deterioration against the historical anchors. If 0.006 is confirmed but neither end beats v20525, future 0.006 training starts from v20525.
