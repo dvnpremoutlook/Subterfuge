@@ -1,0 +1,775 @@
+{
+  "schema_version": 1,
+  "code_revision": "e9433e49ec23796989aec7c3c5184322881217d6 (ldflags)",
+  "spec": "lr_multiplier=1,2",
+  "games_per_arm": 50000,
+  "seeds": 1,
+  "first_seed": 2,
+  "from": "20525",
+  "start_label": "v20525",
+  "start_networks": "60e0e4656cbfdcbd",
+  "anchors": [
+    "v20525 (experiment start)",
+    "v15105",
+    "v13229",
+    "v9000",
+    "v11073"
+  ],
+  "anchor_roles": [
+    {
+      "label": "v20525 (experiment start)",
+      "role": "common start",
+      "networks": "60e0e4656cbfdcbd"
+    },
+    {
+      "label": "v15105",
+      "role": "held out",
+      "networks": "bbb6ba105fea0e8a"
+    },
+    {
+      "label": "v13229",
+      "role": "held out",
+      "networks": "953546819b96b279"
+    },
+    {
+      "label": "v9000",
+      "role": "held out",
+      "networks": "cd72203f1d87c09c"
+    },
+    {
+      "label": "v11073",
+      "role": "held out",
+      "networks": "1de0d2609bff43cd"
+    }
+  ],
+  "bench_pairs": 5000,
+  "arms": [
+    {
+      "label": "lr ×1, seed 2",
+      "setting": "lr ×1",
+      "seed": 2,
+      "job": 38,
+      "end_version": 31001,
+      "end_networks": "d2700087e08f53f0",
+      "train_hours": 0.8104986896536112,
+      "stats": {
+        "games": 50000,
+        "scenario_games": 0,
+        "scenario_restore_failed": 0,
+        "sim_hours": 8180165.400002369,
+        "prefix_hours": 0,
+        "tactics_steps": 61137442,
+        "diplomacy_steps": 175885533,
+        "learning_seats": 400591,
+        "updates": 1563,
+        "scenario_by_third": [
+          0,
+          0,
+          0
+        ],
+        "seats": {
+          "current": 400591,
+          "recent": 99409
+        },
+        "current_by_agent": {
+          "agent-1": 40076,
+          "agent-10": 40064,
+          "agent-2": 40065,
+          "agent-3": 40055,
+          "agent-4": 40057,
+          "agent-5": 40070,
+          "agent-6": 40054,
+          "agent-7": 40056,
+          "agent-8": 40056,
+          "agent-9": 40038
+        },
+        "health": {
+          "diplomacy/adv_std": 0.7177459298658295,
+          "diplomacy/clip_frac": 0.00032898455270792093,
+          "diplomacy/explained_var": 0.43730326588902035,
+          "diplomacy/grad_norm": 0.28830722267100234,
+          "diplomacy/kl": 0.0003874740444910306,
+          "diplomacy/value_loss": 0.5558549034727401,
+          "tactics/adv_std": 0.7234525005217518,
+          "tactics/clip_frac": 0.0023835442249152444,
+          "tactics/explained_var": 0.42976348659606667,
+          "tactics/grad_norm": 0.17446715589515138,
+          "tactics/kl": 0.0008546035301757337,
+          "tactics/value_loss": 0.5611613226623918
+        },
+        "health_last_100": {
+          "diplomacy/adv_std": 0.7073495189803058,
+          "diplomacy/clip_frac": 0.0003183829417584037,
+          "diplomacy/explained_var": 0.4529825880979335,
+          "diplomacy/grad_norm": 0.2856086106534603,
+          "diplomacy/kl": 0.0003866736719786209,
+          "diplomacy/value_loss": 0.5407617347963651,
+          "tactics/adv_std": 0.7147705355341394,
+          "tactics/clip_frac": 0.0025257036140933593,
+          "tactics/explained_var": 0.4421956707636281,
+          "tactics/grad_norm": 0.17379825897113474,
+          "tactics/kl": 0.0008772837661308159,
+          "tactics/value_loss": 0.5483944286139727
+        }
+      },
+      "vs_anchors": {
+        "v11073": {
+          "games": 10000,
+          "wins_a": 5112,
+          "wins_b": 4888,
+          "no_winner": 0,
+          "share": 0.5112,
+          "share_lo": 0.5025718164687226,
+          "share_hi": 0.5198281835312774,
+          "place_a": 0.02075100000000004,
+          "place_b": -0.02075100000000004,
+          "diff": 0.04150200000000004,
+          "diff_lo": 0.03582722985446576,
+          "diff_hi": 0.04717677014553432,
+          "ore_a": 126.1308922000001,
+          "ore_b": 122.75899839999985,
+          "hours": 156.0217200000019,
+          "betray_a": 5.0068,
+          "betray_b": 4.3851,
+          "alive_a": 0.97992,
+          "alive_b": 0.97458,
+          "pacts": 27.5054,
+          "side_a": {
+            "attacks": 30.62712,
+            "player_attacks": 11.14622,
+            "dormant_attacks": 19.4809,
+            "reserve_attacks": 2.247,
+            "package_attacks": 0.87224,
+            "specs_launched": 9.77134
+          },
+          "side_b": {
+            "attacks": 32.91308,
+            "player_attacks": 13.67826,
+            "dormant_attacks": 19.23482,
+            "reserve_attacks": 4.48222,
+            "package_attacks": 1.50756,
+            "specs_launched": 10.25662
+          },
+          "pairs_completed": 5000
+        },
+        "v13229": {
+          "games": 10000,
+          "wins_a": 4901,
+          "wins_b": 5099,
+          "no_winner": 0,
+          "share": 0.4901,
+          "share_lo": 0.48156686389191156,
+          "share_hi": 0.4986331361080884,
+          "place_a": -0.002944000000000003,
+          "place_b": 0.002944000000000003,
+          "diff": -0.005888000000000027,
+          "diff_lo": -0.0115789869678649,
+          "diff_hi": -0.00019701303213515327,
+          "ore_a": 124.60692100000043,
+          "ore_b": 125.37970580000042,
+          "hours": 155.3842100000017,
+          "betray_a": 4.9963,
+          "betray_b": 4.2961,
+          "alive_a": 0.97836,
+          "alive_b": 0.97426,
+          "pacts": 27.9338,
+          "side_a": {
+            "attacks": 30.581,
+            "player_attacks": 11.12236,
+            "dormant_attacks": 19.45864,
+            "reserve_attacks": 2.203,
+            "package_attacks": 0.8741,
+            "specs_launched": 9.74794
+          },
+          "side_b": {
+            "attacks": 35.4631,
+            "player_attacks": 14.70308,
+            "dormant_attacks": 20.76002,
+            "reserve_attacks": 4.0996,
+            "package_attacks": 1.36766,
+            "specs_launched": 10.31766
+          },
+          "pairs_completed": 5000
+        },
+        "v15105": {
+          "games": 10000,
+          "wins_a": 5390,
+          "wins_b": 4610,
+          "no_winner": 0,
+          "share": 0.539,
+          "share_lo": 0.5305425321145978,
+          "share_hi": 0.5474574678854023,
+          "place_a": 0.014812999999999984,
+          "place_b": -0.014812999999999984,
+          "diff": 0.02962599999999999,
+          "diff_lo": 0.02410826856448131,
+          "diff_hi": 0.03514373143551867,
+          "ore_a": 128.07811939999982,
+          "ore_b": 125.28137640000017,
+          "hours": 156.49151000000157,
+          "betray_a": 4.9807,
+          "betray_b": 2.4055,
+          "alive_a": 0.97822,
+          "alive_b": 0.97842,
+          "pacts": 25.9187,
+          "side_a": {
+            "attacks": 30.2797,
+            "player_attacks": 10.8192,
+            "dormant_attacks": 19.4605,
+            "reserve_attacks": 2.16354,
+            "package_attacks": 0.84388,
+            "specs_launched": 9.7418
+          },
+          "side_b": {
+            "attacks": 31.8891,
+            "player_attacks": 11.54196,
+            "dormant_attacks": 20.34714,
+            "reserve_attacks": 2.06164,
+            "package_attacks": 0.77918,
+            "specs_launched": 10.13534
+          },
+          "pairs_completed": 5000
+        },
+        "v20525 (experiment start)": {
+          "games": 10000,
+          "wins_a": 4986,
+          "wins_b": 5014,
+          "no_winner": 0,
+          "share": 0.4986,
+          "share_lo": 0.4902975555280601,
+          "share_hi": 0.5069024444719399,
+          "place_a": -0.0006529999999999993,
+          "place_b": 0.0006530000000000002,
+          "diff": -0.0013059999999999955,
+          "diff_lo": -0.006807649364880963,
+          "diff_hi": 0.004195649364880972,
+          "ore_a": 126.0486241999998,
+          "ore_b": 126.03665979999985,
+          "hours": 154.83918000000105,
+          "betray_a": 5.0141,
+          "betray_b": 5.0614,
+          "alive_a": 0.97678,
+          "alive_b": 0.9745,
+          "pacts": 25.3564,
+          "side_a": {
+            "attacks": 30.36054,
+            "player_attacks": 10.8324,
+            "dormant_attacks": 19.52814,
+            "reserve_attacks": 2.158,
+            "package_attacks": 0.85392,
+            "specs_launched": 9.6067
+          },
+          "side_b": {
+            "attacks": 32.32526,
+            "player_attacks": 13.03988,
+            "dormant_attacks": 19.28538,
+            "reserve_attacks": 2.95506,
+            "package_attacks": 1.02102,
+            "specs_launched": 10.72674
+          },
+          "pairs_completed": 5000
+        },
+        "v9000": {
+          "games": 10000,
+          "wins_a": 5122,
+          "wins_b": 4878,
+          "no_winner": 0,
+          "share": 0.5122,
+          "share_lo": 0.5035773135627298,
+          "share_hi": 0.5208226864372701,
+          "place_a": 0.016120999999999993,
+          "place_b": -0.016120999999999993,
+          "diff": 0.032242000000000035,
+          "diff_lo": 0.026607345444560167,
+          "diff_hi": 0.0378766545554399,
+          "ore_a": 126.89356720000008,
+          "ore_b": 124.4597788,
+          "hours": 154.5251500000018,
+          "betray_a": 4.8936,
+          "betray_b": 2.5776,
+          "alive_a": 0.98232,
+          "alive_b": 0.9735,
+          "pacts": 25.3741,
+          "side_a": {
+            "attacks": 30.02794,
+            "player_attacks": 10.62928,
+            "dormant_attacks": 19.39866,
+            "reserve_attacks": 2.14354,
+            "package_attacks": 0.8539,
+            "specs_launched": 9.67668
+          },
+          "side_b": {
+            "attacks": 33.44234,
+            "player_attacks": 12.63202,
+            "dormant_attacks": 20.81032,
+            "reserve_attacks": 4.16586,
+            "package_attacks": 1.62802,
+            "specs_launched": 9.88498
+          },
+          "pairs_completed": 5000
+        }
+      },
+      "held_out_aggregate": {
+        "anchors": 4,
+        "share": 0.513125,
+        "share_lo": 0.5088446711040749,
+        "share_hi": 0.5174053288959252,
+        "place_diff": 0.02437050000000001,
+        "diff_lo": 0.021555528407928595,
+        "diff_hi": 0.027185471592071426
+      },
+      "start_weights": "84b5e09984ed7fb1",
+      "lr_multiplier": 1,
+      "learner": {
+        "diplomacy": {
+          "LR": 0.003,
+          "Entropy": 0.01,
+          "EntropyFloor": 0.6,
+          "ClipNorm": 1,
+          "Epochs": 3,
+          "Clip": 0.2
+        },
+        "tactics": {
+          "LR": 0.003,
+          "Entropy": 0.01,
+          "EntropyFloor": 0.6,
+          "ClipNorm": 1,
+          "Epochs": 3,
+          "Clip": 0.2
+        }
+      }
+    },
+    {
+      "label": "lr ×2, seed 2",
+      "setting": "lr ×2",
+      "seed": 2,
+      "job": 39,
+      "end_version": 32565,
+      "end_networks": "57a568fd161cb89d",
+      "train_hours": 0.8307312264552777,
+      "stats": {
+        "games": 50000,
+        "scenario_games": 0,
+        "scenario_restore_failed": 0,
+        "sim_hours": 8209522.2000024775,
+        "prefix_hours": 0,
+        "tactics_steps": 61806871,
+        "diplomacy_steps": 176205650,
+        "learning_seats": 400591,
+        "updates": 1563,
+        "scenario_by_third": [
+          0,
+          0,
+          0
+        ],
+        "seats": {
+          "current": 400591,
+          "recent": 99409
+        },
+        "current_by_agent": {
+          "agent-1": 40076,
+          "agent-10": 40064,
+          "agent-2": 40065,
+          "agent-3": 40055,
+          "agent-4": 40057,
+          "agent-5": 40070,
+          "agent-6": 40054,
+          "agent-7": 40056,
+          "agent-8": 40056,
+          "agent-9": 40038
+        },
+        "health": {
+          "diplomacy/adv_std": 0.7207997452074519,
+          "diplomacy/clip_frac": 0.0014791166098992276,
+          "diplomacy/explained_var": 0.4339500017079323,
+          "diplomacy/grad_norm": 0.3357271098823214,
+          "diplomacy/kl": 0.0009808594544423615,
+          "diplomacy/value_loss": 0.568981058505955,
+          "tactics/adv_std": 0.7278128831875217,
+          "tactics/clip_frac": 0.0074791984753367425,
+          "tactics/explained_var": 0.423576511446402,
+          "tactics/grad_norm": 0.20740028050158152,
+          "tactics/kl": 0.0018767192025257945,
+          "tactics/value_loss": 0.5752629318009012
+        },
+        "health_last_100": {
+          "diplomacy/adv_std": 0.7161762834468187,
+          "diplomacy/clip_frac": 0.0011782252395927065,
+          "diplomacy/explained_var": 0.43940283913508277,
+          "diplomacy/grad_norm": 0.31074608390549324,
+          "diplomacy/kl": 0.000750594423406525,
+          "diplomacy/value_loss": 0.5580144478149315,
+          "tactics/adv_std": 0.7233489092201216,
+          "tactics/clip_frac": 0.007063477029683495,
+          "tactics/explained_var": 0.42831150095261883,
+          "tactics/grad_norm": 0.19660456113727082,
+          "tactics/kl": 0.0017756811715050902,
+          "tactics/value_loss": 0.5671157226409764
+        }
+      },
+      "vs_anchors": {
+        "v11073": {
+          "games": 10000,
+          "wins_a": 4752,
+          "wins_b": 5248,
+          "no_winner": 0,
+          "share": 0.4752,
+          "share_lo": 0.4666473899951663,
+          "share_hi": 0.4837526100048337,
+          "place_a": -0.0005450000000000007,
+          "place_b": 0.0005450000000000021,
+          "diff": -0.001090000000000005,
+          "diff_lo": -0.006770735476161251,
+          "diff_hi": 0.004590735476161241,
+          "ore_a": 123.44960899999987,
+          "ore_b": 124.02139700000018,
+          "hours": 157.31556000000123,
+          "betray_a": 4.5084,
+          "betray_b": 4.2338,
+          "alive_a": 0.9766,
+          "alive_b": 0.97028,
+          "pacts": 29.0765,
+          "side_a": {
+            "attacks": 33.97296,
+            "player_attacks": 11.75106,
+            "dormant_attacks": 22.2219,
+            "reserve_attacks": 2.49058,
+            "package_attacks": 1.10638,
+            "specs_launched": 10.63124
+          },
+          "side_b": {
+            "attacks": 33.45384,
+            "player_attacks": 13.99576,
+            "dormant_attacks": 19.45808,
+            "reserve_attacks": 4.59386,
+            "package_attacks": 1.52492,
+            "specs_launched": 10.39864
+          },
+          "pairs_completed": 5000
+        },
+        "v13229": {
+          "games": 10000,
+          "wins_a": 4512,
+          "wins_b": 5488,
+          "no_winner": 0,
+          "share": 0.4512,
+          "share_lo": 0.4426458806057593,
+          "share_hi": 0.45975411939424066,
+          "place_a": -0.024497999999999992,
+          "place_b": 0.024497999999999992,
+          "diff": -0.04899599999999981,
+          "diff_lo": -0.054751621029830964,
+          "diff_hi": -0.04324037897016866,
+          "ore_a": 122.67145079999976,
+          "ore_b": 127.10604399999961,
+          "hours": 157.39648000000125,
+          "betray_a": 4.5814,
+          "betray_b": 4.0657,
+          "alive_a": 0.97538,
+          "alive_b": 0.96978,
+          "pacts": 29.661,
+          "side_a": {
+            "attacks": 34.1548,
+            "player_attacks": 11.96168,
+            "dormant_attacks": 22.19312,
+            "reserve_attacks": 2.52144,
+            "package_attacks": 1.11714,
+            "specs_launched": 10.67732
+          },
+          "side_b": {
+            "attacks": 36.22188,
+            "player_attacks": 15.23948,
+            "dormant_attacks": 20.9824,
+            "reserve_attacks": 4.31884,
+            "package_attacks": 1.3867,
+            "specs_launched": 10.50444
+          },
+          "pairs_completed": 5000
+        },
+        "v15105": {
+          "games": 10000,
+          "wins_a": 5010,
+          "wins_b": 4990,
+          "no_winner": 0,
+          "share": 0.501,
+          "share_lo": 0.492683638773309,
+          "share_hi": 0.509316361226691,
+          "place_a": -0.008832666666666647,
+          "place_b": 0.008832666666666647,
+          "diff": -0.01766533333333329,
+          "diff_lo": -0.023213634050859595,
+          "diff_hi": -0.012117032615806985,
+          "ore_a": 126.02541279999971,
+          "ore_b": 127.16669319999981,
+          "hours": 158.32088000000118,
+          "betray_a": 4.4605,
+          "betray_b": 2.3481,
+          "alive_a": 0.97448,
+          "alive_b": 0.97554,
+          "pacts": 27.8887,
+          "side_a": {
+            "attacks": 33.73136,
+            "player_attacks": 11.55968,
+            "dormant_attacks": 22.17168,
+            "reserve_attacks": 2.43952,
+            "package_attacks": 1.08824,
+            "specs_launched": 10.65382
+          },
+          "side_b": {
+            "attacks": 32.45534,
+            "player_attacks": 11.86706,
+            "dormant_attacks": 20.58828,
+            "reserve_attacks": 2.15466,
+            "package_attacks": 0.78814,
+            "specs_launched": 10.41484
+          },
+          "pairs_completed": 5000
+        },
+        "v20525 (experiment start)": {
+          "games": 10000,
+          "wins_a": 4584,
+          "wins_b": 5416,
+          "no_winner": 0,
+          "share": 0.4584,
+          "share_lo": 0.45002056021305553,
+          "share_hi": 0.4667794397869444,
+          "place_a": -0.022178666666666576,
+          "place_b": 0.022178666666666576,
+          "diff": -0.04435733333333352,
+          "diff_lo": -0.04996747938034906,
+          "diff_hi": -0.03874718728631798,
+          "ore_a": 123.70264480000023,
+          "ore_b": 127.4512891999995,
+          "hours": 156.3154000000017,
+          "betray_a": 4.4859,
+          "betray_b": 4.8299,
+          "alive_a": 0.97368,
+          "alive_b": 0.97116,
+          "pacts": 26.9224,
+          "side_a": {
+            "attacks": 33.79162,
+            "player_attacks": 11.5454,
+            "dormant_attacks": 22.24622,
+            "reserve_attacks": 2.38834,
+            "package_attacks": 1.08062,
+            "specs_launched": 10.4347
+          },
+          "side_b": {
+            "attacks": 32.8177,
+            "player_attacks": 13.33492,
+            "dormant_attacks": 19.48278,
+            "reserve_attacks": 3.07796,
+            "package_attacks": 1.0388,
+            "specs_launched": 10.8986
+          },
+          "pairs_completed": 5000
+        },
+        "v9000": {
+          "games": 10000,
+          "wins_a": 4746,
+          "wins_b": 5254,
+          "no_winner": 0,
+          "share": 0.4746,
+          "share_lo": 0.4661709364404287,
+          "share_hi": 0.48302906355957137,
+          "place_a": -0.007306999999999985,
+          "place_b": 0.0073069999999999845,
+          "diff": -0.014613999999999983,
+          "diff_lo": -0.020213415911602167,
+          "diff_hi": -0.009014584088397799,
+          "ore_a": 124.01568919999967,
+          "ore_b": 125.59649159999971,
+          "hours": 155.97552000000098,
+          "betray_a": 4.4648,
+          "betray_b": 2.5221,
+          "alive_a": 0.97864,
+          "alive_b": 0.97192,
+          "pacts": 27.2534,
+          "side_a": {
+            "attacks": 33.49252,
+            "player_attacks": 11.3458,
+            "dormant_attacks": 22.14672,
+            "reserve_attacks": 2.39004,
+            "package_attacks": 1.09808,
+            "specs_launched": 10.50908
+          },
+          "side_b": {
+            "attacks": 34.14372,
+            "player_attacks": 13.11694,
+            "dormant_attacks": 21.02678,
+            "reserve_attacks": 4.37496,
+            "package_attacks": 1.66946,
+            "specs_launched": 10.05992
+          },
+          "pairs_completed": 5000
+        }
+      },
+      "held_out_aggregate": {
+        "anchors": 4,
+        "share": 0.47550000000000003,
+        "share_lo": 0.47126819281327553,
+        "share_hi": 0.47973180718672453,
+        "place_diff": -0.020591333333333274,
+        "diff_lo": -0.023414618525183787,
+        "diff_hi": -0.01776804814148276
+      },
+      "start_weights": "84b5e09984ed7fb1",
+      "lr_multiplier": 2,
+      "learner": {
+        "diplomacy": {
+          "LR": 0.006,
+          "Entropy": 0.01,
+          "EntropyFloor": 0.6,
+          "ClipNorm": 1,
+          "Epochs": 3,
+          "Clip": 0.2
+        },
+        "tactics": {
+          "LR": 0.006,
+          "Entropy": 0.01,
+          "EntropyFloor": 0.6,
+          "ClipNorm": 1,
+          "Epochs": 3,
+          "Clip": 0.2
+        }
+      }
+    }
+  ],
+  "head_to_head": [
+    {
+      "basis": "equal games",
+      "a": "lr ×1, seed 2",
+      "b": "lr ×2, seed 2",
+      "a_games": 50000,
+      "b_games": 50000,
+      "a_hours": 0.8104986896536112,
+      "b_hours": 0.8307312264552777,
+      "result": {
+        "games": 10000,
+        "wins_a": 5371,
+        "wins_b": 4629,
+        "no_winner": 0,
+        "share": 0.5371,
+        "share_lo": 0.5287801932410844,
+        "share_hi": 0.5454198067589157,
+        "place_a": 0.021607000000000015,
+        "place_b": -0.021607000000000015,
+        "diff": 0.043213999999999975,
+        "diff_lo": 0.03774618644134969,
+        "diff_hi": 0.04868181355865026,
+        "ore_a": 127.29560699999999,
+        "ore_b": 123.55736879999992,
+        "hours": 156.260480000001,
+        "betray_a": 4.5607,
+        "betray_b": 4.149,
+        "alive_a": 0.97626,
+        "alive_b": 0.9745,
+        "pacts": 24.0111,
+        "side_a": {
+          "attacks": 30.69866,
+          "player_attacks": 10.97186,
+          "dormant_attacks": 19.7268,
+          "reserve_attacks": 2.20556,
+          "package_attacks": 0.85246,
+          "specs_launched": 9.6758
+        },
+        "side_b": {
+          "attacks": 33.63242,
+          "player_attacks": 11.40092,
+          "dormant_attacks": 22.2315,
+          "reserve_attacks": 2.3712,
+          "package_attacks": 1.07514,
+          "specs_launched": 10.36984
+        },
+        "pairs_completed": 5000
+      }
+    },
+    {
+      "basis": "equal wall time",
+      "a": "lr ×1, seed 2",
+      "b": "lr ×2, seed 2",
+      "a_games": 50000,
+      "b_games": 48160,
+      "a_hours": 0.8104986896536112,
+      "b_hours": 0.7996297969436111,
+      "result": {
+        "games": 10000,
+        "wins_a": 5441,
+        "wins_b": 4559,
+        "no_winner": 0,
+        "share": 0.5441,
+        "share_lo": 0.5356368010345884,
+        "share_hi": 0.5525631989654116,
+        "place_a": 0.04242800000000005,
+        "place_b": -0.04242800000000005,
+        "diff": 0.08485600000000007,
+        "diff_lo": 0.07924485888259401,
+        "diff_hi": 0.09046714111740613,
+        "ore_a": 127.65999600000012,
+        "ore_b": 120.65109979999993,
+        "hours": 158.03816000000205,
+        "betray_a": 4.7497,
+        "betray_b": 4.0469,
+        "alive_a": 0.97496,
+        "alive_b": 0.9719,
+        "pacts": 22.5528,
+        "side_a": {
+          "attacks": 31.00796,
+          "player_attacks": 11.24246,
+          "dormant_attacks": 19.7655,
+          "reserve_attacks": 2.25582,
+          "package_attacks": 0.85856,
+          "specs_launched": 9.9443
+        },
+        "side_b": {
+          "attacks": 36.02812,
+          "player_attacks": 13.45088,
+          "dormant_attacks": 22.57724,
+          "reserve_attacks": 2.67028,
+          "package_attacks": 1.19134,
+          "specs_launched": 10.15286
+        },
+        "pairs_completed": 5000
+      }
+    }
+  ],
+  "screening": [
+    {
+      "basis": "equal games",
+      "treatment": "lr ×2, seed 2",
+      "control": "lr ×1, seed 2",
+      "treatment_share": 0.4629,
+      "share_lo": 0.45458019324108434,
+      "share_hi": 0.4712198067589156,
+      "place_diff": -0.043213999999999975,
+      "diff_lo": -0.04868181355865026,
+      "diff_hi": -0.03774618644134969,
+      "verdict": "stop the treatment (below the screening threshold)",
+      "degraded_vs_held_out": [
+        "v15105",
+        "v13229",
+        "v9000",
+        "v11073"
+      ]
+    },
+    {
+      "basis": "equal wall time",
+      "treatment": "lr ×2, seed 2",
+      "control": "lr ×1, seed 2",
+      "treatment_share": 0.45589999999999997,
+      "share_lo": 0.4474368010345884,
+      "share_hi": 0.46436319896541156,
+      "place_diff": -0.08485600000000007,
+      "diff_lo": -0.09046714111740613,
+      "diff_hi": -0.07924485888259401,
+      "verdict": "supporting (equal wall time); the screen uses equal games",
+      "degraded_vs_held_out": [
+        "v15105",
+        "v13229",
+        "v9000",
+        "v11073"
+      ]
+    }
+  ],
+  "rule": "Screen (equal games): promote the treatment to an independent confirmation only if it wins \u003e= 52% of decided games against the control (+2 points) with a positive place difference, and (with held-out anchors) does clearly worse than the control against none of them. Adopt only after confirmation on independent seats and training seeds with positive intervals and no material regression against anchors. Neutral or worse: stop the treatment. A non-significant result is not equivalence."
+}

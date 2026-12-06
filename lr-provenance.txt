@@ -1,0 +1,8 @@
+head: e9433e49ec23796989aec7c3c5184322881217d6
+go: go version go1.25.5 linux/amd64
+date: 2026-12-06T06:47:20Z
+cpus: 24
+settings: FROM=20525 MULT=1,2 ANCHORS=15105,13229,9000,11073 GAMES=50000 PAIRS=5000 SEED=2
+command: /tmp/tideworker-lr -experiment lr_multiplier=1,2 -exp-from 20525 -exp-anchors 15105,13229,9000,11073 -exp-first-seed 2 -exp-games 50000 -bench-pairs 5000 -exp-out lr-exp.json
+tracked changes (git status --porcelain --untracked-files=no): none (checked)
+untracked files: 92
