@@ -88,10 +88,10 @@ No anchor showed repeated clear harm: no place contrast had its interval below 0
 - **Overhead:** about 7% more wall time per game (1.03 h vs 0.97 h on average per 50,000 games).
 
 ## What this says
-1. **A bigger critic isn't the missing piece.**
+1. **This critic treatment didn't improve the baseline.**
    - The existing critic explains about 43% of outcome variance (z-scored finishing place).
    - A shared, wider module with more observation-only strategic features couldn't raise that.
-   - The remaining variance looks mostly unpredictable from one player's observation at decision time: later choices, other players' and diplomacy's randomness, fog. It doesn't look like a capacity gap.
+   - That shows this implementation, these features and this budget didn't help. It doesn't show the remaining variance is irreducible, or that every stronger critic would fail. Much of it may come from later choices, other players, diplomacy and fog, but this experiment can't separate that from a critic this design couldn't find. A small residual isn't proof of a defect either: the unit tests show it learns a real signal when one exists.
    - This doesn't rule out a critic that sees something else entirely, such as other players' hidden state. That would break the observation-only rule, and nothing here suggests it.
 2. **Ordinary training from v20525 doesn't improve on it.**
    - There have now been five production-configuration 50,000-game runs from v20525: the ×1 arms of learning-rate seeds 1 and 2, and the base arms of seeds 11–13.
