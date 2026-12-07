@@ -138,8 +138,11 @@ type Metrics struct {
 	ValueBias          float64            `json:"value_bias"`
 	ResidualStd        float64            `json:"residual_std,omitempty"`
 	ResGradNorm        float64            `json:"res_grad_norm,omitempty"`
-	Rewards            []float64          `json:"rewards,omitempty"`
-	Eval               map[string]float64 `json:"eval,omitempty"` // set by the self-play loop
+	// Capacity describes a widened network's added units (width.go); nil
+	// at the production width.
+	Capacity *Capacity          `json:"capacity,omitempty"`
+	Rewards  []float64          `json:"rewards,omitempty"`
+	Eval     map[string]float64 `json:"eval,omitempty"` // set by the self-play loop
 }
 
 type sample struct {
@@ -257,6 +260,12 @@ func (t *Trainer) Learn(games []Game) (Metrics, *Net) {
 				met.ExplainedVarByHead[name] = explained(z, headE[name])
 			}
 		}
+	}
+	wide := n.ActorWidth() > Hidden
+	var before [3][]float64
+	if wide {
+		o, nu, ni := policyParams(n)
+		before = [3][]float64{values(o), values(nu), values(ni)}
 	}
 	for epoch := 0; epoch < t.Cfg.Epochs; epoch++ {
 		type part struct {
@@ -406,6 +415,9 @@ func (t *Trainer) Learn(games []Game) (Metrics, *Net) {
 			}
 		}
 	}
+	if wide {
+		met.Capacity = capacityStats(n, t.Spec, samples, before)
+	}
 	// how far the update moved the policy on this batch
 	kl := 0.0
 	for _, s := range samples {
@@ -467,7 +479,7 @@ func (g *grad) add(hn *HeadNet, x, hid []float64, c float64) {
 	for j, v := range x {
 		g.lin[j] += c * v
 	}
-	for i := 0; i < Hidden; i++ {
+	for i := range hn.B {
 		g.out[i] += c * hid[i]
 		d := c * hn.Out[i] * (1 - hid[i]*hid[i])
 		if d == 0 {
@@ -501,8 +513,8 @@ func (g *grad) addAll(o *grad) {
 func zeroLike(n *Net) []*grad {
 	var out []*grad
 	for _, hn := range n.all() {
-		g := &grad{lin: make([]float64, hn.In), b: make([]float64, Hidden), out: make([]float64, Hidden)}
-		for i := 0; i < Hidden; i++ {
+		g := &grad{lin: make([]float64, hn.In), b: make([]float64, len(hn.B)), out: make([]float64, len(hn.B))}
+		for range hn.B {
 			g.w = append(g.w, make([]float64, hn.In))
 		}
 		out = append(out, g)

@@ -132,7 +132,18 @@ type expAcross struct {
 	Verdict         string          `json:"verdict"`
 }
 
-const acrossRule = "Three-seed screen (docs/CRITIC.md, frozen before training): pass only if all hold: " +
+// acrossRuleFor is the frozen rule text; allArms: rule 5 covers control arms
+// too (the capacity experiment on), not only treatment arms (the critic
+// experiment).
+func acrossRuleFor(allArms bool) string {
+	if allArms {
+		return strings.Replace(acrossRule, "(5) every treatment arm completed (no guard stop or failure)",
+			"(5) every treatment and control arm completed (no guard stop or failure)", 1)
+	}
+	return acrossRule
+}
+
+const acrossRule = "Three-seed screen (docs/CRITIC.md, docs/CAPACITY.md; frozen before training): pass only if all hold: " +
 	"(1) mean equal-games head-to-head share >= 52% and mean place difference > 0; " +
 	"(2) a majority of seeds (2 of 3) favour the treatment on both share (> 50%) and place (> 0); " +
 	"(3) mean equal-wall-time share > 50% and mean place difference > 0; " +
@@ -142,7 +153,8 @@ const acrossRule = "Three-seed screen (docs/CRITIC.md, frozen before training): 
 	"Seeds are weighted equally; map-pair intervals are not pooled across seeds. A pass leads to confirmation on >= 2 more seeds, not adoption."
 
 // summariseAcross applies the three-seed screen to per-seed results.
-func summariseAcross(treatment, control string, seeds []expSeedResult, failedT, failedC []string) expAcross {
+// allArms makes a failed control arm fail rule 5 too.
+func summariseAcross(treatment, control string, seeds []expSeedResult, failedT, failedC []string, allArms bool) expAcross {
 	x := expAcross{Treatment: treatment, Control: control, Seeds: seeds, FailedTreatment: failedT, FailedControl: failedC,
 		Checks: map[string]bool{}}
 	var sh, d, ts, td, ps, pp, tst, cst []float64
@@ -172,7 +184,11 @@ func summariseAcross(treatment, control string, seeds []expSeedResult, failedT, 
 	x.Checks["2 majority of seeds favour on both"] = 2*x.Favouring > len(seeds)
 	x.Checks["3 equal wall time: mean share > 50%, mean place > 0"] = x.TimeShare.Mean > 0.5 && x.TimeDiff.Mean > 0
 	x.Checks["4 held-out panel: mean place >= -0.01, mean share >= -1 point"] = x.PanelPlace.Mean >= -0.01 && x.PanelShare.Mean >= -0.01
-	x.Checks["5 every treatment arm completed"] = len(failedT) == 0
+	if allArms {
+		x.Checks["5 every treatment and control arm completed"] = len(failedT) == 0 && len(failedC) == 0
+	} else {
+		x.Checks["5 every treatment arm completed"] = len(failedT) == 0
+	}
 	pass := true
 	var failed []string
 	for _, k := range sortedChecks(x.Checks) {
@@ -182,7 +198,7 @@ func summariseAcross(treatment, control string, seeds []expSeedResult, failedT, 
 		}
 	}
 	switch {
-	case len(failedC) > 0:
+	case len(failedC) > 0 && !allArms:
 		x.Verdict = "incomplete: a control arm failed (" + strings.Join(failedC, ", ") + "); rerun that seed after fixing the cause"
 	case len(seeds) == 0:
 		x.Verdict = "incomplete: no seed has both arms"

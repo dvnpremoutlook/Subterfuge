@@ -544,6 +544,16 @@ func (st *TrainStats) addHealth(ups []Update) {
 		for h, v := range m.ExplainedVarByHead {
 			sig["explained_var/"+h] = v
 		}
+		if c := m.Capacity; c != nil { // widened policy heads (capacity experiment)
+			for k, v := range map[string]float64{"old_update": c.OldUpdate, "new_update": c.NewUpdate, "new_in_update": c.NewInUpdate,
+				"new_out_norm": c.NewOutNorm, "old_rms": c.OldRMS, "new_rms": c.NewRMS, "corr": c.Corr, "ablation_kl": c.AblationKL,
+				"new_act_var": c.NewActVar, "new_saturated": c.NewSat} {
+				sig["capacity_"+k] = v
+			}
+			for h, v := range c.AblationKLByHead {
+				sig["capacity_ablation_kl/"+h] = v
+			}
+		}
 		for k, v := range sig {
 			if math.IsNaN(v) || math.IsInf(v, 0) {
 				st.NonFinite++

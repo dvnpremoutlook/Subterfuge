@@ -21,7 +21,7 @@ func seedRes(k int, share, diff, panelPlace float64, harm bool) expSeedResult {
 // equally, and the held-out and stability rules.
 func TestSummariseAcross(t *testing.T) {
 	pass := []expSeedResult{seedRes(1, 0.55, 0.03, 0, false), seedRes(2, 0.56, 0.02, 0, false), seedRes(3, 0.47, -0.01, 0, false)}
-	x := summariseAcross("critic residual", "critic base", pass, nil, nil)
+	x := summariseAcross("critic residual", "critic base", pass, nil, nil, false)
 	if !strings.HasPrefix(x.Verdict, "pass the screen") || x.Favouring != 2 {
 		t.Fatalf("%s (%d favour)", x.Verdict, x.Favouring)
 	}
@@ -34,24 +34,31 @@ func TestSummariseAcross(t *testing.T) {
 	}
 	// one great seed can't carry a mean that only it favours
 	lucky := []expSeedResult{seedRes(1, 0.66, 0.08, 0, false), seedRes(2, 0.49, -0.01, 0, false), seedRes(3, 0.48, -0.01, 0, false)}
-	if x := summariseAcross("t", "c", lucky, nil, nil); !strings.Contains(x.Verdict, "fail (rules 2)") {
+	if x := summariseAcross("t", "c", lucky, nil, nil, false); !strings.Contains(x.Verdict, "fail (rules 2)") {
 		t.Fatal(x.Verdict)
 	}
 	// held-out harm
 	if x := summariseAcross("t", "c", []expSeedResult{seedRes(1, 0.55, 0.03, -0.02, false), seedRes(2, 0.56, 0.02, -0.02, false),
-		seedRes(3, 0.55, 0.02, -0.02, false)}, nil, nil); !strings.Contains(x.Verdict, "fail (rules 4)") {
+		seedRes(3, 0.55, 0.02, -0.02, false)}, nil, nil, false); !strings.Contains(x.Verdict, "fail (rules 4)") {
 		t.Fatal(x.Verdict)
 	}
 	if x := summariseAcross("t", "c", []expSeedResult{seedRes(1, 0.55, 0.03, 0, true), seedRes(2, 0.56, 0.02, 0, true),
-		seedRes(3, 0.55, 0.02, 0, false)}, nil, nil); !strings.HasPrefix(x.Verdict, "pass held for review") || x.RepeatedHarm[0] != "v9000" {
+		seedRes(3, 0.55, 0.02, 0, false)}, nil, nil, false); !strings.HasPrefix(x.Verdict, "pass held for review") || x.RepeatedHarm[0] != "v9000" {
 		t.Fatal(x.Verdict)
 	}
 	// a stopped treatment arm fails; a failed control is incomplete
-	if x := summariseAcross("t", "c", pass[:2], []string{"t, seed 3"}, nil); !strings.Contains(x.Verdict, "fail (rules 5)") {
+	if x := summariseAcross("t", "c", pass[:2], []string{"t, seed 3"}, nil, false); !strings.Contains(x.Verdict, "fail (rules 5)") {
 		t.Fatal(x.Verdict)
 	}
-	if x := summariseAcross("t", "c", pass[:2], nil, []string{"c, seed 3"}); !strings.HasPrefix(x.Verdict, "incomplete") {
+	if x := summariseAcross("t", "c", pass[:2], nil, []string{"c, seed 3"}, false); !strings.HasPrefix(x.Verdict, "incomplete") {
 		t.Fatal(x.Verdict)
+	}
+	// from the capacity experiment on, a stopped control fails rule 5 too
+	if x := summariseAcross("t", "c", pass[:2], nil, []string{"c, seed 3"}, true); !strings.Contains(x.Verdict, "fail (rules 5)") {
+		t.Fatal(x.Verdict)
+	}
+	if r := acrossRuleFor(true); !strings.Contains(r, "every treatment and control arm completed") || r == acrossRule {
+		t.Fatal(r)
 	}
 }
 

@@ -22,7 +22,8 @@ import (
 	"tidebound/policy"
 )
 
-// Hidden is the hidden layer width.
+// Hidden is the hidden layer width of the value heads, and of the policy
+// heads unless a network says otherwise (Net.Width; the capacity experiment).
 const Hidden = 32
 
 // HeadDef names a decision head and its option features.
@@ -134,9 +135,9 @@ func Base(model string) string {
 type HeadNet struct {
 	In  int         `json:"in"`
 	Lin []float64   `json:"lin"` // [In]
-	W   [][]float64 `json:"w"`   // [Hidden][In]
-	B   []float64   `json:"b"`   // [Hidden]
-	Out []float64   `json:"out"` // [Hidden]
+	W   [][]float64 `json:"w"`   // [width][In]
+	B   []float64   `json:"b"`   // [width]
+	Out []float64   `json:"out"` // [width]
 }
 
 // Net is one model's weights.
@@ -156,6 +157,17 @@ type Net struct {
 	// Res is the residual state critic (critic experiment treatment;
 	// residual.go), nil otherwise. Value estimates only: play never reads it.
 	Res *Residual `json:"res,omitempty"`
+	// Width is the policy heads' hidden width when it isn't Hidden (the
+	// capacity experiment; WidenActor). The value heads stay at Hidden.
+	Width int `json:"width,omitempty"`
+}
+
+// ActorWidth is the policy heads' hidden width.
+func (n *Net) ActorWidth() int {
+	if n.Width > 0 {
+		return n.Width
+	}
+	return Hidden
 }
 
 // New returns a fresh network for spec that imitates its reference.
@@ -231,7 +243,7 @@ func (n *Net) Compatible(spec Spec) bool {
 		return false
 	}
 	for h, hn := range n.Heads {
-		if hn == nil || hn.In != len(spec.Heads[h].Features) || len(hn.W) != Hidden {
+		if hn == nil || hn.In != len(spec.Heads[h].Features) || len(hn.W) != n.ActorWidth() {
 			return false
 		}
 		if vn := n.Values[h]; vn == nil || vn.In != len(spec.Heads[h].Features)+len(spec.State) {
@@ -257,7 +269,11 @@ func (n *Net) Validate(spec Spec) error {
 			if g == 1 {
 				in += len(spec.State)
 			}
-			if hn == nil || hn.In != in || len(hn.Lin) != in || len(hn.B) != Hidden || len(hn.Out) != Hidden || len(hn.W) != Hidden {
+			width := n.ActorWidth()
+			if g == 1 {
+				width = Hidden
+			}
+			if hn == nil || hn.In != in || len(hn.Lin) != in || len(hn.B) != width || len(hn.Out) != width || len(hn.W) != width {
 				return fmt.Errorf("%s: head %s is malformed", spec.Model, spec.Heads[h].Name)
 			}
 			vals := append(append(append([]float64(nil), hn.Lin...), hn.B...), hn.Out...)
@@ -303,6 +319,11 @@ func (s Spec) Upgrade(n *Net, seed int64) (*Net, bool) {
 	}
 	out := New(s, seed)
 	out.Version, out.Games = n.Version, n.Games
+	if n.Width > 0 && n.Width != Hidden { // a widened network keeps its width (rows are then copied one to one)
+		if _, err := out.WidenActor(n.Width); err != nil {
+			return nil, false
+		}
+	}
 	for h, hd := range s.Heads {
 		oh := -1
 		for k, od := range old.Heads {
@@ -346,16 +367,18 @@ func (s Spec) Upgrade(n *Net, seed int64) (*Net, bool) {
 
 // forward returns the score and hidden activations for x.
 func (hn *HeadNet) forward(x []float64) (float64, []float64) {
-	return hn.forwardInto(x, make([]float64, Hidden))
+	return hn.forwardInto(x, make([]float64, len(hn.B)))
 }
 
-// forwardInto is forward writing the hidden activations into h (len Hidden).
+// forwardInto is forward writing the hidden activations into h (the head's
+// width). Units are added in index order, so units appended by WidenActor
+// (zero output weights) add exactly 0 after the original ones.
 func (hn *HeadNet) forwardInto(x, h []float64) (float64, []float64) {
 	s := 0.0
 	for j, v := range x {
 		s += hn.Lin[j] * v
 	}
-	for i := 0; i < Hidden; i++ {
+	for i := range hn.B {
 		z := hn.B[i]
 		for j, v := range x {
 			z += hn.W[i][j] * v
@@ -373,10 +396,11 @@ func (hn *HeadNet) probs(opts [][]float64) ([]float64, [][]float64) { return hn.
 func (hn *HeadNet) probsT(opts [][]float64, temp float64) ([]float64, [][]float64) {
 	scores := make([]float64, len(opts))
 	hidden := make([][]float64, len(opts))
-	buf := make([]float64, len(opts)*Hidden) // one allocation for every option's activations
+	w := len(hn.B)
+	buf := make([]float64, len(opts)*w) // one allocation for every option's activations
 	mx := math.Inf(-1)
 	for i, x := range opts {
-		scores[i], hidden[i] = hn.forwardInto(x, buf[i*Hidden:(i+1)*Hidden:(i+1)*Hidden])
+		scores[i], hidden[i] = hn.forwardInto(x, buf[i*w:(i+1)*w:(i+1)*w])
 		scores[i] /= temp
 		mx = math.Max(mx, scores[i])
 	}
