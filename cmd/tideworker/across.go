@@ -203,7 +203,7 @@ func summariseAcross(treatment, control string, seeds []expSeedResult, failedT, 
 	case len(seeds) == 0:
 		x.Verdict = "incomplete: no seed has both arms"
 	case !pass:
-		x.Verdict = "fail (rules " + strings.Join(failed, ", ") + "): retain the existing critic"
+		x.Verdict = "fail (rules " + strings.Join(failed, ", ") + "): keep the control (" + control + ")"
 	case len(x.RepeatedHarm) > 0:
 		x.Verdict = "pass held for review: repeated clear harm against " + strings.Join(x.RepeatedHarm, ", ")
 	default:
