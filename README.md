@@ -446,6 +446,13 @@ from the anchors'. With several seeds, the report adds an across-seed
 summary and screen that weights each training seed equally. `bash
 scripts/critic-exp.sh` runs the whole three-seed experiment; see
 `docs/CRITIC.md`.
+**Actor capacity:** `-experiment width=32,64` widens the treatment arm's
+policy heads, for every agent's tactics and diplomacy networks, without
+changing what they compute: the new units have zero output weights, so the
+networks play exactly as before. The value heads stay at 32 units.
+Networks record their width; width-32 and widened networks play together.
+`bash scripts/capacity-exp.sh` runs the whole three-seed experiment; see
+`docs/CAPACITY.md`.
 **Cross-play:** `tideworker -crossplay 1500,4295,9000,latest` benchmarks every
 pair and prints a win-share table with each lineup's betrayals, survival and
 ore. **Diagnosis:** `-bench A:B -bench-persona-a loyal` gives side A a fixed

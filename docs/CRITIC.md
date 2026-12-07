@@ -135,6 +135,8 @@ The script:
 
 **Prerequisites:** Postgres, and no other training worker or heavy load.
 
+Results: `docs/CRITIC-FINDINGS.md` (failed the screen: rules 1, 2 and 5; the residual critic added no predictive power; existing critic kept).
+
 **Options:** `FROM`, `ANCHORS`, `GAMES`, `SEEDS`, `FIRST_SEED`, `PAIRS`, `H2H_PAIRS` and `PIN` override the defaults. The worker's equivalent is:
 ```bash
 tideworker -experiment critic=base,residual -exp-from 20525 -exp-games 50000 \

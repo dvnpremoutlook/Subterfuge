@@ -27,6 +27,8 @@ export const load: PageServerLoad = async ({ url }) => {
 		SELECT games, metrics->'eval' FROM nets WHERE job_id = ${run.id} AND model = 'tactics' AND metrics ? 'eval'
 		ORDER BY games`.catch(() => []);
 
+	// (networks saved without an update, e.g. restored by the regression guard,
+	// carry no heuristic shares and are skipped)
 	// how far each decision moved from its hint: share of choices matching it
 	// in the run's first and last few updates, averaged over the agents
 	const drift = await sql`
@@ -34,7 +36,7 @@ export const load: PageServerLoad = async ({ url }) => {
 			SELECT split_part(model, '/', 1) AS base, metrics->'heuristic' AS h,
 				row_number() OVER (PARTITION BY model ORDER BY version) AS i,
 				row_number() OVER (PARTITION BY model ORDER BY version DESC) AS j
-			FROM nets WHERE job_id = ${run.id})
+			FROM nets WHERE job_id = ${run.id} AND jsonb_typeof(metrics->'heuristic') = 'object')
 		SELECT base, k AS head,
 			avg((h->>k)::float8) FILTER (WHERE i <= 3) AS start,
 			avg((h->>k)::float8) FILTER (WHERE j <= 3) AS now
@@ -44,7 +46,8 @@ export const load: PageServerLoad = async ({ url }) => {
 	const agents = await sql`
 		SELECT split_part(model, '/', 2) AS agent, split_part(model, '/', 1) AS base, max(version)::int AS version,
 			max(games)::int AS games,
-			(array_agg(metrics->'heuristic' ORDER BY version DESC))[1] AS heuristic
+			(array_agg(metrics->'heuristic' ORDER BY version DESC)
+				FILTER (WHERE jsonb_typeof(metrics->'heuristic') = 'object'))[1] AS heuristic
 		FROM nets WHERE job_id = ${run.id} AND model LIKE '%/agent-%' GROUP BY 1, 2`;
 	return { runs, run, checks, drift, agents, benches };
 };

@@ -21,25 +21,27 @@ import (
 
 // arm is one training run of an experiment.
 type arm struct {
-	label    string
-	setting  string
-	batch    int
-	fixed    []int   // frozen league opponents
-	scenario float64 // share of scenario-start games
-	lrMult   float64 // learning-rate multiplier (0: unchanged)
-	residual bool    // residual state critic (critic=residual)
-	cfg      map[string]learner.Config
-	seed     int
-	end      arena.Lineup
-	endV     int
-	jobID    int64
-	hours    float64 // wall time of the arm's job (training only, from its updates)
-	games    int
-	stats    *arena.TrainStats
-	startW   string
-	snaps    []armSnap // networks every ~2% of the run, for equal-time comparisons
-	vs       map[string]arena.BenchResult
-	failed   error
+	label     string
+	setting   string
+	batch     int
+	fixed     []int   // frozen league opponents
+	scenario  float64 // share of scenario-start games
+	lrMult    float64 // learning-rate multiplier (0: unchanged)
+	residual  bool    // residual state critic (critic=residual)
+	width     int     // policy heads' hidden width (width=32,64; 0: unchanged)
+	widenHash string  // hash of the added units' initial weights (agent-1 tactics)
+	cfg       map[string]learner.Config
+	seed      int
+	end       arena.Lineup
+	endV      int
+	jobID     int64
+	hours     float64 // wall time of the arm's job (training only, from its updates)
+	games     int
+	stats     *arena.TrainStats
+	startW    string
+	snaps     []armSnap // networks every ~2% of the run, for equal-time comparisons
+	vs        map[string]arena.BenchResult
+	failed    error
 }
 
 // armSnap is an arm's networks after some of its training.
@@ -137,7 +139,13 @@ type expArm struct {
 	Fixed     []int                        `json:"fixed_versions,omitempty"`
 	LRMult    float64                      `json:"lr_multiplier,omitempty"`
 	Residual  bool                         `json:"residual_critic,omitempty"`
-	Learner   map[string]learner.Config    `json:"learner"` // effective settings per model family
+	// ActorWidth and CriticWidth are the networks' hidden widths at the
+	// arm's start (every agent and family checked equal); WidenHash pins the
+	// added units' initial weights.
+	ActorWidth  int                       `json:"actor_width,omitempty"`
+	CriticWidth int                       `json:"critic_width,omitempty"`
+	WidenHash   string                    `json:"widen_hash,omitempty"`
+	Learner     map[string]learner.Config `json:"learner"` // effective settings per model family
 }
 
 type expH2H struct {
@@ -215,8 +223,8 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 		return fmt.Errorf("-exp-first-seed %d: want 1 or more", firstSeed)
 	}
 	key, vals, ok := strings.Cut(spec, "=")
-	if !ok || (key != "batch" && key != "fixed" && key != "scenario" && key != "lr_multiplier" && key != "critic") {
-		return fmt.Errorf("-experiment %q: want batch=32,96, fixed=none,4295+1500, scenario=0,0.1, lr_multiplier=1,2 or critic=base,residual", spec)
+	if !ok || (key != "batch" && key != "fixed" && key != "scenario" && key != "lr_multiplier" && key != "critic" && key != "width") {
+		return fmt.Errorf("-experiment %q: want batch=32,96, fixed=none,4295+1500, scenario=0,0.1, lr_multiplier=1,2, critic=base,residual or width=32,64", spec)
 	}
 	type setting struct {
 		name     string
@@ -225,6 +233,7 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 		scenario float64
 		lrMult   float64
 		residual bool
+		width    int
 	}
 	var settings []setting
 	for _, v := range strings.Split(vals, ",") {
@@ -243,6 +252,13 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 				return fmt.Errorf("-experiment: bad learning-rate multiplier %q (want a finite value > 0)", v)
 			}
 			settings = append(settings, setting{name: "lr ×" + v, lrMult: f})
+			continue
+		case "width":
+			w, err := strconv.Atoi(v)
+			if err != nil || w < learner.Hidden || w > 512 {
+				return fmt.Errorf("-experiment: bad width %q (want %d to 512)", v, learner.Hidden)
+			}
+			settings = append(settings, setting{name: "width " + v, width: w})
 			continue
 		case "critic":
 			if v != "base" && v != "residual" {
@@ -348,7 +364,7 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 	// independent of seed 1 in both
 	for k := firstSeed; k < firstSeed+seeds; k++ {
 		order := settings
-		if key == "critic" && (k-firstSeed)%2 == 1 {
+		if (key == "critic" || key == "width") && (k-firstSeed)%2 == 1 {
 			// alternate which arm trains first, seed by seed, against drift
 			// in machine speed over a long run
 			order = nil
@@ -358,7 +374,7 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 		}
 		for _, st := range order {
 			a := &arm{label: fmt.Sprintf("%s, seed %d", st.name, k), setting: st.name, batch: st.batch, fixed: st.fixed,
-				scenario: st.scenario, lrMult: st.lrMult, residual: st.residual, seed: k, games: games, vs: map[string]arena.BenchResult{},
+				scenario: st.scenario, lrMult: st.lrMult, residual: st.residual, width: st.width, seed: k, games: games, vs: map[string]arena.BenchResult{},
 				stats: &arena.TrainStats{}}
 			rep.Order = append(rep.Order, a.label)
 			arms = append(arms, a)
@@ -373,6 +389,30 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 			for _, b := range nets.agents {
 				b.Tactics.SetResidual(a.residual)
 				b.Diplomacy.SetResidual(a.residual)
+			}
+			// the actor's width: every policy head widened exactly (new units
+			// with zero output weights; the critic keeps its width)
+			if a.width > learner.Hidden {
+				for _, name := range arena.AgentNames() {
+					b := nets.agents[name]
+					for _, tr := range []*learner.Trainer{b.Tactics, b.Diplomacy} {
+						h, werr := tr.Widen(a.width)
+						if werr != nil {
+							return fmt.Errorf("arm %s: %w", a.label, werr)
+						}
+						if a.widenHash == "" {
+							a.widenHash = h
+						}
+					}
+				}
+				log.Printf("experiment arm %s: policy heads widened to %d units (new units %s)", a.label, a.width, a.widenHash)
+			}
+			aw, cw, werr := widths(nets.agents)
+			if werr != nil {
+				return fmt.Errorf("arm %s: %w", a.label, werr)
+			}
+			if want := max(a.width, learner.Hidden); aw != want || cw != learner.Hidden {
+				return fmt.Errorf("arm %s: actor width %d (want %d), critic width %d (want %d)", a.label, aw, want, cw, learner.Hidden)
 			}
 			// learning rate: every trainer (each agent's tactics and diplomacy:
 			// one Adam step size for its policy and value heads) at base × the
@@ -495,9 +535,10 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 		return out
 	}
 	isControl := func(a *arm) bool {
-		return a.scenario == 0 && len(a.fixed) == 0 && (a.lrMult == 0 || a.lrMult == 1) && !a.residual
+		return a.scenario == 0 && len(a.fixed) == 0 && (a.lrMult == 0 || a.lrMult == 1) && !a.residual &&
+			(a.width == 0 || a.width == learner.Hidden)
 	}
-	if key == "scenario" || key == "fixed" || key == "lr_multiplier" || key == "critic" {
+	if key == "scenario" || key == "fixed" || key == "lr_multiplier" || key == "critic" || key == "width" {
 		armOf := map[string]*arm{}
 		for _, a := range arms {
 			armOf[a.label] = a
@@ -521,7 +562,7 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 		}
 	}
 	// across seeds: each training seed one paired sample (critic experiment)
-	if len(rep.Screening) > 0 && (seeds > 1 || key == "critic") {
+	if len(rep.Screening) > 0 && (seeds > 1 || key == "critic" || key == "width") {
 		var control string
 		var treatments []string
 		seen := map[string]bool{}
@@ -583,16 +624,21 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 				r.PanelShare, r.PanelPlace = describe(ps).Mean, describe(pp).Mean
 				per = append(per, r)
 			}
-			rep.Across = append(rep.Across, summariseAcross(tn, control, per, failedT, failedC))
+			// from the capacity experiment on, a stopped control also fails
+			// rule 5 (docs/CAPACITY.md); the critic experiment's rule
+			// counted treatment arms only
+			allArms := key != "critic"
+			rep.Across = append(rep.Across, summariseAcross(tn, control, per, failedT, failedC, allArms))
 		}
-		rep.AcrossRule = acrossRule
+		rep.AcrossRule = acrossRuleFor(key != "critic")
 	}
 	// summary
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "\nexperiment results (%d games per arm; shares are of games won, with 95%% intervals over pairs of games)\n", games)
 	for _, a := range arms {
 		ea := expArm{Label: a.label, Setting: a.setting, Seed: a.seed, Job: a.jobID, EndV: a.endV, Hours: a.hours, Stats: a.stats,
-			VsAnchors: a.vs, Start: a.startW, Fixed: a.fixed, LRMult: a.lrMult, Residual: a.residual, Learner: a.cfg}
+			VsAnchors: a.vs, Start: a.startW, Fixed: a.fixed, LRMult: a.lrMult, Residual: a.residual, Learner: a.cfg,
+			ActorWidth: max(a.width, learner.Hidden), CriticWidth: learner.Hidden, WidenHash: a.widenHash}
 		if a.failed != nil {
 			ea.Failed = a.failed.Error()
 			rep.Arms = append(rep.Arms, ea)
@@ -660,6 +706,32 @@ func runExperiment(ctx context.Context, s *pgstore.Store, worker string, nets tr
 		log.Printf("experiment report: %s", outPath)
 	}
 	return nil
+}
+
+// widths are the policy and value heads' hidden widths, which must be the
+// same in every agent's tactics and diplomacy networks.
+func widths(agents map[string]*arena.Brains) (actor, critic int, err error) {
+	for _, name := range arena.AgentNames() {
+		b := agents[name]
+		for _, tr := range []*learner.Trainer{b.Tactics, b.Diplomacy} {
+			n := tr.Snapshot()
+			for _, hn := range n.Heads {
+				if actor == 0 {
+					actor = len(hn.B)
+				} else if len(hn.B) != actor {
+					return 0, 0, fmt.Errorf("%s: policy heads of width %d and %d", n.Model, actor, len(hn.B))
+				}
+			}
+			for _, vn := range n.Values {
+				if critic == 0 {
+					critic = len(vn.B)
+				} else if len(vn.B) != critic {
+					return 0, 0, fmt.Errorf("%s: value heads of width %d and %d", n.Model, critic, len(vn.B))
+				}
+			}
+		}
+	}
+	return actor, critic, nil
 }
 
 func sortedKeys(m map[string]int) []string {
