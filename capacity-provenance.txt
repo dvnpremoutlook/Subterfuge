@@ -1,0 +1,36 @@
+head: 59b43dcad346e1633c695c841c18d321cd6de45b
+go: go version go1.25.5 linux/amd64
+date: 2026-12-07T07:59:24Z
+cpus: 24
+settings: FROM=20525 WIDTHS=32,64 ANCHORS=15105,13229,9000,11073 GAMES=50000 SEEDS=3 FIRST_SEED=21 PAIRS=1000 H2H_PAIRS=5000
+command: /tmp/tideworker-capacity -experiment width=32,64 -exp-from 20525 -exp-anchors 15105,13229,9000,11073 -exp-first-seed 21 -exp-seeds 3 -exp-games 50000 -bench-pairs 1000 -exp-h2h-pairs 5000 -exp-out capacity-exp.json
+tracked changes (git status --porcelain --untracked-files=no): none (checked)
+untracked files: 94
+2026/12/06 23:59:24 pinned 20 networks (agent-1 tactics at v20525)
+2026/12/06 23:59:24 pinned: those weights will never be dropped
+2026/12/06 23:59:25 pinned 20 networks (agent-1 tactics at v29403)
+2026/12/06 23:59:25 pinned: those weights will never be dropped
+2026/12/06 23:59:25 pinned 20 networks (agent-1 tactics at v32565)
+2026/12/06 23:59:25 pinned: those weights will never be dropped
+2026/12/06 23:59:25 tactics/agent-1: v20525 (500904 games) becomes v46361
+2026/12/06 23:59:25 diplomacy/agent-1: v20525 (434713 games) becomes v46362
+2026/12/06 23:59:25 tactics/agent-2: v20525 (500898 games) becomes v46361
+2026/12/06 23:59:25 diplomacy/agent-2: v20525 (434696 games) becomes v46361
+2026/12/06 23:59:25 tactics/agent-3: v20525 (500901 games) becomes v46361
+2026/12/06 23:59:25 diplomacy/agent-3: v20525 (434689 games) becomes v46361
+2026/12/06 23:59:25 tactics/agent-4: v20524 (500967 games) becomes v46359
+2026/12/06 23:59:25 diplomacy/agent-4: v20525 (434793 games) becomes v46361
+2026/12/06 23:59:25 tactics/agent-5: v20524 (500915 games) becomes v46359
+2026/12/06 23:59:25 diplomacy/agent-5: v20525 (434749 games) becomes v46361
+2026/12/06 23:59:25 tactics/agent-6: v20524 (500892 games) becomes v46359
+2026/12/06 23:59:25 diplomacy/agent-6: v20525 (434710 games) becomes v46361
+2026/12/06 23:59:25 tactics/agent-7: v20524 (500909 games) becomes v46359
+2026/12/06 23:59:25 diplomacy/agent-7: v20525 (434720 games) becomes v46361
+2026/12/06 23:59:25 tactics/agent-8: v20524 (500867 games) becomes v46359
+2026/12/06 23:59:25 diplomacy/agent-8: v20525 (434698 games) becomes v46361
+2026/12/06 23:59:25 tactics/agent-9: v20524 (500883 games) becomes v46359
+2026/12/06 23:59:25 diplomacy/agent-9: v20525 (434695 games) becomes v46361
+2026/12/06 23:59:25 tactics/agent-10: v20525 (500871 games) becomes v46361
+2026/12/06 23:59:25 diplomacy/agent-10: v20525 (434668 games) becomes v46362
+2026/12/06 23:59:26 rolled back 20 networks to version 20525; restart the worker to train from there
+earlier jobs with these seeds: 0
