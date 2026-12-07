@@ -113,6 +113,8 @@ The script:
 
 **Prerequisites:** Postgres and `psql`, and no other training worker or heavy load.
 
+Results: `docs/CAPACITY-FINDINGS.md` (failed the screen: rules 1–4, with repeated held-out harm; width 32 kept).
+
 **Options:** `FROM`, `WIDTHS`, `ANCHORS`, `GAMES`, `SEEDS`, `FIRST_SEED`, `PAIRS`, `H2H_PAIRS` and `PIN` override the defaults. The worker's equivalent is:
 ```bash
 tideworker -experiment width=32,64 -exp-from 20525 -exp-games 50000 \
